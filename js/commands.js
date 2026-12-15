@@ -41,7 +41,7 @@ import { clearCompares } from "./compare.js";
 import { registerSetting, openSettings, settingsRegistry, clearCachedHistory } from "./settings.js";
 import { openDesktopDialog, desktopOffered } from "./desktop.js";
 import { refreshNow } from "./feed.js";
-import { openGoto, goToStart } from "./history.js";    // item 18
+import { openGoto, goToStart, showRange } from "./history.js";    // item 18; local: showRange for Alt+R
 import { getDoc } from "./sync.js";
 import { announceSoon } from "./announce.js";
 import { stepCell, saveLayoutImage, layoutPaletteItems, cellsShown } from "./cells.js";   // item 39 part 2
@@ -142,6 +142,9 @@ function registerKeys(){
   C({ id: "chart.zoomIn", label: "Zoom in", group: "Chart", keys: ["ArrowUp"], repeat: true, when: onChart, run: () => { onActive(c => c.view.zoomBars(1)); } });
   C({ id: "chart.zoomOut", label: "Zoom out", group: "Chart", keys: ["ArrowDown"], repeat: true, when: onChart, run: () => { onActive(c => c.view.zoomBars(-1)); } });
   // item 18: Home goes to the start of available data (older bars asked first), not only of the bars loaded
+  // local: TradingView's Alt+R: the range's window again and every pane's price scale auto-fitted
+  C({ id: "chart.reset", label: "Reset the chart view (time and price scales)", group: "Chart", keys: ["Alt+R"], keywords: "reset view fit auto scale zoom default",
+      run: () => { onActive(c => { showRange(c, c.model.range); c.view.fitAllPrices?.(); }); } });
   C({ id: "chart.first", label: "Jump to the start of the data (earlier bars are loaded first)", group: "Chart", keys: ["Home"], keywords: "oldest start first bar history", when: onChart, run: () => { onActive(c => goToStart(c)); } });
   C({ id: "chart.last", label: "Jump to the last bar", group: "Chart", keys: ["End"], keywords: "latest newest now", when: onChart, run: () => { onActive(c => c.view.jumpTo("last")); } });
   C({ id: "chart.goto", label: "Go to a date", group: "Chart", keys: ["G"], keywords: "date jump history centre", when: onChart, run: () => { showChartView(); openGoto(); } });   // item 18
@@ -210,7 +213,7 @@ function registerKeys(){
       run: () => { const s = sel(); if(s) duplicateDrawing(s.chart, s.id); } });
   C({ id: "tool.trend.key", label: "Trend line tool", group: "Drawings", keys: ["Alt+T"], palette: false, run: () => { showChartView(); setTool("trend"); } });
   C({ id: "tool.hline.key", label: "Horizontal line tool", group: "Drawings", keys: ["Alt+H"], palette: false, run: () => { showChartView(); setTool("hline"); } });
-  C({ id: "tool.rect.key", label: "Rectangle tool", group: "Drawings", keys: ["Alt+R"], palette: false, run: () => { showChartView(); setTool("rect"); } });
+  C({ id: "tool.rect.key", label: "Rectangle tool", group: "Drawings", keys: ["Alt+Shift+R"], palette: false, run: () => { showChartView(); setTool("rect"); } });   // local: Alt+R resets the chart, as in TradingView
   C({ id: "tool.fib.key", label: "Fibonacci retracement tool", group: "Drawings", keys: ["Alt+B"], palette: false, run: () => { showChartView(); setTool("fib"); } });
   G("g.measure", "Shift+drag on the chart", "Measure: the price change, %, bars and days (no tool needed; the next click or Escape clears it)");
   G("g.magnet", "Hold Ctrl while drawing", "The magnet the other way: snap to the bar's open, high, low or close (or not, when it is on)");

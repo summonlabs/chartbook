@@ -6,7 +6,8 @@ import { kindOf, dialogGroups, pickTone, plotsOf, newInstance } from "../js/indi
 import { track, updateLast } from "../js/indicators.js";
 import { createChartView } from "../js/chart.js";
 import { mergeLive } from "../js/candles.js";
-import { fakeLwc, frames, model, bars } from "./chart.test.js";
+import { fakeLwc, frames, model, bars, paneOf } from "./chart.test.js";
+import { IV_MAIN } from "../js/state.js";
 import { pal } from "./css-tokens.js";
 
 const NA = NaN, na = v => v == null || Number.isNaN(v);
@@ -299,6 +300,17 @@ export default function(t){
     a.eq(labels.filter(x => x === "Bull").length, ref.bull.filter(Boolean).length, "a Bull label per bullish divergence");
     a.eq(labels.filter(x => x === "Bear").length, ref.bear.filter(Boolean).length, "a Bear label per bearish one");
     a.ok(labels.length > 0, "some divergences in view (" + labels.length + ")");
+    v.dispose();
+  });
+  t.test("local: 1m and 30m are interval buttons; Alt+R's fitAllPrices puts every pane's price scale back to auto-fit", a => {
+    a.eq(IV_MAIN.join(), "1m,5m,15m,30m,60m,1d,1wk,1mo");
+    const { v, chart, raf } = view([inst("c1", "acvd"), inst("w1", "cmwvf")], walk(300));
+    const scales = () => [0, 1, 2].map(i => chart.priceScale("right", i));
+    scales().forEach(s => s.applyOptions({ autoScale: false }));               // the user dragged each axis
+    const auto = () => scales().map(s => { const o = typeof s.options === "function" ? s.options() : s.options; return o.autoScale !== false; }).join();
+    a.eq(auto(), "false,false,false");
+    v.fitAllPrices(); raf.flush();
+    a.eq(auto(), "true,true,true", "the main pane and both indicator panes");
     v.dispose();
   });
 }

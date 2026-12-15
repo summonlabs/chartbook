@@ -13952,9 +13952,9 @@ function item37b(t){
       try{
         const CMD = await fresh("commands.js"); CMD.initCommands(); SH.initShortcuts({ blocked: () => false, search(){} });
         R.resetDrawRailForTests(); R.initDrawRail();
-        a.eq([shapes, lines].map(b => b.getAttribute("aria-keyshortcuts")).join(), "Alt+R,Alt+T");
+        a.eq([shapes, lines].map(b => b.getAttribute("aria-keyshortcuts")).join(), "Alt+Shift+R,Alt+T");
         R.chooseTool("arrow"); a.eq(J([shapes.dataset.cmd ?? null, shapes.getAttribute("aria-keyshortcuts")]), J([null, null]), "the arrow has no key");
-        R.chooseTool("rect"); a.eq(J([shapes.dataset.cmd, shapes.getAttribute("aria-keyshortcuts")]), J(["tool.rect.key", "Alt+R"]), "back to the rectangle (its fly-out): its key again");
+        R.chooseTool("rect"); a.eq(J([shapes.dataset.cmd, shapes.getAttribute("aria-keyshortcuts")]), J(["tool.rect.key", "Alt+Shift+R"]), "back to the rectangle (its fly-out): its key again");
         R.chooseTool("ray"); R.chooseTool("trend"); a.eq(lines.getAttribute("aria-keyshortcuts"), "Alt+T");
         R.chooseTool("ray"); D.setTool("trend"); a.eq(lines.getAttribute("aria-keyshortcuts"), "Alt+T", "armed by its key");
         D.setTool("cross");
@@ -13978,7 +13978,7 @@ function item37b(t){
         // the key read as the fly-out's)
         a.eq(TT.tipOf(lines), "Trend line (two clicks on the chart) (Alt+T). Right-click for more line tools");
         a.eq(TT.tipOf(fib), "Fibonacci retracement: click the move's start, then its end (Alt+B). Right-click for Fibonacci and channel tools", "Fibonacci keeps its capital");
-        a.eq(TT.tipOf(shapes), "Rectangle: two clicks, at opposite corners (Alt+R). Right-click for shape tools");
+        a.eq(TT.tipOf(shapes), "Rectangle: two clicks, at opposite corners (Alt+Shift+R). Right-click for shape tools");
         a.eq(TT.tipOf(measure), "Measure: price change, %, bars and days between two clicks (or Shift+drag, no tool). Right-click for measure tools and anchored VWAP", "no key: the hint after the words");
         a.eq([lines.dataset.tip, lines.dataset.tipAfter].join(" | "), "Trend line (two clicks on the chart) | Right-click for more line tools", "the words and the hint apart");
         R.chooseTool("ray");
@@ -13988,8 +13988,8 @@ function item37b(t){
         D.setTool("cross");
         // tooltip.js: the words after the key are a tooltip's own; a tooltip set without them has none
         const x = doc.createElement("button"); x.dataset.cmd = "tool.rect.key"; doc.body.append(x);
-        TT.setTip(x, "Box", "Then more"); a.eq(TT.tipOf(x), "Box (Alt+R). Then more");
-        TT.setTip(x, "Box"); a.eq([TT.tipOf(x), x.dataset.tipAfter ?? null].join(" | "), "Box (Alt+R) | ", "set again without them: gone");
+        TT.setTip(x, "Box", "Then more"); a.eq(TT.tipOf(x), "Box (Alt+Shift+R). Then more");
+        TT.setTip(x, "Box"); a.eq([TT.tipOf(x), x.dataset.tipAfter ?? null].join(" | "), "Box (Alt+Shift+R) | ", "set again without them: gone");
         TT.setTip(x, "", "Then more"); a.eq([x.dataset.tip ?? null, x.dataset.tipAfter ?? null, TT.tipOf(x)].join("|"), "||", "no tooltip: no words after it either");
         x.remove();
       }finally{ R.resetDrawRailForTests(); SH.resetShortcutsForTests(); tools.remove(); }

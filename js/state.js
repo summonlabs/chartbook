@@ -190,7 +190,7 @@ export function applyTemplate(m, t){
 export const INTERVALS = [["1m","1m"],["5m","5m"],["15m","15m"],["30m","30m"],["1h","60m"],["D","1d"],["W","1wk"],["M","1mo"]];
 /** Item 43: the intervals the top bar's segmented control shows; the others sit behind its "…"
     overflow menu (which shows the chosen one in its place when it is one of them). */
-export const IV_MAIN = ["5m", "15m", "60m", "1d", "1wk", "1mo"];
+export const IV_MAIN = ["1m", "5m", "15m", "30m", "60m", "1d", "1wk", "1mo"];   // local: 1m and 30m as buttons too
 export const IV_DEFAULT_RANGE = {"1m":"1d","5m":"5d","15m":"5d","30m":"1mo","60m":"3mo","1d":"1y","1wk":"5y","1mo":"10y"};
 /** [label, range, its own interval]. Item 18: a range is the VISIBLE WINDOW (history-model.js); its interval is
     chosen only when the one on screen cannot show it (history-model.js rangeInterval: 1D on D, 1Y on 5m). */
