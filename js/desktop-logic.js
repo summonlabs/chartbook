@@ -283,3 +283,30 @@ function joinAnd(list){
   if(list.length <= 1) return list.join("");
   return list.slice(0, -1).join(", ") + " and " + list[list.length - 1];
 }
+
+/* ---------------- local: the app window's size and position ----------------
+   The app window keeps its last outer size and position in localStorage (WINDOW_BOUNDS_KEY); a new
+   app window from the launcher is resized and moved back to them (desktop.js initWindowMemory). */
+export const WINDOW_BOUNDS_KEY = "cd.appWindowBounds";
+const MIN_W = 480, MIN_H = 360;
+
+/** The saved bounds {x, y, w, h} from their stored text, or null when missing or damaged. */
+export function parseBounds(text){
+  try{
+    const b = JSON.parse(text || "null");
+    if(!b || ![b.x, b.y, b.w, b.h].every(Number.isFinite)) return null;
+    if(b.w < MIN_W || b.h < MIN_H) return null;
+    return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) };
+  }catch{ return null; }
+}
+
+/** The bounds to restore on a screen {availLeft, availTop, availWidth, availHeight}: no larger
+    than the screen, moved inside it when the saved place is now off-screen (a monitor unplugged). */
+export function fitBounds(b, scr){
+  if(!b) return null;
+  if(!scr || !(scr.availWidth > 0) || !(scr.availHeight > 0)) return b;
+  const L = scr.availLeft || 0, T = scr.availTop || 0, W = scr.availWidth, H = scr.availHeight;
+  const w = Math.min(b.w, W), h = Math.min(b.h, H);
+  const x = Math.min(Math.max(b.x, L), L + W - w), y = Math.min(Math.max(b.y, T), T + H - h);
+  return { x, y, w, h };
+}

@@ -29,7 +29,7 @@ import { storeApi } from "./sync.js";
 import { modalOpened, modalClosed, trapTab } from "./modal.js";
 import { appWindowState, APP_SESSION_KEY, detectBrowser, detectOs, installHelp, createdText,
          removedText, existingText, hasShortcut, madeAlready, shortcutError, shortcutCopy, pythonNote,
-         desktopOffer } from "./desktop-logic.js";
+         desktopOffer, WINDOW_BOUNDS_KEY, parseBounds, fitBounds } from "./desktop-logic.js";
 
 const ROUTE = "/api/desktop-shortcut";
 const STANDALONE_QUERIES = ["(display-mode: standalone)", "(display-mode: window-controls-overlay)",
@@ -62,6 +62,7 @@ export function initAppMode(){
     try{ history.replaceState(history.state, "", location.pathname + st.cleanSearch + location.hash); }catch{}
   }
   setMode(st);
+  if(mode.inApp) initWindowMemory(st.remember);
   try{
     for(const q of STANDALONE_QUERIES){
       const m = window.matchMedia && window.matchMedia(q);
@@ -71,6 +72,44 @@ export function initAppMode(){
   }catch{}
   return mode;
 }
+/* ---------------- local: remember the app window's size and position ----------------
+   Saved while the window is resized or moved and when it closes; a fresh launcher window (fresh:
+   ?app=1 was in its address) or the first load of an installed window is put back there. */
+const RESTORED_KEY = "cd.appWindowRestored";
+function local(){
+  try{ return window.localStorage; }catch{ return null; }
+}
+function initWindowMemory(fresh){
+  const ls = local(), ss = session();
+  if(!ls) return;
+  let first = fresh;
+  try{ if(!first && ss && ss.getItem(RESTORED_KEY) !== "1") first = mode.via === "standalone"; }catch{}
+  if(first){
+    const b = fitBounds(parseBounds(ls.getItem(WINDOW_BOUNDS_KEY)), window.screen);
+    if(b){
+      try{ window.resizeTo(b.w, b.h); window.moveTo(b.x, b.y); }catch{}
+    }
+  }
+  try{ ss && ss.setItem(RESTORED_KEY, "1"); }catch{}
+  let last = "";
+  const save = () => {
+    const b = { x: window.screenX, y: window.screenY, w: window.outerWidth, h: window.outerHeight };
+    if(!(b.w > 0 && b.h > 0)) return;
+    const text = JSON.stringify(b);
+    if(text === last) return;
+    last = text;
+    try{ ls.setItem(WINDOW_BOUNDS_KEY, text); }catch{}
+  };
+  // start saving only once the restore has settled, so the old size is not overwritten first
+  setTimeout(() => {
+    save();
+    let t = 0;
+    window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(save, 300); });
+    setInterval(save, 2000);           // moving a window fires no event
+    window.addEventListener("pagehide", save);
+  }, 1500);
+}
+
 function setMode(st){
   mode = { inApp: st.inApp, via: st.via };
   document.documentElement.toggleAttribute("data-app-window", mode.inApp);

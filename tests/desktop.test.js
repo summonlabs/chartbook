@@ -1,6 +1,7 @@
 /* Item 53: js/desktop-logic.js ("Get the desktop app" rules). Runs in Node and in the browser. */
 import { appWindowState, detectBrowser, detectOs, installHelp, createdText, removedText, existingText,
-         hasShortcut, madeAlready, shortcutError, shortcutCopy, pythonNote, desktopOffer, PYTHON_MAC_URL } from "../js/desktop-logic.js";
+         hasShortcut, madeAlready, shortcutError, shortcutCopy, pythonNote, desktopOffer, PYTHON_MAC_URL,
+         parseBounds, fitBounds } from "../js/desktop-logic.js";
 
 // real user-agent strings (desktop, 2025-2026 versions) and their UA-CH brands
 const UA = {
@@ -260,5 +261,19 @@ export default function(t){
     assert.ok(/refused/.test(shortcutError({ status: 403, data: {} })));
     assert.eq(shortcutError({ status: 500, data: { error: "shortcut_failed", detail: "PowerShell said no" } }), "PowerShell said no");
     assert.eq(shortcutError({ status: 502, data: null }), "The server answered HTTP 502.");
+  });
+
+  // local: the app window's remembered size and position
+  t.test("window bounds: parsed only when whole and sane, fitted inside the screen", assert => {
+    assert.eq(JSON.stringify(parseBounds('{"x":250,"y":120,"w":1400,"h":900}')), '{"x":250,"y":120,"w":1400,"h":900}');
+    assert.eq(parseBounds(null), null);
+    assert.eq(parseBounds("not json"), null);
+    assert.eq(parseBounds('{"x":0,"y":0,"w":100,"h":900}'), null);
+    assert.eq(parseBounds('{"x":0,"y":0,"w":1400}'), null);
+    const scr = { availLeft: 0, availTop: 0, availWidth: 1920, availHeight: 1040 };
+    assert.eq(JSON.stringify(fitBounds({ x: 250, y: 120, w: 1400, h: 900 }, scr)), '{"x":250,"y":120,"w":1400,"h":900}');
+    assert.eq(JSON.stringify(fitBounds({ x: 3000, y: 500, w: 1400, h: 900 }, scr)), '{"x":520,"y":140,"w":1400,"h":900}');
+    assert.eq(JSON.stringify(fitBounds({ x: -50, y: -20, w: 2600, h: 1400 }, scr)), '{"x":0,"y":0,"w":1920,"h":1040}');
+    assert.eq(fitBounds(null, scr), null);
   });
 }
