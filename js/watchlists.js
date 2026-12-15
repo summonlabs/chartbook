@@ -28,7 +28,7 @@ import { getDoc, commit } from "./sync.js";
 import { flatSymbols } from "./userdata.js";
 import { activeOf, listOf, createList, duplicateList, renameList, deleteList, restoreList, needsSeed, seedSections, seedKind,
          isFlat, FLAGS, flagOf, setFlag, findSymbol, addSymbol, removeSymbol, insertSymbol, sectionOf } from "./watchlists-model.js";
-import { renderWatchRows, refreshWatchlist, removeFromWatch, setRowMenuOpener, setSectionAdder, setRowFlag, moveToSection,
+import { addToWatch, isWatchMember, renderWatchRows, refreshWatchlist, removeFromWatch, setRowMenuOpener, setSectionAdder, setRowFlag, moveToSection,
          toggleSection, startRenameSection, deleteSection, newSection, watchSections, watchPriceSource, watchFetchedAt,
          watchFocusTarget, onRowFigures, exportFigures } from "./watchlist.js";
 import { toggleMenu, closeMenus } from "./toolbar.js";
@@ -280,7 +280,8 @@ export function copyListSymbols(){
     if(p && typeof p.then === "function") p.then(ok, fail); else fail();
   }catch(e){ fail(); }
 }
-function openListMenu(){
+/** The picker's menu (its button; Shift+W). */
+export function openListMenu(){
   const m = $("#wlListMenu"), btn = listBtn();
   if(!m || !btn) return;
   if(m.classList.contains("open")){ closeMenus(); return; }
@@ -457,6 +458,16 @@ function copySymbol(sym){
     const p = navigator.clipboard?.writeText?.(sym);
     if(p && typeof p.then === "function") p.then(ok, fail); else fail();
   }catch(e){ fail(); }
+}
+/** Local: the chart's symbol `sym` added to list `toId` (Ctrl+Alt+W). */
+export function addToList(sym, toId){
+  const d = doc(), to = d ? listOf(d, toId) : null, s = K(sym).trim();
+  if(!to || to.auto) return false;
+  if(to === cur() ? isWatchMember(s) : findSymbol(to, s)){ toast(`${s} is in “${to.name}” already`, 2600, { id: "watch-add" }); return false; }
+  if(to === cur()){ if(!addToWatch(s)) return false; }
+  else { if(!addSymbol(to, s, { kind: seedKind(s, typeOf(s)) })) return false; commit(); tableHook?.(); }
+  toast(`${s} added to “${to.name}”`, 2600, { id: "watch-add" });
+  return true;
 }
 /** Move `sym` from the active list to list `toId` (its section of that kind, else its last), with
     its flag; an Undo toast puts it back where it was. */

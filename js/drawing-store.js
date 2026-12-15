@@ -115,7 +115,7 @@ export function cleanDrawnOn(on){
    Times are exchange-local epoch seconds (item 5), prices as traded (item 17). */
 export const KIND_FORM = Object.freeze(Object.assign(Object.create(null), {   // (fix round 1: no prototype: a type "constructor" is none)
   trend: "two", ray: "two", extended: "two", rect: "two", fib: "two", prange: "two", drange: "two", measure: "two", arrow: "two",
-  channel: "channel", hline: "price", hray: "one", text: "one", vline: "time",
+  channel: "channel", hline: "price", hray: "one", text: "one", crossline: "one", vline: "time",
 }));
 /** The longest text label (characters). */
 export const TEXT_MAX = 500;

@@ -29,8 +29,8 @@ import { setTip } from "./tooltip.js";
 import { announceSoon } from "./announce.js";
 import { DRAW_COLOR, DRAW_WIDTHS, DRAW_STYLES, visibleOn, isThemeColor, cleanLabelText, TEXT_MAX, KIND_FORM } from "./drawing-store.js";
 import { DRAW_SWATCHES, colorName, styleName, widthOf, inkOf, drawingTitle, trendSpan, KINDS, isLineKind, TEXT_SIZE_NAMES, textExcerpt } from "./drawing-model.js";
-import { onDrawingsChange, selectedDrawing, selectDrawing, deselectDrawings, drawingAt, symbolDrawings, drawingById,
-         styleDrawing, deleteDrawing, duplicateDrawing, undoDrawing, redoDrawing, clearDrawings, drawingName, drawingType,
+import { onDrawingsChange, selectedDrawing, selectedDrawings, selectDrawing, deselectDrawings, drawingAt, symbolDrawings, drawingById,
+         styleDrawing, deleteDrawing, deleteSelected, isSelected, duplicateDrawing, undoDrawing, redoDrawing, clearDrawings, drawingName, drawingType,
          addDrawing, setTool, historyInfo, rebuildPriceLines, toastLastAction, editText, saveText, setTextEditor } from "./drawings.js";
 import { TOOL_ICONS } from "./draw-icons.js";
 import { pinnedNotes, setNoteHidden, unpinNote, showEntry, onPinsChange } from "./notes.js";   // item 37 part 2
@@ -112,7 +112,7 @@ function makeBar(inst){
     menuFrom = more;
     openChartMenu(ctx, r.left, r.bottom + 10);
   });
-  del.addEventListener("click", () => { const s = sel(); if(!s) return; deleteDrawing(inst, s.id); inst.host("col")?.focus?.({ preventScroll: true }); });
+  del.addEventListener("click", () => { const s = sel(); if(!s) return; deleteSelected(); inst.host("col")?.focus?.({ preventScroll: true }); });
   // a press on the bar is no press on the chart (drawings.js leaves .draw-bar alone; the library never sees it)
   bar.addEventListener("pointerdown", e => e.stopPropagation(), { signal: inst.signal });
   bar.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); }, { signal: inst.signal });
@@ -245,7 +245,7 @@ export function typeTextForTests(inst, text, key = "Enter"){
 /* ---------------- the object list (the sidebar tab "Drawings") ---------------- */
 const LIST_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="17" r="1.8"></circle><circle cx="11" cy="9" r="1.8"></circle><path d="m6.3 15.7 3.4-5.4"></path><path d="M15 7h6M15 12h6M15 17h6"></path></svg>';
 let tab = null, dom = null, confirmOpen = false;
-const listSig = () => { const c = activeChart(); return c ? JSON.stringify([c.model.symbol, c.model.interval, symbolDrawings(c), selectedDrawing()?.id ?? null, confirmOpen, pinnedNotes(c.model.symbol)]) : ""; };
+const listSig = () => { const c = activeChart(); return c ? JSON.stringify([c.model.symbol, c.model.interval, symbolDrawings(c), selectedDrawings()?.list.map(d => d.id) ?? null, confirmOpen, pinnedNotes(c.model.symbol)]) : ""; };
 let paintedSig = null;
 function mount(panel){
   panel.classList.add("dt-tab", "dw-tab");
@@ -260,7 +260,7 @@ function mount(panel){
   const confirmTxt = el("p", "dw-confirm-t"), confirmYes = el("button", "btn danger dw-yes", "Remove all"), confirmNo = el("button", "btn dw-no", "Cancel");
   confirmYes.type = confirmNo.type = "button";
   confirm.append(confirmTxt, confirmYes, confirmNo);
-  // (the list is empty then: its scroll region keeps the focus, the toast's Undo is Alt+N away)
+  // (the list is empty then: its scroll region keeps the focus, the toast's Undo is Alt+Shift+N away)
   confirmYes.addEventListener("click", () => { confirmOpen = false; const c = activeChart(); if(c) clearDrawings(c); paint(); (dom.all.hidden ? scroll : dom.all).focus(); });
   confirmNo.addEventListener("click", () => { confirmOpen = false; paint(); dom.all.focus(); });
   confirm.addEventListener("keydown", e => { if(e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); confirmOpen = false; paint(); dom.all.focus(); } });
@@ -282,6 +282,7 @@ const dayOf = t => trendSpan({ t1: t, t2: t }).split(" → ")[0] || "";
 function kindTitle(inst, d, own){
   if(d.type === "hline") return `Price line ${fmtPrice(d.price, prec(inst, d.price))}`;
   if(d.type === "hray") return `Horizontal ray ${fmtPrice(d.price, prec(inst, d.price))}`;
+  if(d.type === "crossline") return `Cross line ${fmtPrice(d.price, prec(inst, d.price))}`;
   if(d.type === "text") return `Text “${textExcerpt(d.text, 28)}”`;
   return drawingTitle(d, own);
 }
@@ -291,7 +292,7 @@ function trendWords(inst, d){
   return `from ${a} at ${p(d.p1)} to ${b} at ${p(d.p2)}`;
 }
 function rowFor(inst, d){
-  const sel = selectedDrawing()?.id === d.id, here = visibleOn(d, inst.model.interval);
+  const sel = isSelected(inst, d.id), here = visibleOn(d, inst.model.interval);
   const li = el("li", "dw-row" + (sel ? " sel" : "") + (d.hidden ? " off" : "") + (!here ? " away" : "")); li.dataset.id = d.id;
   const ic = el("span", "dw-ic"); ic.setAttribute("aria-hidden", "true"); ic.innerHTML = ICONS[d.type] || TOOL_ICONS[d.type] || ICONS.trend;
   if(styled(d)) ic.style.color = inkOf(d, T().draw);

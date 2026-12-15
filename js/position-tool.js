@@ -306,6 +306,7 @@ export function initPositionTool(){
     dragged: () => { positionStats.drags++; },
     edit: (inst, d) => opener?.(d, inst),
     duplicate: duplicateOf,
+    grab: (inst, d) => { const box = positionBox(inst, d); return box ? { box } : null; },     // local: the whole moved (the arrows, several at once)
     styles: false,
   });
   for(const side of ["long", "short"]) setToolHandler(side, ctx => place(side, ctx), { needsBar: false });

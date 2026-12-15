@@ -4200,6 +4200,17 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
       }
       return null;
     },
+    /** Local: is a line of sub-pane `key` at (x, y) of that pane, within `tol` px? */
+    paneLineAt(key, x, y, tol = 6){
+      const p = panes[key], tr = trackers[key]; if(!main || disposed || p?.kind !== "ind" || !tr) return false;
+      const l = main.chart.timeScale().coordinateToLogical?.(x), i = l == null ? -1 : Math.round(l);
+      if(i < 0 || i >= bars.length) return false;
+      return p.plots.some(q => {
+        const v = partOf(tr.vals, q.part)?.[i], s = p.series[q.part];
+        const yy = v == null || !s ? null : s.priceToCoordinate(v);
+        return yy != null && Math.abs(yy - y) <= tol;
+      });
+    },
     /** Item 36: the pane key whose host contains element `el` (a pane of this view), or null. */
     paneOfElement(el){
       for(const key of paneOrder){ const h = panes[key]?.el; if(h && el && (h === el || h.contains?.(el))) return key; }

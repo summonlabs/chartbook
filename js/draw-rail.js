@@ -35,8 +35,9 @@ export const TOOLS = Object.freeze({
   trend: { name: "Trend line", tip: "Trend line (two clicks on the chart)", lbl: "Trend line", cmd: "tool.trend.key" },
   ray: { name: "Ray", tip: "Ray: from a point through a second one, on to the edge (two clicks)", lbl: "Ray" },
   extended: { name: "Extended line", tip: "Extended line: through two points, both ways (two clicks)", lbl: "Extended line" },
-  hray: { name: "Horizontal ray", tip: "Horizontal ray: from a bar's price to the right (one click)", lbl: "Horizontal ray" },
+  hray: { name: "Horizontal ray", tip: "Horizontal ray: from a bar's price to the right (one click)", cmd: "tool.hray.key", lbl: "Horizontal ray" },
   vline: { name: "Vertical line", tip: "Vertical line at a bar (one click)", cmd: "tool.vline.key", lbl: "Vertical line" },
+  crossline: { name: "Cross line", tip: "Cross line: a horizontal and a vertical line through a point (one click)", cmd: "tool.crossline.key", lbl: "Cross line" },
   hline: { name: "Horizontal price line", tip: "Horizontal price line (one click on the chart)", lbl: "Price line", cmd: "tool.hline.key" },
   fib: { name: "Fibonacci retracement", tip: "Fibonacci retracement: click the move's start, then its end", lbl: "Fibonacci", cmd: "tool.fib.key" },
   channel: { name: "Parallel channel", tip: "Parallel channel: two clicks for its line, a third for its width", lbl: "Channel" },
@@ -44,7 +45,7 @@ export const TOOLS = Object.freeze({
   arrow: { name: "Arrow", tip: "Arrow: two clicks, from and to", lbl: "Arrow" },
   text: { name: "Text", tip: "Text label: one click, then type (Enter: done)", lbl: "Text" },
   note: { name: "Text note", tip: "Text note (one click on a bar)", lbl: "Text note" },
-  measure: { name: "Measure", tip: "Measure: price change, %, bars and days between two clicks (or Shift+drag, no tool)", lbl: "Measure" },
+  measure: { name: "Measure", tip: "Measure: price change, %, bars and days between two clicks (or Shift+click or Shift+drag, no tool)", lbl: "Measure" },
   prange: { name: "Price range", tip: "Price range: the change and % between two prices (two clicks)", lbl: "Price range" },
   drange: { name: "Date range", tip: "Date range: the bars and days between two bars (two clicks)", lbl: "Date range" },
   avwap: { name: "Anchored VWAP", tip: "Anchored VWAP: click the bar to anchor it at (an indicator: its legend row has its settings)", lbl: "Anchored VWAP" },
@@ -53,7 +54,7 @@ export const TOOLS = Object.freeze({
 });
 /** The rail's groups in its order (index.html has a .tool-group[data-group] for each; its first tool is the default). */
 export const GROUPS = Object.freeze([
-  { id: "lines", label: "Lines", more: "More line tools", tools: ["trend", "ray", "extended", "hray", "vline"] },
+  { id: "lines", label: "Lines", more: "More line tools", tools: ["trend", "ray", "extended", "hray", "vline", "crossline"] },
   { id: "fib", label: "Fibonacci and channels", more: "Fibonacci and channel tools", tools: ["fib", "channel"] },
   { id: "shapes", label: "Shapes", more: "Shape tools", tools: ["rect", "arrow"] },
   { id: "text", label: "Text", more: "Text tools", tools: ["text", "note"] },

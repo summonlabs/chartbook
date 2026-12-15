@@ -81,7 +81,7 @@ import { rowPlan, sparkState, sparkNeedsDraw, sparkGeometry, reconcileRows, spar
 import { moveTo } from "./layout-model.js";
 import { getDoc, commit } from "./sync.js";
 import { flatSymbols, isQuoteless } from "./userdata.js";
-import { activeOf, listOf, isFlat, listLayout, shownSections, listView, flagOf, flagLabel, removeSymbol, insertSymbol, moveSymbol,
+import { activeOf, listOf, isFlat, listLayout, shownSections, listView, flagOf, FLAGS, flagLabel, removeSymbol, insertSymbol, moveSymbol,
          stepTarget, addSymbol, setCollapsed, nearestSlot, sectionOf, SORT_LABELS, FOURTH, normSort, nextSort, normColumn,
          normFlag, setFlag, renameSection, removeSection, addSection, seedKind } from "./watchlists-model.js";
 import { withAlpha } from "./color.js";
@@ -861,6 +861,11 @@ export function initWatchNav(){
     if(row && e.target === row && e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowUp" || e.key === "ArrowDown")){
       e.preventDefault();
       stepRow(row, e.key === "ArrowUp" ? -1 : 1);
+      return;
+    }
+    if(row && e.target === row && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === "Enter"){      // local: as in TradingView
+      e.preventDefault();
+      if(!e.repeat) setRowFlag(row.dataset.sym, flagOf(curList(), row.dataset.sym) ? null : FLAGS[0].id);
       return;
     }
     if(!row || e.target !== row || e.ctrlKey || e.metaKey || e.altKey) return;

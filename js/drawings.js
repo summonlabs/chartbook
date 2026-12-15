@@ -106,6 +106,9 @@ const my = inst => inst.layer(LAYER, () => {
     notePress: null,                          // item 37 part 2: a press on a note's bubble ({id, sym, x0, y0, pointerId, moved, t})
     boxes: new Map(),                         // item 37 part 2: a text label's measured width (draw-kinds.js text)
     ctrl: false, px: null,                    // item 37 part 2: Ctrl held at the last pointer event; its pane x
+    shift: false,                             // local: Shift held (45 degrees, squares, one axis)
+    also: new Set(),                          // local: Ctrl+click: the drawings selected beside `selected`
+    mid: null,                                // local: a middle press on a drawing ({id, pointerId, x0, y0}): a click deletes it
     typeShown: new Map(),                     // item 35: type -> how many of them show on this chart
     timesFor: null, timesLen: -1, times: [],  // the bar times of the loaded candles (rebuilt when the array changes)
     paneW: null, paneH: null,                 // the main pane's size (ResizeObserver), null until observed
@@ -208,7 +211,17 @@ function saveDrawings(){
 /** Item 37: does drawing `d` show on chart `inst` now (its timeframe's, not hidden)? Item 39 part 2: a drawing made in a
     layout cell while the layout's drawing sync was off (`d.cell`) shows only in that cell while there are several and
     the sync is still off (one chart, or the sync on: everywhere, as every other drawing of its symbol). */
-export const showsOn = (inst, d) => !!d && !d.hidden && visibleOn(d, inst.model.interval) && cellShows(inst, d);
+/* Local: Ctrl+Alt+H hides every drawing until it is pressed again, a drawing is added, or the page is reloaded. */
+let allHidden = false;
+export const drawingsHidden = () => allHidden;
+export function setDrawingsHidden(on){
+  if(allHidden === !!on) return;
+  allHidden = !!on;
+  if(allHidden) deselectDrawings();
+  for(const c of charts()){ if(c.view.hasSeries()) rebuildPriceLines(c); redrawDrawings(c); }
+  tell();
+}
+export const showsOn = (inst, d) => !!d && !allHidden && !d.hidden && visibleOn(d, inst.model.interval) && cellShows(inst, d);
 const cellShows = (inst, d) => !d.cell || d.cell === inst.id || charts().length < 2 || syncOn("drawings");
 /** Item 39 part 2: the cell a new drawing on chart `inst` belongs to (only while several charts are on the page and the
     layout's drawing sync is off), or null. */
@@ -562,10 +575,19 @@ export const drawStats = { calls: 0, draws: 0, skipped: 0, resizes: 0 };
 /** Item 37: drawing `d` as it is shown on chart `inst` now (a drag in progress there moves it). */
 export function liveDrawing(inst, d){
   const drag = inst ? my(inst).drag : null;
-  return drag && drag.patch && d && d.id === drag.id ? { ...d, ...drag.patch } : d;
+  if(!drag || !d || drag.clone) return d;                    // (a clone being dragged: the original stays put)
+  const p = d.id === drag.id ? drag.patch : drag.more?.get(d.id);
+  return p ? { ...d, ...p } : d;
+}
+/** Local: the copies a Ctrl+drag on chart `inst` is moving, as they would be dropped. */
+function draggedCopies(inst){
+  const g = my(inst).drag;
+  if(!g?.clone || !g.moved || !g.patch) return [];
+  return [{ ...g.base, ...g.patch }, ...g.others.map(o => ({ ...o.base, ...(g.more?.get(o.base.id) || {}) }))];
 }
 /** Item 37: is drawing `id` the selected one on chart `inst`? */
-export const isSelected = (inst, id) => !!inst && my(inst).selected === id;
+const picked = (L, id) => L.selected != null && (L.selected === id || L.also.has(id));     // (Ctrl+click: several)
+export const isSelected = (inst, id) => !!inst && picked(my(inst), id);
 const coarse = () => { try{ return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches; }catch{ return false; } };
 /** The plot's width and height on chart `inst` (CSS px; the axes left out), else the overlay's. */
 const plotOf = (inst, w, h) => inst.view.plotSize?.() || { width: w, height: h };
@@ -603,6 +625,23 @@ function crossPoint(inst, cp){
   if(P == null || !Number.isFinite(P)) return null;
   if(snap && a.bar != null){ const b = realBar(inst, a.bar); if(b) P = snapToBar(P, b); }
   return { t: a.t, p: P / (a.f || 1), P, bar: a.bar, f: a.f || 1 };
+}
+/* Local: with Shift, as in TradingView, a line's point lands at a multiple of 45 degrees from its other point (on the
+   screen) and a rectangle's corner makes a square. */
+const SHIFT_KINDS = new Set(["trend", "ray", "extended", "arrow", "rect"]);
+/** The anchor (atPoint's form) pane point (x, y) stands for with Shift held, its other point at `fix` ({t, p}), or null. */
+function shiftPoint(inst, type, fix, x, y){
+  const f = anchorPoint(inst, fix.t, fix.p); if(!f) return null;
+  const dx = x - f.x, dy = y - f.y, square = type === "rect";
+  if(!square){
+    const oct = Math.abs(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)));
+    if(oct === 0 || oct === 4) return atPoint(inst, x, f.y, false);
+    if(oct === 2){ const P = inst.view.yToPrice(y); return P == null || !Number.isFinite(P) ? null : { t: fix.t, p: P / (f.f || 1), P, bar: f.bar ?? null, f: f.f || 1 }; }
+  }
+  const side = square ? Math.max(Math.abs(dx), Math.abs(dy)) : (Math.abs(dx) + Math.abs(dy)) / 2;
+  const q = timeAtX(inst, f.x + (dx < 0 ? -side : side)), qx = q ? anchorX(inst, q.t) : null;   // (a point stands on a bar)
+  if(qx == null) return null;
+  return atPoint(inst, qx, f.y + (dy < 0 ? -1 : 1) * Math.abs(qx - f.x), false);
 }
 /** Item 37 part 2: the drawing being placed on chart `inst` with its next point at `cur` (its preview), or null. */
 function placingDrawing(inst, pending, cur){
@@ -663,7 +702,8 @@ export function redrawDrawings(inst, cross, opts = null){
   // with the chart background
   const pal = T(), theme = pal.draw;
   for(const l of under){ ctx.save(); try{ l.paint(ctx, { w, h, pal, chart: inst }); }finally{ ctx.restore(); } }   // item 36 part 2: under every drawing
-  for(const d of others) types.get(d.type).paint(ctx, d, { w, h, pal, chart: inst, selected: !image && L.selected === d.id });   // item 35: zones under the lines
+  const copies = image ? [] : draggedCopies(inst);       // local: Ctrl+drag
+  for(const d of [...others, ...copies.filter(c => types.has(c.type))]) types.get(d.type).paint(ctx, d, { w, h, pal, chart: inst, selected: !image && picked(L, d.id) });   // item 35: zones under the lines
   const plot = plotOf(inst, w, h), W = plot.width, H = plot.height;
   const E = lines.length || preview || ring || meas ? envOf(inst, W, H, pal) : null;
   if(lines.length){
@@ -671,9 +711,9 @@ export function redrawDrawings(inst, cross, opts = null){
     const marks = [];                                  // the handles, over every drawing
     ctx.save();
     ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();   // never over the price or the time axis
-    for(const d0 of lines){
+    for(const d0 of [...lines, ...copies.filter(c => KIND_IMPL[c.type])]){
       const d = liveDrawing(inst, d0), ink = inkOf(d, theme), lw = widthOf(d);
-      const sel = !image && L.selected === d.id, hov = !image && !sel && L.hover?.id === d.id;
+      const sel = !image && picked(L, d.id), hov = !image && !sel && L.hover?.id === d.id;
       const K = KIND_IMPL[d.type], g = K.geom(E, d);
       if(!g) continue;                                 // an anchor that cannot be placed at all (no bars): kept, not drawn
       // fix round 1: wholly off the plot, nothing of it is drawn (a vertical line's date chip and a range's figures are
@@ -691,7 +731,8 @@ export function redrawDrawings(inst, cross, opts = null){
     if(g){ ctx.save(); if(Number.isFinite(W) && Number.isFinite(H)){ ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); }
       paintKind(ctx, E, d, g, { ink: theme, lw: 1, dash: [], own: false, sel: false, hov: false, preview: true }); ctx.restore(); }
   }
-  const cur = preview || ring ? crossPoint(inst, cp) : null;
+  let cur = preview || ring ? crossPoint(inst, cp) : null;
+  if(cur && L.shift && pending && pending.pts.length === 1 && SHIFT_KINDS.has(pending.tool)) cur = shiftPoint(inst, pending.tool, pending.pts[0], cp.point.x, cp.point.y) || cur;
   if(preview){
     const d = placingDrawing(inst, pending, cur), g = d ? KIND_IMPL[d.type].geom(E, d) : null;
     // (the line being placed: dashed in the theme's colour, as part 1 drew a trend line's)
@@ -820,6 +861,7 @@ function change(sym, label, fn){
   if(Array.isArray(out)) s[sym] = out;
   const ops = diffLists(before, s[sym]);
   if(!ops.length){ if(!s[sym].length) delete s[sym]; return null; }
+  if(allHidden && ops.some(o => !o.before)){ allHidden = false; for(const c of charts()) if(c.model.symbol !== sym) redrawDrawings(c); }   // local: a new drawing shows
   keepSeq(before);
   const entry = { sym, label, ops, at: Date.now() };
   history.push(sym, entry);
@@ -993,12 +1035,27 @@ export function clearDrawings(inst){
 /* ---------------- item 37: selection ---------------- */
 /** Select drawing `id` on chart `inst` (null: none there); every other chart's selection is dropped (one on the page). */
 export function selectDrawing(inst, id){
-  for(const c of charts()) if(c !== inst && my(c).selected){ my(c).selected = null; requestRedraw(c); }
-  const L = my(inst);
+  for(const c of charts()) if(c !== inst && my(c).selected){ my(c).selected = null; my(c).also.clear(); requestRedraw(c); }
+  const L = my(inst), several = L.also.size > 0;
   const next = id && drawingById(inst, id) ? id : null;
-  if(L.selected === next) return;
+  L.also.clear();
+  if(L.selected === next && !several) return;
   L.selected = next;
   requestRedraw(inst); tell();
+}
+/** Local: Ctrl+click: drawing `id` joins the selection of chart `inst`, or leaves it. */
+export function toggleSelected(inst, id){
+  const L = my(inst); if(!drawingById(inst, id)) return;
+  if(!L.selected || !selectedDrawings()){ selectDrawing(inst, id); return; }
+  if(L.selected === id){ const next = [...L.also][0] ?? null; L.also.delete(next); L.selected = next; }
+  else if(!L.also.delete(id)) L.also.add(id);
+  requestRedraw(inst); tell();
+}
+/** Local: every selected drawing: {chart, list} (the one with the toolbar first), or null. */
+export function selectedDrawings(){
+  const s = selectedDrawing(); if(!s) return null;
+  const also = [...my(s.chart).also].map(id => drawingById(s.chart, id)).filter(d => d && d.id !== s.id && showsOn(s.chart, d));
+  return { chart: s.chart, list: [s.d, ...also] };
 }
 /** The selected drawing on the page: {chart, id, d}, or null. */
 export function selectedDrawing(){
@@ -1012,9 +1069,156 @@ export function selectedDrawing(){
 /** Nothing selected on any chart. True when something was. */
 export function deselectDrawings(){
   let was = false;
-  for(const c of charts()){ const L = my(c); if(L.selected){ L.selected = null; was = true; requestRedraw(c); } }
+  for(const c of charts()){ const L = my(c); if(L.selected){ L.selected = null; L.also.clear(); was = true; requestRedraw(c); } }
   if(was) tell();
   return was;
+}
+
+/* ---------------- local: the selected drawings by the keyboard, as in TradingView ---------------- */
+const countWord = list => list.length === 1 ? drawingName(list[0]) : `${list.length} drawings`;
+/** The patches ({id: patch}) made on chart `inst`'s drawings as one action named `label`; its entry, or null. */
+function changeMany(inst, patches, label){
+  return change(inst.model.symbol, label, l => {
+    for(let k = 0; k < l.length; k++){
+      const p = l[k] && patches.get(l[k].id); if(!p) continue;
+      const next = { ...l[k], ...p }, own = types.get(next.type);
+      if(own?.valid && !own.valid(next)) continue;
+      l[k] = cleanPatch(ON_KINDS.has(next.type) ? { ...next, drawnOn: drawnOnFor(inst, next) } : next);
+    }
+  });
+}
+/** What moving drawing `d` of chart `inst` by `bars` bars and `dy` px changes in it, or null. */
+function shiftBy(inst, d, bars, dy){
+  const own = types.get(d.type), view = inst.view;
+  if(own){
+    const hit = own.grab?.(inst, d);
+    return hit && own.drag ? own.drag(inst, { base: d, part: "body", hit, dx: bars * (barSpacing(inst) || 0), dy }) : null;
+  }
+  const out = [];
+  for(const { t, p } of pointsOf(d)){
+    const nt = t == null ? null : bars ? shiftAnchor(inst, t, bars) ?? t : t;
+    if(p == null){ out.push({ t: nt, p }); continue; }
+    const a = t == null ? { y: hlineY(inst, d), f: 1 } : anchorPoint(inst, t, p);
+    if(!a || a.y == null) return null;
+    const P = dy ? view.yToPrice(a.y + dy) : p * (a.f || 1);
+    if(P == null || !Number.isFinite(P)) return null;
+    out.push({ t: nt, p: P / (t == null ? 1 : anchorPoint(inst, nt, p)?.f || a.f || 1) });
+  }
+  const f = fieldsOf(d.type, out, d);
+  for(const k of Object.keys(f)) if(f[k] === d[k]) delete f[k];
+  return Object.keys(f).length ? f : null;
+}
+const NUDGE_JOIN_MS = 1000;
+let nudged = null;                                             // the last nudge: {e: its history entry, ids, at}
+/** The arrow keys: the selected drawings (not the locked ones) `bars` bars sideways, `dy` px down. Presses close together
+    are one action. False when nothing moved (the arrow is the chart's then). */
+export function nudgeSelected(bars, dy){
+  const s = selectedDrawings(); if(!s || !viewReady(s.chart)) return false;
+  const inst = s.chart, sym = inst.model.symbol, patches = new Map();
+  for(const d of s.list){ const p = d.locked ? null : shiftBy(inst, d, bars, dy); if(p) patches.set(d.id, p); }
+  if(!patches.size) return s.list.some(d => !d.locked);             // (a vertical line has no up, a price line no sideways)
+  const ids = [...patches.keys()].join(), was = nudged;
+  const e = changeMany(inst, patches, `moved ${countWord(s.list)}`);
+  if(!e) return false;
+  if(was && was.ids === ids && Date.now() - was.at < NUDGE_JOIN_MS && was.e.sym === sym && history.take(sym, e)){
+    if(history.peek(sym) === was.e){
+      for(const op of e.ops){ const o = was.e.ops.find(x => x.id === op.id); if(o) o.after = op.after; else was.e.ops.push(op); }
+      nudged = { e: was.e, ids, at: Date.now() };
+      return true;
+    }
+    history.push(sym, e);
+  }
+  nudged = { e, ids, at: Date.now() };
+  return true;
+}
+/** Delete, Backspace: the selected drawings, one action. */
+export function deleteSelected(){
+  const s = selectedDrawings(); if(!s) return false;
+  if(s.list.length === 1) return deleteDrawing(s.chart, s.list[0].id);
+  const ids = new Set(s.list.map(d => d.id)), L = my(s.chart), words = countWord(s.list);
+  L.selected = null; L.also.clear(); tell();
+  const e = change(s.chart.model.symbol, `deleted ${words}`, l => l.filter(d => !d || !ids.has(d.id)));
+  actionToast(e, `Deleted ${words}`, 8000, { id: "draw-del", action: { label: "Undo", run: () => { if(e) undoEntry(e); } } });
+  return true;
+}
+/** `list` (drawings as they are to be, their ids not looked at) added to chart `inst`'s symbol as one action, selected. */
+function addCopies(inst, list, verb){
+  const cell = cellOf(inst), iv = inst.model.interval, made = [];
+  for(const d of list){
+    const { id: _i, cell: _c, drawnOn: _o, locked: _l, hidden: _h, ...rest } = d;
+    const n = { id: freshId(), ...rest, ...(cell ? { cell } : {}) }, own = types.get(n.type);
+    if(own?.valid && !own.valid(n)) continue;
+    if(typeof n.tf === "string" && n.tf.startsWith("this:")) n.tf = "this:" + iv;
+    const on = ON_KINDS.has(n.type) ? drawnOnFor(inst, n) : null; if(on) n.drawnOn = on;
+    made.push(n);
+  }
+  if(!made.length) return 0;
+  change(inst.model.symbol, `${verb} ${countWord(made)}`, l => { l.push(...made); });
+  selectDrawing(inst, made[0].id);
+  for(const n of made.slice(1)) my(inst).also.add(n.id);
+  requestRedraw(inst); tell();
+  return made.length;
+}
+let clip = null;                                               // Ctrl+C: {sym, n: times pasted, items: [{d, pts: [{x, y}], h}]}
+/** Drawings `list` of chart `inst` with the pane points of their anchors (another symbol takes them at those). */
+const clipOf = (inst, list) => ({ sym: inst.model.symbol, n: 0, items: list.map(d => {
+  const pts = pointsOf(d).map(({ t, p }) => t == null ? { x: null, y: hlineY(inst, d) } : p == null ? { x: anchorX(inst, t), y: null } : anchorPoint(inst, t, p) || { x: null, y: null });
+  const far = d.type === "channel" ? anchorPoint(inst, d.t1, d.p1 + d.dp) : null;
+  return { d: clone(d), pts: pts.map(a => ({ x: a.x, y: a.y })), h: far ? far.y - pts[0].y : 0 };
+}) });
+/** Is drawing `d` (of chart `inst`'s symbol) somewhere on the plot now? */
+function onScreenNow(inst, d){
+  const K = KIND_IMPL[d.type]; if(!K) return true;
+  const plot = inst.view.plotSize?.(); if(!plot) return true;
+  const E = envOf(inst, plot.width, plot.height), g = K.geom(E, d);
+  return !!g && K.visible(E, d, g);
+}
+/** Item `it` of a clip as a drawing of chart `inst`, its pane points moved by `k` px, or null. */
+function pastedAt(inst, it, k){
+  const pts = [];
+  for(const a of it.pts){
+    const q = atPoint(inst, a.x == null ? null : a.x + k, a.y == null ? null : a.y + k, false);
+    if(!q) return null;
+    pts.push({ t: q.t, p: a.x == null ? q.P : q.p, f: q.f });
+  }
+  let dp = 0;
+  if(it.d.type === "channel"){ const P = inst.view.yToPrice(it.pts[0].y + k + it.h); if(P == null) return null; dp = P / (pts[0].f || 1) - pts[0].p; }
+  const n = { ...it.d, ...fieldsOf(it.d.type, pts, { dp }) };
+  return Object.values(fieldsOf(it.d.type, pts, { dp })).every(v => Number.isFinite(v)) ? n : null;
+}
+function pasteClip(inst, c, verb){
+  const k = ++c.n * 14, same = inst.model.symbol === c.sym, list = [];
+  for(const it of c.items){
+    const own = types.has(it.d.type);
+    if(own && !same) continue;
+    const near = same && (own || onScreenNow(inst, it.d));
+    const bars = Math.max(c.n, Math.round(k / (barSpacing(inst) || k)));
+    const p = near ? shiftBy(inst, it.d, own ? 0 : bars, k) : null;
+    const n = near ? { ...it.d, ...(p || {}) } : pastedAt(inst, it, k);
+    if(n) list.push(n);
+  }
+  return addCopies(inst, list, verb);
+}
+/** Ctrl+C: the selected drawings kept for Ctrl+V. */
+export function copySelected(){
+  const s = selectedDrawings(); if(!s) return false;
+  clip = clipOf(s.chart, s.list);
+  toast(`Copied ${countWord(s.list)}`, 2600, RESULT);
+  return true;
+}
+export const hasCopied = () => !!clip;
+/** Ctrl+V: what Ctrl+C kept, on chart `inst` (another symbol or interval too; a position on its own symbol only). */
+export function pasteCopied(inst){
+  if(!clip || !inst) return 0;
+  if(!viewReady(inst) || !inst.view.hasSeries()){ toast("Chart is still loading"); return 0; }
+  const n = pasteClip(inst, clip, "pasted");
+  if(!n) toast(clip.items.every(it => types.has(it.d.type)) && clip.sym !== inst.model.symbol ? `A position belongs to its symbol (${clip.sym})` : "Nothing to paste here", 2600, RESULT);
+  return n;
+}
+/** Ctrl+D: the selected drawings copied beside themselves. */
+export function duplicateSelected(){
+  const s = selectedDrawings(); if(!s) return;
+  if(s.list.length === 1) duplicateDrawing(s.chart, s.list[0].id); else pasteClip(s.chart, clipOf(s.chart, s.list), "duplicated");
 }
 
 /* ---------------- item 37: hit tests and presses ---------------- */
@@ -1067,14 +1271,21 @@ function setPaneClass(inst, on){
 /** What a drag by (dx, dy) px from the press makes of drawing `base` (the engine's own kinds; a registered type's hook).
     Item 37 part 2: every kind through js/draw-kinds.js: a handle moves that anchor (`snap`: the magnet), the drawing
     itself every anchor (a price line up and down: its price, the magnet's when on; a vertical line sideways). */
-function dragPatch(inst, drag, dx, dy, snap = false){
+function dragPatch(inst, drag, dx, dy, snap = false, shift = false){
   const { base, part, hit } = drag, own = types.get(base.type), K = KIND_IMPL[base.type];
   if(own) return own.drag ? own.drag(inst, { base, part, hit, dx, dy }) : null;
   if(!K || !hit.g) return null;
   const plot = inst.view.plotSize?.(), E = envOf(inst, plot?.width, plot?.height);
-  const at = (x, y, s) => atPoint(inst, x, y, s && snap);
+  const other = shift && SHIFT_KINDS.has(base.type) ? part === "p1" ? { t: base.t2, p: base.p2 } : part === "p2" ? { t: base.t1, p: base.p1 } : null : null;
+  const at = (x, y, s) => (other && shiftPoint(inst, base.type, other, x, y)) || atPoint(inst, x, y, s && snap);
   const patch = part === "body" ? K.move(E, base, hit.g, dx, dy, at, snap) : K.drag(E, base, hit.g, part, dx, dy, at);
   return patch && Object.values(patch).every(v => Number.isFinite(v)) ? patch : null;
+}
+/** Local: what a move of the whole of drawing `d` starts from (a drag's `hit`), or null. */
+function bodyHit(inst, d){
+  const own = types.get(d.type); if(own) return own.grab?.(inst, d) || null;
+  const plot = inst.view.plotSize?.(), g = KIND_IMPL[d.type]?.geom(envOf(inst, plot?.width, plot?.height), d);
+  return g ? { g } : null;
 }
 /** Chart `inst`'s drag is over: the pane as before (the stored drawing is shown again). */
 function dropDrag(inst){
@@ -1082,7 +1293,7 @@ function dropDrag(inst){
   if(!d) return null;
   setPaneClass(inst, null);
   try{ inst.host("main").releasePointerCapture(d.pointerId); }catch{}
-  if(d.base.type === "hline") rebuildPriceLines(inst);
+  if(d.base.type === "hline" || d.others.length) rebuildPriceLines(inst);
   redrawDrawings(inst);
   return d;
 }
@@ -1115,14 +1326,30 @@ export function attachDrawings(inst){
       if(e.pointerId === L.drag.pointerId || e.isPrimary) dropDrag(inst);        // its end was lost: a new press
       else { if(L.drag.undecided) giveBack(dropDrag(inst)); return; }            // a second finger
     }
-    L.press = null;
+    L.press = null; L.mid = null;
+    if(L.measure?.follow && e.button === 0 && !e.defaultPrevented){         // local: Shift+click's measure: this click ends it
+      const { x, y } = at(e), b = atPoint(inst, x, y, magnetNow(inst, e));
+      if(b && b.t != null) L.measure.b = b;
+      L.measure.follow = false;
+      take(e); requestRedraw(inst);
+      return;
+    }
     if(L.measure && !L.measure.live){ L.measure = null; requestRedraw(inst); }  // item 37 part 2: the measure left showing goes
-    // (item 37 part 2: Ctrl pressed during a drag inverts the magnet; a press with it stays the chart's, as before)
-    if(e.defaultPrevented || e.button !== 0 || e.altKey || e.ctrlKey || e.metaKey || !inst.view.hasSeries()) return;
+    // (item 37 part 2: Ctrl pressed during a drag inverts the magnet; local: a press with it on a drawing selects several
+    // (a click) or drags a copy away, as in TradingView; elsewhere it stays the chart's)
+    if(e.defaultPrevented || (e.button !== 0 && e.button !== 1) || e.altKey || e.metaKey || !inst.view.hasSeries()) return;
     if(!viewReady(inst) || e.target?.closest?.(".draw-bar, .dt-edit")) return;
-    const { x, y } = at(e), touch = e.pointerType === "touch";
-    L.ctrl = !!e.ctrlKey; L.px = x;
-    if(e.shiftKey){
+    const { x, y } = at(e), touch = e.pointerType === "touch", ctrl = !!e.ctrlKey;
+    if(e.button === 1){                                                    // local: a middle click deletes the drawing under it
+      if(tool !== "cross" || ctrl || e.shiftKey || !onPlot(inst, e, x, y)) return;
+      const m = drawingAt(inst, x, y);
+      if(m && !notOurs(inst, m, x, y, false)) L.mid = { id: m.d.id, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY };
+      return;
+    }
+    L.ctrl = ctrl; L.shift = !!e.shiftKey; L.px = x;
+    const under = e.shiftKey && tool === "cross" && onPlot(inst, e, x, y) ? drawingAt(inst, x, y, { touch }) : null;
+    if(e.shiftKey && !(under && !under.d.locked && !notOurs(inst, under, x, y, touch))){      // (on a drawing: its drag, along one axis)
+      if(ctrl) return;
       // item 37 part 2: Shift+drag anywhere measures (no tool armed); nothing is stored
       if(tool !== "cross" || !onPlot(inst, e, x, y)) return;
       const a = atPoint(inst, x, y, magnetNow(inst, e)); if(!a || a.t == null) return;
@@ -1134,6 +1361,7 @@ export function attachDrawings(inst){
     if(tool !== "cross" || !onPlot(inst, e, x, y)) return;
     const hit = drawingAt(inst, x, y, { touch });
     if(!hit || notOurs(inst, hit, x, y, touch)){
+      if(ctrl) return;
       if(L.selected) selectDrawing(inst, null);
       // item 37 part 2: a note's bubble under a mouse: a click opens it (as the chart's click did), a drag moves its pin
       if(!touch && noteHooks && !inst.view.alertLineAt?.(y, 6)){
@@ -1142,16 +1370,18 @@ export function attachDrawings(inst){
       }
       return;
     }
-    if(hit.d.locked){ L.press = { id: hit.d.id, part: hit.part, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY }; return; }   // the chart pans under it
+    if(hit.d.locked){ L.press = { id: hit.d.id, part: hit.part, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, ctrl }; return; }   // the chart pans under it
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation?.();   // neither the chart nor an alert line sees it
     focusChart(pane);
-    L.drag = { id: hit.d.id, sym: inst.model.symbol, part: hit.part, hit, base: hit.d, patch: null, axis: hit.axis || "xy",
+    const group = hit.part === "body" && L.also.size && picked(L, hit.d.id) ? selectedDrawings()?.list || [] : [];   // local: they move together
+    const others = group.filter(d => d.id !== hit.d.id && (ctrl || !d.locked)).map(d => ({ base: d, part: "body", hit: bodyHit(inst, d) })).filter(o => o.hit);
+    L.drag = { clone: ctrl, others, more: null, id: hit.d.id, sym: inst.model.symbol, part: hit.part, hit, base: hit.d, patch: null, axis: others.length ? "xy" : hit.axis || "xy",
                wasSelected: L.selected === hit.d.id, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, undecided: touch, touch: null };
     try{ pane.setPointerCapture(e.pointerId); }catch{}
-    setPaneClass(inst, CLS[hit.cls]?.[1] || "draw-moving");
+    if(!ctrl) setPaneClass(inst, CLS[hit.cls]?.[1] || "draw-moving");
   };
   const onMove = e => {
-    L.ctrl = !!e.ctrlKey;
+    L.ctrl = !!e.ctrlKey; L.shift = !!e.shiftKey;
     const drag = L.drag;
     if(drag && e.pointerId === drag.pointerId){
       const dx = Math.abs(e.clientX - drag.x0), dy = Math.abs(e.clientY - drag.y0);
@@ -1165,9 +1395,16 @@ export function attachDrawings(inst){
       if(drag.undecided || (!drag.moved && (drag.axis === "y" ? dy : drag.axis === "x" ? dx : Math.max(dx, dy)) < 3)) return;
       drag.moved = true;
       L.px = at(e).x;
-      const patch = dragPatch(inst, drag, e.clientX - drag.x0, e.clientY - drag.y0, magnetNow(inst, e));
+      let mx = e.clientX - drag.x0, my_ = e.clientY - drag.y0;
+      if(e.shiftKey && drag.part === "body"){ if(Math.abs(mx) > Math.abs(my_)) my_ = 0; else mx = 0; }     // local: along one axis
+      const patch = dragPatch(inst, drag, mx, my_, drag.clone ? drawOpts.magnet : magnetNow(inst, e), !!e.shiftKey);
       if(patch) drag.patch = patch;
-      if(drag.base.type === "hline") rebuildPriceLines(inst);                 // its axis label follows
+      if(drag.clone) setPaneClass(inst, "draw-moving");
+      if(drag.others.length){
+        drag.more = new Map();
+        for(const o of drag.others){ const p = dragPatch(inst, o, mx, my_); if(p) drag.more.set(o.base.id, p); }
+      }
+      if(drag.base.type === "hline" || drag.others.length) rebuildPriceLines(inst);                 // its axis label follows
       requestRedraw(inst);
       return;
     }
@@ -1189,15 +1426,26 @@ export function attachDrawings(inst){
       setPaneClass(inst, "draw-moving");
       return;
     }
+    if(L.measure?.follow){                                             // local: Shift+click's other end goes with the pointer
+      const { x, y } = at(e), b = atPoint(inst, x, y, magnetNow(inst, e));
+      if(b && b.t != null){ L.measure.b = b; requestRedraw(inst); }
+      return;
+    }
     if(e.buttons || e.pointerType !== "mouse" || tool !== "cross" || !viewReady(inst) || !shown(inst).length){ if(L.hover || pane.classList.contains("pos-hover")) setHover(inst, null); return; }
     const { x, y } = at(e);
     const hit = onPlot(inst, e, x, y) && !e.target?.closest?.(".draw-bar, .dt-edit") ? drawingAt(inst, x, y) : null;
     setHover(inst, hit && !notOurs(inst, hit, x, y, false) ? hit : null);
   };
   const onEnd = ok => e => {
+    if(L.mid && e && e.pointerId === L.mid.pointerId){                 // local: a middle click (not a drag)
+      const m = L.mid; L.mid = null;
+      if(ok && Math.max(Math.abs(e.clientX - m.x0), Math.abs(e.clientY - m.y0)) < 4) deleteDrawing(inst, m.id);
+      return;
+    }
     if(L.press && e && e.pointerId === L.press.pointerId){            // a locked drawing: a click (not a pan) selects it
       const p = L.press; L.press = null;
       if(ok && Math.max(Math.abs(e.clientX - p.x0), Math.abs(e.clientY - p.y0)) < 4){
+        if(p.ctrl){ toggleSelected(inst, p.id); return; }
         selectDrawing(inst, p.id);
         const d = drawingById(inst, p.id); if(d) types.get(d.type)?.click?.(inst, d, p.part);
       }
@@ -1205,7 +1453,8 @@ export function attachDrawings(inst){
     if(L.measure?.live && e && e.pointerId === L.measure.pointerId){   // item 37 part 2: it stays until the next press
       e.stopPropagation?.(); e.stopImmediatePropagation?.();
       try{ pane.releasePointerCapture(e.pointerId); }catch{}
-      if(ok && L.measure.moved) L.measure.live = false; else L.measure = null;   // (a Shift+click alone measures nothing)
+      // local: a Shift+click alone starts a measure that follows the pointer to the next click, as in TradingView
+      if(ok){ L.measure.live = false; L.measure.follow = !L.measure.moved; } else L.measure = null;
       requestRedraw(inst);
       return;
     }
@@ -1229,6 +1478,16 @@ export function attachDrawings(inst){
     if(d.sym !== inst.model.symbol) return;
     const now = drawingById(inst, d.id);
     if(!now) return;
+    if(d.clone){                                                       // local: Ctrl+click, Ctrl+drag
+      if(!d.moved) toggleSelected(inst, d.id);
+      else if(d.patch) addCopies(inst, [{ ...now, ...d.patch }, ...d.others.map(o => ({ ...o.base, ...(d.more?.get(o.base.id) || {}) }))], "cloned");
+      return;
+    }
+    if(d.moved && d.others.length){                                    // local: several moved together, one action
+      const all = new Map(d.more); if(d.patch) all.set(d.id, d.patch);
+      changeMany(inst, all, `moved ${all.size === 1 ? drawingName(now, inst) : all.size + " drawings"}`);
+      return;
+    }
     selectDrawing(inst, d.id);
     const own = types.get(now.type);
     if(!d.moved){ own?.click?.(inst, now, d.part); return; }
@@ -1262,6 +1521,7 @@ export function attachDrawings(inst){
   pane.addEventListener("pointerup", onEnd(true), cap);
   pane.addEventListener("pointercancel", onEnd(false), cap);
   pane.addEventListener("dblclick", onDbl, cap);
+  pane.addEventListener("mousedown", e => { if(e.button === 1 && L.mid) e.preventDefault(); }, cap);     // local: no autoscroll
   pane.addEventListener("pointerleave", () => { if(!L.drag && L.hover) setHover(inst, null); }, { signal: inst.signal });
 }
 /** Item 37 part 2: text label `id` of chart `inst` written again in the text editor (its double click, its toolbar's Edit,
@@ -1306,6 +1566,7 @@ export function initDrawingEngine(){
     dropDrawingDrags();
   }, true);
   const ctrl = e => {
+    if(e.key === "Shift") for(const inst of charts()){ const L = my(inst); if(L.shift !== (e.type === "keydown")){ L.shift = e.type === "keydown"; if(L.pending) requestRedraw(inst); } }
     if(e.key !== "Control") return;
     for(const inst of charts()){ const L = my(inst); if(L.ctrl !== (e.type === "keydown")){ L.ctrl = e.type === "keydown"; if(tool !== "cross") requestRedraw(inst); } }
   };
@@ -1314,8 +1575,8 @@ export function initDrawingEngine(){
 }
 /** Tests: a fresh history (and no id given out yet), no selection, no drag (the shared module between two cases). */
 export function resetDrawingsForTests(){
-  history.clear(); tool = "cross"; lastIssued = null; drawOpts.magnet = drawOpts.stay = false;
-  for(const inst of charts()){ const L = my(inst); L.selected = null; L.hover = null; L.drag = null; L.press = null; L.pending = null; L.cross = null; L.measure = null; L.notePress = null; L.ctrl = false; }
+  history.clear(); tool = "cross"; lastIssued = null; clip = null; nudged = null; allHidden = false; drawOpts.magnet = drawOpts.stay = false;
+  for(const inst of charts()){ const L = my(inst); L.selected = null; L.hover = null; L.drag = null; L.press = null; L.pending = null; L.cross = null; L.measure = null; L.notePress = null; L.ctrl = false; L.shift = false; L.mid = null; L.also.clear(); }
 }
 
 /** Item 37 part 2: drawing `id` was just made on chart `inst`: selected and the tool put down, or (stay in tool) the
@@ -1370,6 +1631,10 @@ export function onChartClick(inst, p){
   if(!a){ toast("Click on the data area of the chart"); return; }
   const pt = { t: a.t, p: tool === "vline" ? null : storedPrice(inst, a.bar, P) };   // item 17: as traded at that bar
   if(a.bar == null && pt.p != null) pt.p = P / (a.f || 1);
+  if(L.pending && L.pending.tool === tool && L.pending.pts.length === 1 && SHIFT_KINDS.has(tool) && (p.sourceEvent ? !!p.sourceEvent.shiftKey : L.shift)){
+    const q = shiftPoint(inst, tool, L.pending.pts[0], p.point.x, p.point.y);        // local: 45 degrees, a square
+    if(q && q.t != null){ pt.t = q.t; pt.p = q.p; }
+  }
   if(tool === "text"){
     if(!textEditor){ placed(inst, addDrawing(inst, { type: "text", t: pt.t, price: pt.p, text: "Text" })); return; }
     if(!drawOpts.stay) setTool("cross");

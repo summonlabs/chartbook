@@ -14,7 +14,7 @@ import { state, persist, extOn } from "./state.js";
 import { startFeed } from "./feed.js";
 import { paneRetry } from "./load-ui.js";
 import { createPageChart, activeChart, forEachChart, chartById } from "./chart-instance.js";   // item 39: the page's chart instance
-import { initCells, cellsCrosshair, cellsRangeChanged, layoutsRemote } from "./cells.js";                  // item 39 part 2: layouts
+import { maxCellClick, initCells, cellsCrosshair, cellsRangeChanged, layoutsRemote } from "./cells.js";                  // item 39 part 2: layouts
 import { saveChartImage, copyChartImage } from "./screenshot.js";
 import { exportCsv, copyTsv } from "./export.js";                       // item 27
 import { openExplorer, toggleExplorer } from "./explorer.js";
@@ -196,8 +196,8 @@ export const pageChartHandlers = () => ({
   // item 39 part 2: with the layout's crosshair sync on, the other cells show the same moment
   crosshair: (inst, p, key) => { onCrosshair(inst, p, key); cellsCrosshair(inst, p, key); },
   // item 30: Alt+click makes an alert at that price (then it is not a drawing tool's click)
-  // item 34: a click on a note's bubble opens it in the Notes tab
-  click: (inst, p) => { if(!alertsChartClick(inst, p) && !notesChartClick(inst, p)) onChartClick(inst, p); },
+  // item 34: a click on a note's bubble opens it in the Notes tab; local: with several charts Alt+click maximises one
+  click: (inst, p) => { if(!maxCellClick(inst, p) && !alertsChartClick(inst, p) && !notesChartClick(inst, p)) onChartClick(inst, p); },
   // item 20: a range change also moves the first bar in view the compare rows and RS count from
   // item 18: older bars when few are left of the view (an O(1) test; the chunk is asked off this path)
   // item 37: the overlay once in the next frame (the pane's own paint, which follows, usually draws it first)
@@ -309,7 +309,7 @@ async function boot(){
     // item 37: Escape also puts the selected drawing down
     if(e.key==="Escape"){ if(isSearchOpen()) closeSearch(); else if(!cancelLetter()){ setTool("cross"); deselectDrawings(); closeMenus(); } return; }
     if(isSearchOpen()){ onSearchKey(e); return; }
-    onShortcutKey(e);                    // item 40 (item 46's Alt+N is one of them)
+    onShortcutKey(e);                    // item 40 (item 46's Alt+Shift+N is one of them)
   });
   forEachChart(observePaneSize);        // item 51: each overlay follows its main pane's size (ResizeObserver, debounced)
   /* visibility, wake, online and the poll cadence live in feed.js (item 7), started below */

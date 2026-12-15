@@ -3299,9 +3299,18 @@ export default function(t){
         const dbl = (fns, target) => { const e = { type: "dblclick", target, clientX: 300, clientY: 5, prevented: false, stopped: false,
                                                     preventDefault(){ this.prevented = true; }, stopPropagation(){ this.stopped = true; } };
                                        for(const f of fns) f(e); return e; };
-        // the control: a double click in RSI's pane (not on a separator) opens RSI's settings
+        // the control: a double click on RSI's line opens its settings (local: elsewhere in its pane it is maximised, tested below)
+        const rect0 = rsi.getBoundingClientRect, size0 = view.plotSizeOf, line0 = view.paneLineAt;
+        rsi.getBoundingClientRect = () => ({ left: 0, top: 0, width: 600, height: 100 }); view.plotSizeOf = () => null;
+        view.paneLineAt = () => true;
         dbl(isDbl, inRsi);
         a.ok(IS.isIndSettingsOpen(), "fixture: a double click in RSI's pane opens its settings"); IS.cancelIndSettings();
+        {
+          // local, as in TradingView: off the line it maximises the pane and restores it
+          view.paneLineAt = () => false;
+          const v = pc().view; dbl(isDbl, inRsi); a.eq(v.maximised(), "rsi"); a.ok(!IS.isIndSettingsOpen()); dbl(isDbl, inRsi); a.eq(v.maximised(), null, "and back");
+          view.paneLineAt = line0; view.plotSizeOf = size0; rsi.getBoundingClientRect = rect0;
+        }
         const sk0 = view.separatorKey;
         view.separatorKey = el => el === inRsi ? "rsi" : null;          // the library's drag zone, over RSI's pane
         try{
@@ -4577,8 +4586,8 @@ export default function(t){
       const t1 = env.$("#toasts").children.at(-1);
       a.eq(t1.querySelector(".toast-msg").textContent, "CCC removed from the watchlist"); a.eq(t1.dataset.toast, "watch-remove");
       const undo = t1.querySelector(".toast-btn");
-      a.eq(undo.textContent, "Undo"); a.eq(undo.getAttribute("aria-keyshortcuts"), "Alt+N", "Alt+N reaches it (main.js)");
-      a.ok(/Alt\+N: Undo\./.test(t1.textContent), "the live region reads the shortcut with the message");
+      a.eq(undo.textContent, "Undo"); a.eq(undo.getAttribute("aria-keyshortcuts"), "Alt+Shift+N", "Alt+Shift+N reaches it (main.js)");
+      a.ok(/Alt\+Shift\+N: Undo\./.test(t1.textContent), "the live region reads the shortcut with the message");
       click(undo);
       a.eq(state.watch.join(), "AAA,BBB,CCC,DDD", "Undo: back in its place"); a.eq(order(env), "AAA,BBB,CCC,DDD");
       a.ok(env.dom.active === el("CCC"), "focus on the row it brought back"); a.eq(env.$("#toasts").children.length, 0, "the toast went");
@@ -11769,9 +11778,9 @@ function item35(t){
       D.redrawDrawings(pc()); const took = (x, y, over) => { const e = send("pointerdown", x, y, over); if(e.defaultPrevented) send("pointercancel", x, y, over); return e.defaultPrevented; };
       a.eq([took(200, 89), took(200, 88), took(200, 121), took(200, 122)].join(), "true,false,true,false", "6 px from the line"); a.eq([took(93, 92), took(92, 87), took(307, 118), took(309, 115)].join(), "true,false,true,false", "8 px from a handle");
       const finger = { pointerType: "touch", pointerId: 7 }; a.eq([took(200, 75, finger), took(200, 74, finger), took(85, 102, finger), took(70, 95, finger)].join(), "true,false,true,false", "20 px under a finger");
-      for(const k of [{ button: 1 }, { button: 2 }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { defaultPrevented: true }]){ const e = send("pointerdown", 200, 95, k); a.ok(!e.stopped, JSON.stringify(k)); a.ok(!pane.classList.contains("pos-drag")); }
-      // item 37 part 2: Shift+press is the measure's (Shift+drag), never the position's
-      { const e = send("pointerdown", 200, 95, { shiftKey: true }); a.ok(e.stopped && D.measureShown(pc())?.live, "Shift: the measure"); a.ok(!pane.classList.contains("pos-drag")); send("pointercancel", 200, 95, { shiftKey: true }); a.eq(D.measureShown(pc()), null); }
+      for(const k of [{ button: 1 }, { button: 2 }, { metaKey: true }, { altKey: true }, { defaultPrevented: true }]){ const e = send("pointerdown", 200, 95, k); a.ok(!e.stopped, JSON.stringify(k)); a.ok(!pane.classList.contains("pos-drag")); }
+      // local, as in TradingView: Ctrl+press on a position is its (selects several, or drags a copy); Shift+press drags it along one axis, no measure
+      for(const k of [{ ctrlKey: true }, { shiftKey: true }]){ const e = send("pointerdown", 200, 95, k); a.ok(e.stopped, JSON.stringify(k)); a.eq(D.measureShown(pc()), null); send("pointercancel", 200, 95, k); a.ok(!pane.classList.contains("pos-drag")); }
       const b = { ...send("x", 0, 0), closest: () => ({}) }; a.ok(!send("pointerdown", 200, 95, { target: b }).stopped, "a control over the plot");
       state.loadedSeq--; a.ok(!send("pointerdown", 200, 95).stopped, "a load is out"); state.loadedSeq++;
       // a click that trembles is a click; three pixels are a drag
@@ -12052,9 +12061,13 @@ function item35(t){
         a.eq(reg.problems().join("; "), "");
         const at = (key, mods) => reg.find(kev(key, mods))?.id;
         const PLAN = [["chart.back", "ArrowLeft"], ["chart.forward", "ArrowRight"], ["chart.pageBack", "ArrowLeft", { ctrlKey: true }], ["chart.pageForward", "ArrowRight", { ctrlKey: true }],
-          ["chart.zoomIn", "ArrowUp", { ctrlKey: true }], ["chart.zoomOut", "ArrowDown", { ctrlKey: true }], ["watch.prev", "ArrowUp"], ["watch.next", "ArrowDown"], ["chart.goto", "g", { altKey: true }], ["indicators.menu", "/"], ["tool.vline.key", "v", { altKey: true }], ["chart.first", "Home"], ["chart.last", "End"], ["indicators.menu", "i", { altKey: true }], ["sidebar.toggle", "w", { altKey: true }],
-          ["image.save", "s", { altKey: true }], ["alert.new", "a", { altKey: true }], ["risk.open", "p", { altKey: true }], ["toast.focus", "n", { altKey: true }], ["help.open", "?", { shiftKey: true }],
-          ["palette.open", "k", { ctrlKey: true }], ["watch.prev", ","], ["watch.next", "."], ["tab.watch", "1", { altKey: true }], ["tab.calendar", "9", { altKey: true }], ["tab.notes", "0", { altKey: true }]];
+          ["chart.zoomIn", "ArrowUp", { ctrlKey: true }], ["chart.zoomOut", "ArrowDown", { ctrlKey: true }], ["watch.prev", "ArrowUp"], ["watch.next", "ArrowDown"], ["chart.goto", "g", { altKey: true }], ["indicators.menu", "/"], ["tool.vline.key", "v", { altKey: true }], ["chart.first", "Home"], ["chart.last", "End"], ["scale.invert", "i", { altKey: true }], ["sidebar.toggle", "w", { altKey: true, shiftKey: true }],
+          ["image.save", "s", { altKey: true }], ["alert.new", "a", { altKey: true }], ["risk.open", "p", { altKey: true, shiftKey: true }], ["toast.focus", "n", { altKey: true, shiftKey: true }], ["help.open", "?", { shiftKey: true }],
+          ["palette.open", "k", { ctrlKey: true }], // local: TradingView's keys
+          ["interval.type", ","], ["layout.menu", "."], ["layout.saveKey", "s", { ctrlKey: true }], ["data.explore", "d", { altKey: true }], ["note.new", "n", { altKey: true }],
+          ["scale.log", "l", { altKey: true }], ["scale.percent", "p", { altKey: true }], ["watch.addShown", "w", { altKey: true }], ["watch.addTo", "w", { ctrlKey: true, altKey: true }], ["wl.lists", "w", { shiftKey: true }],
+          ["image.save", "s", { ctrlKey: true, altKey: true }], ["image.copy", "s", { ctrlKey: true, shiftKey: true }], ["fullscreen", "f", { shiftKey: true }], ["chart.first", "ArrowLeft", { altKey: true, shiftKey: true }], ["chart.last", "ArrowRight", { altKey: true, shiftKey: true }],
+          ["draw.hideAll", "h", { ctrlKey: true, altKey: true }], ["tool.hray.key", "j", { altKey: true }], ["tool.crossline.key", "c", { altKey: true }], ["tool.fib.key", "f", { altKey: true }], ["tab.watch", "1", { altKey: true }], ["tab.calendar", "9", { altKey: true }], ["tab.notes", "0", { altKey: true }]];
         for(const [id, key, mods] of PLAN) a.eq(at(key, mods), id, `${JSON.stringify(mods || {})} ${key}`);
         // item 18: G is "Go to a date" (plan item 40's list)
         for(const [ch, id] of [["g", "chart.goto"], ["l", "scale.log"], ["f", "fullscreen"], ["t", "theme.next"]]) a.eq(reg.letterFor(ch)?.id, id, ch);
@@ -12066,7 +12079,7 @@ function item35(t){
         const inDrawer = part("drawer"), inPanel = part("sidePanel"), inBar = part("topbar");
         for(const k of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]){
           a.eq(at(k, { target: inDrawer }), undefined, "drawer " + k); a.ok(at(k, { target: inBar }), "top bar " + k); a.eq(!!at(k, { target: inPanel }), /^Arrow/.test(k), "panel " + k)   /* local: up and down walk the watchlist from the panel too */; }
-        a.eq(at("i", { altKey: true, target: inDrawer }), "indicators.menu", "the others work there");
+        a.eq(at("/", { target: inDrawer }), "indicators.menu", "the others work there");
         // the overlay: one row per key, code and gesture, and what it says is what the registry holds
         const HO = await import("../js/help-overlay.js"), opener = env.$("#trBtn"), doc = env.dom.doc;
         opener.focus();
@@ -12098,12 +12111,12 @@ function item35(t){
         const s = doc.createElement("button"); s.dataset.cmd = "image.save"; s.dataset.cmdNote = "save it"; s.dataset.tip = "Chart image"; doc.body.append(s);
         const iv = doc.createElement("button"); iv.dataset.cmd = "interval.5m"; iv.dataset.tip = "5 minutes bars"; doc.body.append(iv);
         SH.paintKeyAttrs();
-        a.eq([b, l, s, iv].map(x => TT.tipOf(x)).join(" | "), "Indicators (Alt+I) | Log (L) | Chart image (Alt+S: save it) | 5 minutes bars (5 then Enter)");
-        a.eq([b, l, s, iv].map(x => x.getAttribute("aria-keyshortcuts")).join(), "Alt+I /,L,Alt+S,");
-        TT.setTip(b, "Indicators: 3 on"); a.eq(TT.tipOf(b), "Indicators: 3 on (Alt+I)", "whatever the tooltip says now");
+        a.eq([b, l, s, iv].map(x => TT.tipOf(x)).join(" | "), "Indicators (/) | Log (Alt+L) | Chart image (Alt+S: save it) | 5 minutes bars (5 then Enter)");
+        a.eq([b, l, s, iv].map(x => x.getAttribute("aria-keyshortcuts")).join(), "/,Alt+L L,Alt+S Control+Alt+S,");
+        TT.setTip(b, "Indicators: 3 on"); a.eq(TT.tipOf(b), "Indicators: 3 on (/)", "whatever the tooltip says now");
         state.prefs = { ...state.prefs, letterKeys: false }; SH.shortcutPrefsChanged(["letterKeys"]);
-        a.eq(TT.tipOf(l), "Log", "letters off: not promised"); a.eq(l.getAttribute("aria-keyshortcuts"), null); a.eq(TT.tipOf(b), "Indicators: 3 on (Alt+I)");
-        state.prefs = { ...state.prefs, letterKeys: true }; SH.shortcutPrefsChanged(["letterKeys"]); a.eq(l.getAttribute("aria-keyshortcuts"), "L");
+        a.eq(TT.tipOf(l), "Log (Alt+L)", "letters off: the key without one"); a.eq(l.getAttribute("aria-keyshortcuts"), "Alt+L"); a.eq(TT.tipOf(b), "Indicators: 3 on (/)");
+        state.prefs = { ...state.prefs, letterKeys: true }; SH.shortcutPrefsChanged(["letterKeys"]); a.eq(l.getAttribute("aria-keyshortcuts"), "Alt+L L");
       } finally { done(); SH.resetShortcutsForTests(); }
     });
   });
@@ -12171,7 +12184,7 @@ function item35(t){
         let zooms = 0; SH.registerCommand({ ...reg.get("chart.zoomIn"), run: () => { zooms++; } });
         SH.initShortcuts({ blocked: () => false, search(){} });
         doc.addEventListener("keydown", e => { if(!e.stopped) SH.onShortcutKey(e); });
-        const press = (key, mods) => keydown(env, env.dom.active, key, mods), alt = key => press(key, { altKey: true }), up = () => { const n = zooms; press("ArrowUp", { ctrlKey: true }); return zooms - n; };
+        const press = (key, mods) => keydown(env, env.dom.active, key, mods), alt = key => press(key, { altKey: true, shiftKey: key === "w" }), up = () => { const n = zooms; press("ArrowUp", { ctrlKey: true }); return zooms - n; };
         const at = () => env.dom.active.id, sees = () => `${SB.selectedTab()}${panel.hidden ? " hidden" : ""}`;
         // docked: hidden from a row of the list: the chart has the focus, and the arrows move it
         item.watch.focus(); alt("w"); a.eq(sees(), "watch hidden"); a.eq(at(), "chartCol"); a.eq(up(), 1, "zooms"); a.eq(sees(), "watch hidden", "and the sidebar stays hidden");
@@ -12218,8 +12231,8 @@ function item35(t){
         // the rail's tooltips: the open tab's says what a click does there, with the key that does that
         SB.setSidebarMode("docked"); SB.selectTab("watch");
         const tips = () => ["watch", "details"].map(id => TT.tipOf(tab(id))).join(" | ");
-        a.eq(tips(), "Watch: click to collapse the sidebar (Alt+W) | Details (Alt+2)"); a.eq(tab("watch").getAttribute("aria-keyshortcuts"), "Alt+1", "its own key shows it");
-        SB.setSidebarOpen(false); a.eq(tips(), "Watch (Alt+1) | Details (Alt+2)", "collapsed: its own"); SB.selectTab("details"); a.eq(tips(), "Watch (Alt+1) | Details: click to collapse the sidebar (Alt+W)");
+        a.eq(tips(), "Watch: click to collapse the sidebar (Alt+Shift+W) | Details (Alt+2)"); a.eq(tab("watch").getAttribute("aria-keyshortcuts"), "Alt+1", "its own key shows it");
+        SB.setSidebarOpen(false); a.eq(tips(), "Watch (Alt+1) | Details (Alt+2)", "collapsed: its own"); SB.selectTab("details"); a.eq(tips(), "Watch (Alt+1) | Details: click to collapse the sidebar (Alt+Shift+W)");
       } finally { done(); SH.resetShortcutsForTests(); }
     }); }finally{ S.getDoc().view = keptView; }
   });
@@ -12333,7 +12346,7 @@ function item35(t){
         a.ok(app.inert && env.dom.active === inp); a.eq(env.$("#palDlg").getAttribute("role"), "dialog"); a.eq(inp.getAttribute("aria-controls"), "palList"); a.eq(inp.getAttribute("aria-expanded"), "true");
         a.eq(rows().length, SH.paletteItems().length, "everything"); a.eq(sel(), 0); a.ok(list().querySelectorAll(".pal-grp").every(g => g.getAttribute("role") === "group" && doc.body.querySelector("#" + g.getAttribute("aria-labelledby"))), "in named groups");
         const rowOf = id => rows().find(r => r.dataset.id === id);
-        a.eq(rowOf("c:scale.log").querySelectorAll("kbd").map(k => k.textContent).join("+"), "L", "its key beside it"); a.ok(rowOf("c:interval.1d").textContent.includes("then"));
+        a.eq(rowOf("c:scale.log").querySelectorAll("kbd").map(k => k.textContent).join("+"), "Alt+L", "its key beside it"); a.ok(rowOf("c:interval.1d").textContent.includes("then"));
         a.eq(asked.length, 0);
         // found, moved to, run
         type("zebra pr"); a.eq(rows()[0].dataset.id, "c:probe.run"); a.ok(env.$("#palNote").textContent.startsWith("Searching")); a.eq(inp.getAttribute("aria-activedescendant"), "pal-0");
@@ -13796,10 +13809,41 @@ function item37b(t){
       a.eq(list().length, 0, "nothing stored"); a.eq(D.historyInfo("TEST").undo, 0);
       send("pointerdown", 400, 300); send("pointerup", 400, 300); RAF.flush(); a.eq(D.measureShown(C), null, "the next press takes it away"); a.ok(!texts().includes("+30.00 (+30.00%)"));
       D.setDrawOptions({ magnet: true }); send("pointerdown", 100, 105, { shiftKey: true }); m = D.measureShown(C); a.eq(m.a.p, 109, "the magnet: bar 10's low");
-      send("pointerup", 100, 105); a.eq(D.measureShown(C), null, "a Shift+click alone measures nothing");
+      send("pointerup", 100, 105); send("pointermove", 200, 130); m = D.measureShown(C); a.eq(J([m.a.t, m.b.t]), J([T(10), T(20)]), "local: after a Shift+click its end follows the pointer");
+      send("pointerdown", 200, 130); send("pointerup", 200, 130); a.ok(D.measureShown(C), "the next press ends it: it stays"); send("pointerdown", 400, 300); send("pointerup", 400, 300); a.eq(D.measureShown(C), null, "and the one after takes it away");
       send("pointerdown", 100, 105, { shiftKey: true }); send("pointermove", 200, 130, { shiftKey: true }); send("pointerup", 200, 130); a.eq(D.measureShown(C).live, false);
       D.setTool("cross"); a.eq(D.measureShown(C), null, "Escape (the tool put down) takes it away");
       D.setTool("trend"); a.ok(!send("pointerdown", 100, 100, { shiftKey: true }).defaultPrevented, "a tool armed: its click"); send("pointercancel", 100, 100); D.setTool("cross");
+    });
+  });
+
+  t.test("local: TradingView's keys on drawings: Ctrl+click selects several; the arrows move them (one undo); Ctrl+drag and Ctrl+C / Ctrl+V copy; Shift+drag keeps one axis; the middle button and Delete delete; all hidden and shown", async a => {
+    const TL = (id, i, p, j, q) => ({ id, type: "trend", t1: T(i), p1: p, t2: T(j), p2: q, color: "#ff0000", width: 2 });
+    await riskPage({ prefs: ACC, drawings: [TL("d1", 10, 100, 20, 100), TL("d2", 10, 200, 20, 200)] }, async ({ D, list, send }) => {
+      const C = pc(), by = id => list().find(d => d.id === id), at = id => { const d = by(id); return [d.t1, d.p1, d.t2, d.p2].join(); }, box = (i, p, j, q) => [T(i), p, T(j), q].join();
+      const press = (x, y, over = {}) => { const e = send("pointerdown", x, y, over); send("pointerup", x, y, over); return e; };
+      D.redrawDrawings(C); RAF.flush();
+      press(150, 100); a.eq(D.selectedDrawings().list.map(d => d.id).join(), "d1");
+      a.ok(press(150, 200, { ctrlKey: true }).stopped); a.eq(D.selectedDrawings().list.map(d => d.id).join(), "d1,d2", "both");
+      const u0 = D.historyInfo("TEST").undo;
+      a.ok(D.nudgeSelected(1, 0)); a.ok(D.nudgeSelected(1, 0)); a.eq([at("d1"), at("d2")].join("|"), [box(12, 100, 22, 100), box(12, 200, 22, 200)].join("|"), "two bars on");
+      a.eq(D.historyInfo("TEST").undo, u0 + 1, "one action"); D.undoDrawing(C); a.eq(at("d1"), box(10, 100, 20, 100)); a.eq(at("d2"), box(10, 200, 20, 200));
+      D.selectDrawing(C, "d1"); a.ok(D.nudgeSelected(0, 1)); a.eq(by("d1").p1 === by("d1").p2 && Math.abs(by("d1").p1 - 101) < 1e-6, true, "a pixel down (the fixture's prices grow downwards)"); D.undoDrawing(C);
+      // Ctrl+drag: a copy moves, the drawing stays
+      send("pointerdown", 150, 100, { ctrlKey: true }); send("pointermove", 170, 130, { ctrlKey: true }); send("pointerup", 170, 130, { ctrlKey: true });
+      a.eq(list().length, 3); a.eq(at("d1"), box(10, 100, 20, 100), "where it was"); const n = list()[2]; a.eq([n.t1, n.p1, n.t2, n.p2].join(), box(12, 130, 22, 130)); D.undoDrawing(C); a.eq(list().length, 2);
+      // Shift+drag: one axis
+      send("pointerdown", 150, 100); send("pointermove", 180, 104, { shiftKey: true }); send("pointerup", 180, 104, { shiftKey: true }); a.eq(at("d1"), box(13, 100, 23, 100), "sideways only"); D.undoDrawing(C);
+      // copy and paste
+      a.eq(D.hasCopied(), false); D.selectDrawing(C, "d1"); a.ok(D.copySelected() && D.hasCopied()); a.eq(D.pasteCopied(C), 1); a.eq(list().length, 3); a.ok(list()[2].id !== "d1" && list()[2].type === "trend"); D.undoDrawing(C);
+      // the middle button, Delete on several
+      press(150, 200, { button: 1 }); a.eq(list().map(d => d.id).join(), "d1", "the middle button"); D.undoDrawing(C); a.eq(list().length, 2);
+      D.selectDrawing(C, "d1"); D.toggleSelected(C, "d2"); a.ok(D.deleteSelected()); a.eq(list().length, 0); D.undoDrawing(C); a.eq(list().length, 2, "one undo");
+      // all hidden
+      D.setDrawingsHidden(true); a.ok(D.drawingsHidden()); a.eq(D.drawingAt(C, 150, 100), null); D.setDrawingsHidden(false); a.eq(D.drawingAt(C, 150, 100)?.d.id, "d1");
+      // Shift while drawing: a line at 45 degree steps
+      D.setTool("trend"); D.onChartClick(C, { point: { x: 300, y: 100 }, time: T(30) }); D.onChartClick(C, { point: { x: 400, y: 112 }, time: T(40), sourceEvent: { shiftKey: true } });
+      const l = list().at(-1); a.eq(l.p1, l.p2, "level"); D.setTool("cross");
     });
   });
 
@@ -13878,7 +13922,7 @@ function item37b(t){
         R.resetDrawRailForTests(); R.initDrawRail();
         await withGlobal("innerWidth", 1440, () => withGlobal("innerHeight", 900, async () => { click(lines.f); }));
         const items = menu.querySelectorAll(".mi");
-        a.eq(items.length, 5, "the group's five tools");
+        a.eq(items.length, 6, "the group's six tools (local: the cross line)");
         const lbl = b => b.querySelector(".lbl").textContent;
         a.ok(["Trend line", "Ray", "Extended line", "Horizontal ray", "Vertical line"].every((w, i) => lbl(items[i]).startsWith(w)), items.map(lbl).join("|"));
         click(items[1]); a.eq(D.armedTool(), "ray"); a.eq(lines.b.dataset.tool, "ray", "the group's button is the ray's now");
@@ -14049,9 +14093,9 @@ function item37b(t){
         // fix round 1: the tool's key stays with the tool's words, the hint after it (was: "… Right-click for more line tools (Alt+T)",
         // the key read as the fly-out's)
         a.eq(TT.tipOf(lines), "Trend line (two clicks on the chart) (Alt+T). Right-click for more line tools");
-        a.eq(TT.tipOf(fib), "Fibonacci retracement: click the move's start, then its end (Alt+B). Right-click for Fibonacci and channel tools", "Fibonacci keeps its capital");
+        a.eq(TT.tipOf(fib), "Fibonacci retracement: click the move's start, then its end (Alt+F). Right-click for Fibonacci and channel tools", "Fibonacci keeps its capital");
         a.eq(TT.tipOf(shapes), "Rectangle: two clicks, at opposite corners (Alt+Shift+R). Right-click for shape tools");
-        a.eq(TT.tipOf(measure), "Measure: price change, %, bars and days between two clicks (or Shift+drag, no tool). Right-click for measure tools and anchored VWAP", "no key: the hint after the words");
+        a.eq(TT.tipOf(measure), "Measure: price change, %, bars and days between two clicks (or Shift+click or Shift+drag, no tool). Right-click for measure tools and anchored VWAP", "no key: the hint after the words");
         a.eq([lines.dataset.tip, lines.dataset.tipAfter].join(" | "), "Trend line (two clicks on the chart) | Right-click for more line tools", "the words and the hint apart");
         R.chooseTool("ray");
         a.eq(TT.tipOf(lines), "Ray: from a point through a second one, on to the edge (two clicks). Right-click for more line tools", "a tool chosen from the fly-out: its own words, the same hint (no key)");
@@ -15073,6 +15117,13 @@ function item39b(t){
         await Lo.loadChart(); await settledAll(Lo, pc());
         C.initCells({ handlers: {} });
         C.chooseKind("3");
+        {
+          // local: Alt+Enter / Alt+click: one chart over the whole layout, and back; another arrangement shows all
+          const host = env.$("#cells"), one = C.cellMaximised;
+          a.eq(one(), false); a.ok(C.toggleMaxCell()); a.ok(one() && host.dataset.max === "1"); a.ok(C.toggleMaxCell()); a.ok(!one() && host.dataset.max === undefined);
+          const e = { altKey: true }; a.ok(C.maxCellClick(undefined, { sourceEvent: e })); a.ok(one()); a.eq(C.maxCellClick(undefined, { sourceEvent: {} }), false);
+          C.chooseKind("1"); a.ok(!one() && host.dataset.max === undefined); a.eq(C.toggleMaxCell(), false, "one chart"); C.chooseKind("3");
+        }
         const [main, c2, c3] = CI.charts();
         await settledAll(Lo, main, c2, c3);
         Object.assign(c2.model, { interval: "60m", range: "3mo" }); Lo.loadChart(true, { chart: c2 });

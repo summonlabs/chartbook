@@ -78,7 +78,7 @@ export default function(t){
     C("b", { keys: ["l"] }); a.eq(r.problems().join(), "b and a both take L"); r.unregister("b");
     C("b", { typed: ["1D"] }); a.eq(r.problems().join(), "b and iv both take the code 1D"); r.unregister("b");
     C("b", { keys: ["D"] }); a.eq(r.problems().join(), "b: the letter D is iv's code"); r.unregister("b");
-    for(const k of ["Ctrl+W", "Ctrl+t", "Ctrl+N", "Ctrl+L", "Alt+F", "Alt+E", "Alt+D", "Alt+ArrowLeft", "F5", "Tab", "Enter"]){ C("b", { keys: [k] }); a.ok(/is the browser's$/.test(r.problems().join()), k); r.unregister("b"); }
+    for(const k of ["Ctrl+W", "Ctrl+t", "Ctrl+N", "Ctrl+L", "Alt+E", "Alt+ArrowLeft", "F5", "Enter"]){ C("b", { keys: [k] }); a.ok(/is the browser's$/.test(r.problems().join()), k); r.unregister("b"); }
     C("b", { typed: ["nonsense"] }); a.ok(/is not a code/.test(r.problems().join()));
     a.ok(RESERVED.every(k => parseCombo(k)), "every reserved key parses");
   });

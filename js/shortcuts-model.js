@@ -18,17 +18,18 @@
    (a letter in either case). A single letter without modifiers is a "letter key": typing a letter is
    also the symbol search, so js/shortcuts.js waits a moment for the next letter before it runs one. */
 
-/** Keys the app never takes: the browser (or Windows) keeps them, or a menu / the address bar is on
+/** (Local: the ones TradingView takes itself are not here: Ctrl+S, Ctrl+C, Ctrl+V, Alt+F, Alt+D, Alt+Enter, Tab.)
+    Keys the app never takes: the browser (or Windows) keeps them, or a menu / the address bar is on
     them in Edge and Chrome. A registered one is a problem (tests). */
 export const RESERVED = Object.freeze([
   "Ctrl+W", "Ctrl+T", "Ctrl+N", "Ctrl+L", "Ctrl+Tab", "Ctrl+Shift+W", "Ctrl+Shift+T", "Ctrl+Shift+N", "Ctrl+Shift+Tab",
-  "Ctrl+R", "Ctrl+Shift+R", "Ctrl+P", "Ctrl+F", "Ctrl+H", "Ctrl+J", "Ctrl+S", "Ctrl+O", "Ctrl+U", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+A",
+  "Ctrl+R", "Ctrl+Shift+R", "Ctrl+P", "Ctrl+F", "Ctrl+H", "Ctrl+J", "Ctrl+O", "Ctrl+U", "Ctrl+X", "Ctrl+A",
   "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Ctrl+0", "Ctrl++", "Ctrl+-", "Ctrl+=",
-  "Alt+F", "Alt+E", "Alt+D", "Alt+ArrowLeft", "Alt+ArrowRight", "Alt+Home", "Alt+F4", "Alt+Tab", "Alt+Escape", "Alt+ ", "Alt+Enter",
-  "F1", "F3", "F5", "F6", "F7", "F10", "F11", "F12", "Tab", "Shift+Tab", "Enter", " ",
+  "Alt+E", "Alt+ArrowLeft", "Alt+ArrowRight", "Alt+Home", "Alt+F4", "Alt+Tab", "Alt+Escape", "Alt+ ",
+  "F1", "F3", "F5", "F6", "F7", "F10", "F11", "F12", "Enter", " ",
 ]);
 /** The help overlay's groups, in its order (a group not listed comes after them). */
-export const GROUPS = Object.freeze(["Everywhere", "Symbol", "Interval", "Chart", "Drawings", "View", "Sidebar tabs", "Watchlist", "Notes", "Menus and dialogs", "Mouse and touch"]);   // item 37: Drawings
+export const GROUPS = Object.freeze(["Everywhere", "Symbol", "Interval", "Chart", "Price scale", "Drawings", "View", "Sidebar tabs", "Watchlist", "Notes", "Alerts", "Data", "Menus and dialogs", "Mouse and touch"]);   // item 37: Drawings
 
 const MODS = ["Ctrl", "Alt", "Shift"];
 /** "Ctrl+ArrowLeft" -> { ctrl, alt, shift, key }, or null when it is not a combination. */

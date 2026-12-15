@@ -6,7 +6,7 @@
    options band, the countdown, panes, backfill, the disk cache, the stream's ticks) wired to it as for the page's chart
    (wire()). The page's chart (#chartCol, model state.js pageModel) is always the first cell.
    - ONE cell is active (an accent frame while there are several): a press, a wheel turn's chart or the focus in a
-     cell makes it so (or the layout menu's "Active chart" list, Alt+. / Alt+,). The toolbar, the keys, the palette,
+     cell makes it so (or the layout menu's "Active chart" list, Tab / Shift+Tab). The toolbar, the keys, the palette,
      the watchlist's clicks, the search, the side panels and the header act on it and show it, because `state`'s
      chart fields ARE the active chart's model (state.js focusModel); loader.js chartActivated repaints the page's own
      UI for it, and the load bar, the loading layer and the full-pane message move into its column (placeOverlays).
@@ -208,7 +208,7 @@ export function activateCell(inst, { focus = false } = {}){
   if(activeChart() !== inst) setActiveChart(inst);
   if(focus) elOf(inst)?.focus?.({ preventScroll: true });
 }
-/** Alt+. / Alt+,: the next (or previous) cell becomes the active one. */
+/** Tab / Shift+Tab (Alt+. / Alt+,): the next (or previous) cell becomes the active one. */
 export function stepCell(dir){
   const list = charts(); if(list.length < 2) return false;
   const i = Math.max(0, list.indexOf(activeChart()));
@@ -216,6 +216,30 @@ export function stepCell(dir){
   activateCell(c, { focus: true });
   announceSoon("cell", cellLabel(list.indexOf(c), list.length, c.model.symbol, IV_WORDS[c.model.interval]) + ".", 150);
   return true;
+}
+/* Local: the active chart alone over the whole layout (Alt+Enter, Alt+click), as in TradingView. Not saved; the other
+   charts lie under it at the same size, unseen (app.css #cells[data-max]), so Tab shows the next one as large. */
+let maxed = false;
+export const cellMaximised = () => maxed;
+function setMaxCell(on){
+  const want = !!on && charts().length > 1, host = $("#cells");
+  if(want === maxed || !host) return;
+  maxed = want;
+  if(maxed) host.dataset.max = "1"; else delete host.dataset.max;
+  requestAnimationFrame(() => resizeAllNow());
+}
+export function toggleMaxCell(inst = activeChart()){
+  if(charts().length < 2 || !inst) return false;
+  const on = !maxed;
+  activateCell(inst);
+  setMaxCell(on);
+  announceSoon("cell", on ? "Chart maximised." : "All charts of the layout.", 150);
+  return true;
+}
+/** main.js: a click on a chart: with several, Alt+click maximises that one. True when it was one. */
+export function maxCellClick(inst, p){
+  const e = p?.sourceEvent;
+  return !!e && !!e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && charts().length > 1 && toggleMaxCell(inst);
 }
 /** The page's load bar, loading layer and full-pane message are the active chart's: they go into its column. */
 function placeOverlays(inst){
@@ -490,6 +514,7 @@ const KIND_PATHS = { "1": "", "2h": "M12 4v16", "2v": "M3 12h18", "3": "M15 4v16
 const kindIcon = (k, size = 14) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/>${KIND_PATHS[k] ? `<path d="${KIND_PATHS[k]}"/>` : ""}</svg>`;
 /** The page shows the arrangement: the grid, the layout button's icon and words, the chart image menu's entries. */
 function paintKind(){
+  if($("#cells")?.dataset.layout !== kind) setMaxCell(false);          // local: another arrangement shows all its charts
   const host = $("#cells"); if(host && host.dataset.layout !== kind) host.dataset.layout = kind;
   const n = charts().length, k = kindOf(kind);
   const ico = $("#layoutIco"); if(ico){ const html = kindIcon(kind).replace(/^<svg[^>]*>|<\/svg>$/g, ""); if(ico.innerHTML !== html) ico.innerHTML = html; }
@@ -1014,7 +1039,7 @@ function wireMenu(){
   $("#shotLayout")?.addEventListener("click", () => { closeMenus(); $("#shotBtn")?.focus(); saveLayoutImage(); });
 }
 /** Item 40's palette: the arrangements, the switches, the saved layouts (commands.js registers this as its "layouts"
-    source: item 39 part 1's Deferred piece; the keys Alt+L, Alt+. and Alt+, are its commands too). */
+    source: item 39 part 1's Deferred piece; the keys ., Tab and Shift+Tab are its commands too). */
 export function layoutPaletteItems(){
   return [
     ...LAYOUT_KINDS.map(k => ({ id: "layout." + k.id, label: `Layout: ${k.label}`, group: "Layouts", keywords: "layout grid charts multi split",
@@ -1033,6 +1058,7 @@ export const cellsShown = () => charts().length;
 const offs = [];
 export function resetCellsForTests(){
   started = false;                                       // (first: nothing below is saved)
+  maxed = false; delete $("#cells")?.dataset.max;
   for(const f of offs.splice(0)) try{ f(); }catch(e){ /* gone */ }
   setCellHooks(null); setSyncRule(null); setSpreadListener(null);
   const main = chartById("main"); if(main && activeChart() !== main) setActiveChart(main);

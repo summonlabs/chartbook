@@ -32,7 +32,7 @@ export const shortcutRegistry = registry;
 export function registerPaletteSource(id, fn){ if(id && typeof fn === "function") sources.set(id, fn); else sources.delete(id); }
 /** What the palette lists now: the registered commands, then each source's entries. */
 export function paletteItems(){
-  const out = registry.runnable().map(c => ({ id: c.id, label: c.label, group: c.group, keywords: c.keywords || "", keys: lettersOn() || !c.parsed.some(isLetterKey) ? c.keys : [],
+  const out = registry.runnable().map(c => ({ id: c.id, label: c.label, group: c.group, keywords: c.keywords || "", keys: usable(c).keys,
                                               typed: c.typed, checked: c.checked ? c.checked() : null, run: () => runCommand(c.id, { from: "palette" }) }));
   for(const [, fn] of sources){
     try{ for(const x of fn() || []) if(x && x.id && x.label && typeof x.run === "function") out.push({ keywords: "", keys: [], typed: [], checked: null, ...x }); }
@@ -52,7 +52,10 @@ export function runCommand(id, ctx = {}){
 const lettersOn = () => normPrefs(state.prefs).letterKeys;
 
 /* ---- tooltips and aria-keyshortcuts ---- */
-const shownKeys = c => c && (lettersOn() || !c.parsed.some(isLetterKey)) ? keysText(c) : "";
+/** Command `c` with the keys that work now: with the letter keys off, without its plain letters (local: Alt+L stays). */
+const usable = c => !c || lettersOn() || !c.parsed.some(isLetterKey) ? c
+  : { ...c, keys: c.keys.filter((_, i) => !isLetterKey(c.parsed[i])), parsed: c.parsed.filter(p => !isLetterKey(p)) };
+const shownKeys = c => c ? keysText(usable(c)) : "";
 function tipKeys(el){
   const k = shownKeys(registry.get(el.dataset.tipCmd || el.dataset.cmd));       // tipCmd: the tooltip is about another command just now
   return k && el.dataset.cmdNote ? `${k}: ${el.dataset.cmdNote}` : k;
@@ -61,7 +64,7 @@ function tipKeys(el){
     tabs are made. A typed code ("5 then Enter") is a sequence, which that attribute cannot say. */
 export function paintKeyAttrs(root = document){
   for(const el of root.querySelectorAll("[data-cmd]")){
-    const c = registry.get(el.dataset.cmd), v = c && shownKeys(c) ? ariaKeys(c) : "";
+    const c = registry.get(el.dataset.cmd), v = c && shownKeys(c) ? ariaKeys(usable(c)) : "";
     if((el.getAttribute("aria-keyshortcuts") || "") === v) continue;
     if(v) el.setAttribute("aria-keyshortcuts", v); else el.removeAttribute("aria-keyshortcuts");
   }

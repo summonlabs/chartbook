@@ -1,4 +1,4 @@
-/* ---------------- item 36: the Indicators dialog (the top bar's Indicators button, Alt+I, the palette) ----------------
+/* ---------------- item 36: the Indicators dialog (the top bar's Indicators button, /, the palette) ----------------
    A searchable list of every indicator kind (js/indicator-model.js), grouped Trend / Momentum / Volatility / Volume,
    with the user's favourites pinned at the top (the star of a row; settings.indFavs). Choosing a kind ADDS an instance
    of it to the active chart with its default parameters (any number of one kind: SMA 10, 50, 100 and 200 together);
@@ -163,7 +163,7 @@ function openSettingsFor(id, from){
   } });
 }
 
-/** Open the dialog on the active chart (the Indicators button, Alt+I, the palette's "Indicators…"). */
+/** Open the dialog on the active chart (the Indicators button, /, the palette's "Indicators…"). */
 export function openIndDialog({ query = "" } = {}){
   build();
   opener = document.activeElement;

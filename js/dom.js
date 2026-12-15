@@ -37,13 +37,13 @@ export function toast(msg, ms = 2600, opts = null){
   if(opts.action){
     t.className = "toast act";
     const b = document.createElement("button"); b.type = "button"; b.className = "toast-btn"; b.textContent = opts.action.label;
-    // item 46: Alt+N reaches it from anywhere (main.js), so keyboard users need not Tab to the end of
+    // item 46: Alt+Shift+N reaches it from anywhere (main.js), so keyboard users need not Tab to the end of
     // the page; the live region reads the hint with the message
-    b.setAttribute("aria-keyshortcuts", "Alt+N");
-    b.dataset.tip = `${opts.action.label} (Alt+N)`;
+    b.setAttribute("aria-keyshortcuts", "Alt+Shift+N");
+    b.dataset.tip = `${opts.action.label} (Alt+Shift+N)`;
     b.addEventListener("click", () => {
       clearTimeout(timer);
-      // reached with Alt+N: focus goes back to where it was then (fix round 1: kept on this toast,
+      // reached with Alt+Shift+N: focus goes back to where it was then (fix round 1: kept on this toast,
       // so a click on another toast's button never sends focus to a place saved for an older one)
       const back = t.contains(document.activeElement) ? t._returnTo : null;
       t._returnTo = null;
@@ -53,7 +53,7 @@ export function toast(msg, ms = 2600, opts = null){
       const lost = !a || a === document.body || a.isConnected === false;
       if(lost && back && back.isConnected && back.focus) back.focus();
     });
-    const hint = document.createElement("span"); hint.className = "sr-only"; hint.textContent = ` Alt+N: ${opts.action.label}.`;
+    const hint = document.createElement("span"); hint.className = "sr-only"; hint.textContent = ` Alt+Shift+N: ${opts.action.label}.`;
     t.append(hint, b);
     // held while it is being reached for or read
     t.addEventListener("pointerenter", () => clearTimeout(timer));
@@ -79,7 +79,7 @@ export function toast(msg, ms = 2600, opts = null){
   arm(ms);
   return t;
 }
-/** Item 46 (Alt+N): focus the newest toast's button (a failed load's Retry, an Undo); its click
+/** Item 46 (Alt+Shift+N): focus the newest toast's button (a failed load's Retry, an Undo); its click
     gives focus back to where it was. False when no toast has a button.
     Fix round 1: where focus goes back to is kept on that toast (`_returnTo`, gone with it). Alt+N
     pressed again while focus is already in a toast keeps the place it came from (never the toast's
@@ -90,7 +90,7 @@ export function focusNewestToast(){
   if(!b) return false;
   const t = b.closest(".toast") || b;
   const a = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
-  const from = a && host.contains(a) ? a.closest(".toast") : null;      // Alt+N from inside a toast
+  const from = a && host.contains(a) ? a.closest(".toast") : null;      // Alt+Shift+N from inside a toast
   if(from !== t) t._returnTo = from ? (from._returnTo || null) : a;
   b.focus();
   return true;

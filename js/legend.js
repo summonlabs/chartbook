@@ -451,16 +451,20 @@ export function setLegendCompact(on){
   forEachChart(inst => { if(inst.model.candles.length) renderLast(inst); });
 }
 const legendFolded = inst => compactFold ?? !!inst.model.legendCollapsed;
+/** A sub-pane maximised or restored, folded or unfolded (its label's buttons; local: a double click, js/ind-settings.js). */
+export function toggleMaxPane(inst, key){
+  const view = inst.view;
+  if(view.maximised() !== key && isPaneFolded(inst, key)) setPaneFolded(inst, key, false);      // item 44: a folded pane unfolds to be maximised
+  view.setMaximised(view.maximised() === key ? null : key); renderLast(inst);
+}
+export function toggleFoldPane(inst, key){ togglePaneFolded(inst, key); renderLast(inst); }
 function act(inst, btn){
   const { act: a, key } = btn.dataset, view = inst.view;
   if(a === "eye") toggleHidden(inst, key);
   else if(a === "remove") removeIndicator(inst, key);
   else if(a === "gear"){ if(settingsHandler) settingsHandler(key, btn, inst); }
-  else if(a === "max"){
-    if(view.maximised() !== key && isPaneFolded(inst, key)) setPaneFolded(inst, key, false);      // item 44: a folded pane unfolds to be maximised
-    view.setMaximised(view.maximised() === key ? null : key); renderLast(inst);
-  }
-  else if(a === "fold"){ togglePaneFolded(inst, key); renderLast(inst); }      // item 44
+  else if(a === "max") toggleMaxPane(inst, key);
+  else if(a === "fold") toggleFoldPane(inst, key);      // item 44
   else if(a === "plmore") paneMore(inst, btn, key);                             // final audit A5
   else if(a === "collapse") toggleLegendCollapsed(inst);
   else if(a === "more"){ const L = my(inst); L.expanded = !L.expanded; renderLast(inst); }

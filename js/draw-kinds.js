@@ -132,6 +132,24 @@ const hray = {
   move(E, d, g, dx, dy, at){ const q = at(g.a.x + dx, g.a.y + dy, false); return q ? { t: q.t, price: q.p } : null; },
   visible: (E, d, g) => !bounded(E) || !fin(g.a.x) || !fin(g.a.y) || (g.a.x <= E.W && g.a.y >= 0 && g.a.y <= E.H),
 };
+/* Local: a horizontal and a vertical line through one point (TradingView's cross line). */
+const crossline = {
+  geom(E, d){ const a = E.pt(d.t, d.price); return a ? { a, p: [a] } : null; },
+  paint(ctx, E, d, g, look){
+    const w = bounded(E) ? E.W : 1e6, h = bounded(E) ? E.H : 1e6;
+    ctx.beginPath(); ctx.moveTo(0, g.a.y); ctx.lineTo(w, g.a.y); ctx.moveTo(g.a.x, 0); ctx.lineTo(g.a.x, h); ctx.stroke();
+    if(bounded(E) && g.a.x >= 0 && g.a.x <= E.W) chip(ctx, E, E.when(d.t), g.a.x, E.H - LABEL_H / 2 - 4, E.pal.text);
+  },
+  marks: (E, d, g) => [[g.a.x, g.a.y, "p1"]],
+  body(E, d, g, x, y, tol){
+    if(x < 0 || y < 0 || (bounded(E) && (x > E.W || y > E.H))) return null;
+    const dist = Math.min(Math.abs(g.a.y - y), Math.abs(g.a.x - x));
+    return dist <= tol ? { dist } : null;
+  },
+  drag(E, d, g, part, dx, dy, at){ if(part !== "p1") return null; const q = at(g.a.x + dx, g.a.y + dy, true); return q ? { t: q.t, price: q.p } : null; },
+  move(E, d, g, dx, dy, at){ const q = at(g.a.x + dx, g.a.y + dy, false); return q ? { t: q.t, price: q.p } : null; },
+  visible: (E, d, g) => !bounded(E) || !fin(g.a.x) || !fin(g.a.y) || (g.a.x >= 0 && g.a.x <= E.W) || (g.a.y >= 0 && g.a.y <= E.H),
+};
 const vline = {
   geom(E, d){ const x = E.tx(d.t); return x == null ? null : { x, p: [] }; },
   paint(ctx, E, d, g, look){
@@ -301,5 +319,5 @@ const text = {
 /** Every kind's screen functions (drawing-model.js KINDS lists the kinds and their words). */
 export const KIND_IMPL = Object.freeze(Object.assign(Object.create(null), {   // (fix round 1: no prototype, as KIND_FORM)
   trend: lineKind("segment"), ray: lineKind("ray"), extended: lineKind("extended"), arrow: lineKind("segment", true),
-  hline, hray, vline, channel, rect, fib, prange: rangeKind("price"), drange: rangeKind("date"), measure: rangeKind("both"), text,
+  hline, hray, vline, crossline, channel, rect, fib, prange: rangeKind("price"), drange: rangeKind("date"), measure: rangeKind("both"), text,
 }));

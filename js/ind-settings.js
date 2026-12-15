@@ -17,7 +17,7 @@ import { kindOf, instancesOf, instName, normInstance, normParams, clampParam, pa
 import { startAnchoring } from "./avwap-tool.js";                 // item 36 part 2: "Choose another bar"
 import { modalOpened, modalClosed, trapTab } from "./modal.js";
 import { setTip } from "./tooltip.js";
-import { renderLegend, setIndicatorSettings } from "./legend.js";
+import { renderLegend, setIndicatorSettings, toggleMaxPane, toggleFoldPane } from "./legend.js";
 import { isToolArmed, redrawDrawings } from "./drawings.js";
 import { onPriceAxis } from "./scale.js";
 import { chartPalette } from "./theme.js";
@@ -294,7 +294,7 @@ export const indSettingsInfo = () => cur ? { id: cur.id, orig: clone(cur.orig), 
 
 /* ---- a double click on an indicator's line ---- */
 /** Wire chart `inst`'s double clicks: on the main pane over an overlay line, on a sub-pane's plot: that instance's
-    settings. Not while a drawing tool is armed, on a price axis (the library's own double click fits it), on a
+    settings (local: beside a sub-pane's line, the pane maximised or restored; with Ctrl, folded). Not while a drawing tool is armed, on a price axis (the library's own double click fits it), on a
     label's controls or on a pane separator (item 41 fix round 1). Every listener goes with the chart (inst.signal). */
 export function attachIndicatorClicks(inst){
   const col = inst.host("col"); if(!col) return;
@@ -319,6 +319,12 @@ export function attachIndicatorClicks(inst){
       const key = at || view.paneOfElement(e.target); if(!key) return;
       const host = view.paneHostOf?.(key) || inst.paneHost?.(key), r = host?.getBoundingClientRect?.(), p = view.plotSizeOf?.(key);
       if(r && p && (e.clientX - r.left > p.width || e.clientY - r.top > p.height)) return;     // its price or time axis
+      // local, as in TradingView: a double click maximises the pane (or restores it), with Ctrl folds it; on its line its settings
+      if(e.ctrlKey || !r || !view.paneLineAt?.(key, e.clientX - r.left, e.clientY - r.top, 6)){
+        e.preventDefault();
+        if(e.ctrlKey) toggleFoldPane(inst, key); else toggleMaxPane(inst, key);
+        return;
+      }
       id = view.indicatorAt(key, 0, 0);
     }
     if(!id) return;

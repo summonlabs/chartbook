@@ -1,7 +1,7 @@
 /* ---------------- item 40: the app's commands ----------------
    Every shortcut, and what the palette lists besides (js/shortcuts.js; the spec: js/shortcuts-model.js). An
-   item that adds a feature registers its commands here or in its own module. Item 39 part 2: the layouts (Alt+L,
-   Alt+. / Alt+, and the palette's "layouts" source: js/cells.js). Item 18: G (go to a date), Home (the start of the data).
+   item that adds a feature registers its commands here or in its own module. Item 39 part 2: the layouts (.,
+   Tab / Shift+Tab and the palette's "layouts" source: js/cells.js). Item 18: G (go to a date), Home (the start of the data).
    The entries without run() are what a component takes itself while it has the focus, and the gestures: they
    are in the help overlay and take part in the collision check of their own scope. */
 import { $, toast, focusNewestToast } from "./dom.js";
@@ -26,13 +26,14 @@ import { scaleModeNow, setScaleMode, setScaleInvert, setScaleLock, SCALE_MODES }
 import { saveChartImage, copyChartImage } from "./screenshot.js";
 import { exportCsv, copyTsv } from "./export.js";                       // item 27
 import { openExplorer } from "./explorer.js";
-import { stepWatchSymbol, watchReadOnly } from "./watchlist.js";
-import { selectList } from "./watchlists.js";
+import { stepWatchSymbol, watchReadOnly, addToWatch, isWatchMember } from "./watchlist.js";
+import { selectList, openListMenu as openWatchlistMenu, addToList } from "./watchlists.js";
 import { toggleWatchTable, isWatchTableOpen } from "./watch-table.js";
 import { activeOf } from "./watchlists-model.js";
 import { toggleSidebar, isSidebarOpenNow, sidebarMode, sidebarReturn, selectTab, selectedTab, allSidebarTabs, onSidebarTabsChange } from "./sidebar.js";
 import { openMore, showChartView } from "./layout.js";
-import { setTool, undoDrawing, redoDrawing, clearDrawings, deleteDrawing, duplicateDrawing, selectedDrawing, armedTool } from "./drawings.js";
+import { setTool, undoDrawing, redoDrawing, clearDrawings, selectedDrawing, armedTool, deleteSelected, duplicateSelected, copySelected, pasteCopied,
+         hasCopied, nudgeSelected, drawingsHidden, setDrawingsHidden } from "./drawings.js";
 import { chooseTool, allTools } from "./draw-rail.js";   // item 37 part 2
 import { openAlertDialog } from "./alerts.js";
 import { openNoteDialog } from "./notes.js";
@@ -42,10 +43,11 @@ import { clearCompares } from "./compare.js";
 import { registerSetting, openSettings, settingsRegistry, clearCachedHistory } from "./settings.js";
 import { openDesktopDialog, desktopOffered } from "./desktop.js";
 import { refreshNow } from "./feed.js";
+import { openListMenu } from "./chart-menu.js";
 import { openGoto, goToStart } from "./history.js";    // item 18
 import { getDoc } from "./sync.js";
 import { announceSoon } from "./announce.js";
-import { stepCell, saveLayoutImage, layoutPaletteItems, cellsShown } from "./cells.js";   // item 39 part 2
+import { stepCell, saveLayoutImage, layoutPaletteItems, cellsShown, openLayoutMenu, toggleMaxCell, cellMaximised } from "./cells.js";   // item 39 part 2
 
 const pref = k => normPrefs(state.prefs)[k];
 const say = t => announceSoon("command", t, 150);
@@ -125,22 +127,48 @@ function onChart(e){
 /** Local: the arrows walk the watchlist wherever the focus is, as in TradingView, but the drawer's table keeps its own. */
 const offDrawer = e => !/^Arrow/.test(e?.key || "") || !e.target?.closest?.("#drawer");
 
+/* Local: TradingView's keys (https://www.tradingview.com/support/shortcuts/), each on its feature here. Where one took a
+   key ChartDesk had on something else, that moved to Alt+Shift+ the same letter (the calculator, the newest
+   notification, the sidebar). Without a feature here: bar replay, trading, Pine, the Screener's screens. */
+/** An arrow key moves the selected drawing first (not from the sidebar or the drawer). True when it did. */
+const nudge = (bars, dy, ctx) => !ctx?.event?.target?.closest?.("#side, #drawer") && nudgeSelected(bars, dy);
+/** Tab goes to the next chart only from a chart (or from nothing): anywhere else it moves the focus as always. */
+const tabOnChart = e => { if(e?.key !== "Tab") return true; const t = e.target; return !t || t === document.body || !!t.matches?.("#chartCol, .cell"); };
+const textSelected = () => typeof getSelection === "function" && !!String(getSelection() ?? "");
+function togglePercent(){
+  const on = scaleModeNow() === "pct";
+  setScaleMode(on ? "auto" : "pct");
+  say(on ? "Regular price scale." : "Percent price scale.");
+}
+function addShown(){
+  const s = cm().symbol;
+  if(isWatchMember(s)) toast(`${s} is in the watchlist already`, 2600, { id: "watch-add" });
+  else if(addToWatch(s)) toast(`${s} added to the watchlist`, 2600, { id: "watch-add" });
+}
+function addShownTo(){
+  const s = cm().symbol, lists = (getDoc()?.watchlists || []).filter(w => !w.auto), b = $("#symBtn");
+  if(b && lists.length) openListMenu(lists.map(w => ({ label: `Add ${s} to “${w.name || "Watchlist"}”`, run: () => addToList(s, w.id) })), b);
+}
+
 function registerKeys(){
   const C = registerCommand;
   /* Everywhere */
   C({ id: "palette.open", label: "Command palette: every action, indicators, watchlists, symbols", group: "Everywhere", keys: ["Ctrl+K"], palette: false, run: () => openPalette() });
   C({ id: "help.open", label: "Keyboard shortcuts and gestures", group: "Everywhere", keys: ["?"], keywords: "help keys hotkeys", run: openHelp });
-  C({ id: "toast.focus", label: "Go to the newest notification's button (Undo, Retry)", group: "Everywhere", keys: ["Alt+N"], palette: false, run: () => { focusNewestToast(); } });
+  C({ id: "toast.focus", label: "Go to the newest notification's button (Undo, Retry)", group: "Everywhere", keys: ["Alt+Shift+N"], palette: false, run: () => { focusNewestToast(); } });
   C({ id: "esc", label: "Close what is open; put the drawing tool down; give a drag up; put the selected drawing down", group: "Everywhere", keys: ["Escape"] });
   /* Symbol */
   C({ id: "search.type", label: "Symbol search (or click the symbol)", group: "Symbol", gesture: "Type any letter" });
-  C({ id: "watch.prev", label: "Previous symbol of the watchlist", group: "Symbol", keys: ["ArrowUp", ","], repeat: true, when: offDrawer, run: c => step(-1, c) });
-  C({ id: "watch.next", label: "Next symbol of the watchlist", group: "Symbol", keys: ["ArrowDown", "."], repeat: true, when: offDrawer, run: c => step(1, c) });
+  C({ id: "watch.prev", label: "Previous symbol of the watchlist", group: "Symbol", keys: ["ArrowUp"], repeat: true, when: offDrawer, run: c => { if(!nudge(0, -1, c)) step(-1, c); } });
+  C({ id: "watch.next", label: "Next symbol of the watchlist", group: "Symbol", keys: ["ArrowDown"], repeat: true, when: offDrawer, run: c => { if(!nudge(0, 1, c)) step(1, c); } });
+  C({ id: "watch.addShown", label: "Add the chart's symbol to the watchlist", group: "Symbol", keys: ["Alt+W"], keywords: "watchlist add", run: addShown });
+  C({ id: "watch.addTo", label: "Add the chart's symbol to a watchlist of your choice", group: "Symbol", keys: ["Ctrl+Alt+W"], keywords: "watchlist add list", run: addShownTo });
   /* Interval */
+  C({ id: "interval.type", label: "Change the interval (type it, then Enter)", group: "Interval", keys: [","], palette: false, run: () => openSearch("set", "", { typed: true }) });
   INTERVALS.forEach(([label, iv]) => C({ id: "interval." + iv, label: IV_NAMES[iv] || `${label} bars`, group: "Interval", keywords: `interval ${label}`,
     typed: IV_CODES[iv] || [], checked: () => cm().interval === iv, run: () => { showChartView(); chooseInterval(iv); } }));
   /* Chart */
-  const pan = (id, label, keys, n, opts) => C({ id, label, group: "Chart", keys, repeat: true, when: onChart, run: () => { onActive(c => c.view.panBars(n, opts)); } });
+  const pan = (id, label, keys, n, opts) => C({ id, label, group: "Chart", keys, repeat: true, when: onChart, run: ctx => { if(opts || !nudge(n, 0, ctx)) onActive(c => c.view.panBars(n, opts)); } });
   pan("chart.back", "Pan one bar back", ["ArrowLeft"], -1);
   pan("chart.forward", "Pan one bar forward", ["ArrowRight"], 1);
   pan("chart.pageBack", "Pan a page back", ["Ctrl+ArrowLeft"], -1, { page: true });
@@ -151,25 +179,29 @@ function registerKeys(){
   // local: TradingView's Alt+R: the default bar width, the latest bar at the right edge, every pane's price scale auto-fitted
   C({ id: "chart.reset", label: "Reset the chart view (time and price scales)", group: "Chart", keys: ["Alt+R"], keywords: "reset view fit auto scale zoom default",
       run: () => { onActive(c => { c.view.resetView?.(); }); } });
-  C({ id: "chart.first", label: "Jump to the start of the data (earlier bars are loaded first)", group: "Chart", keys: ["Home"], keywords: "oldest start first bar history", when: onChart, run: () => { onActive(c => goToStart(c)); } });
-  C({ id: "chart.last", label: "Jump to the last bar", group: "Chart", keys: ["End"], keywords: "latest newest now", when: onChart, run: () => { onActive(c => c.view.jumpTo("last")); } });
+  C({ id: "chart.first", label: "Jump to the start of the data (earlier bars are loaded first)", group: "Chart", keys: ["Home", "Alt+Shift+ArrowLeft"], keywords: "oldest start first bar history", when: onChart, run: () => { onActive(c => goToStart(c)); } });
+  C({ id: "chart.last", label: "Jump to the last bar", group: "Chart", keys: ["End", "Alt+Shift+ArrowRight"], keywords: "latest newest now", when: onChart, run: () => { onActive(c => c.view.jumpTo("last")); } });
   C({ id: "chart.goto", label: "Go to a date", group: "Chart", keys: ["Alt+G", "G"], keywords: "date jump history centre", when: onChart, run: () => { showChartView(); openGoto(); } });   // item 18
-  C({ id: "indicators.menu", label: "Indicators", group: "Chart", keys: ["Alt+I", "/"], keywords: "menu studies", run: () => press("#indBtn") });
+  C({ id: "indicators.menu", label: "Indicators", group: "Chart", keys: ["/"], keywords: "menu studies", run: () => press("#indBtn") });
   C({ id: "alert.new", label: "Alert at the last price", group: "Chart", keys: ["Alt+A"], keywords: "new add alarm notification", run: () => openAlertDialog() });
-  C({ id: "risk.open", label: "Position size calculator", group: "Chart", keys: ["Alt+P"], keywords: "risk stop target shares", run: () => openRiskDialog() });
-  C({ id: "image.save", label: "Save the chart image", group: "Chart", keys: ["Alt+S"], keywords: "screenshot png picture download", run: () => { saveChartImage(); } });
-  C({ id: "scale.log", label: "Log scale", group: "Chart", keys: ["L"], keywords: "logarithmic price scale", checked: () => scaleModeNow() === "log", run: toggleLog });
+  C({ id: "risk.open", label: "Position size calculator", group: "Chart", keys: ["Alt+Shift+P"], keywords: "risk stop target shares", run: () => openRiskDialog() });
+  C({ id: "image.save", label: "Save the chart image", group: "Chart", keys: ["Alt+S", "Ctrl+Alt+S"], keywords: "screenshot png picture download", run: () => { saveChartImage(); } });
+  C({ id: "scale.log", label: "Log scale", group: "Chart", keys: ["Alt+L", "L"], keywords: "logarithmic price scale", checked: () => scaleModeNow() === "log", run: toggleLog });
+  C({ id: "scale.percent", label: "Percent scale", group: "Chart", keys: ["Alt+P"], palette: false, checked: () => scaleModeNow() === "pct", run: togglePercent });
   // item 39 part 2: the layout menu (1 to 4 charts, sync, saved layouts) and the active chart of the layout
-  C({ id: "layout.menu", label: "Chart layout: 1 to 4 charts, sync, saved layouts", group: "Chart", keys: ["Alt+L"], keywords: "layout grid multi split charts timeframes",
+  C({ id: "layout.menu", label: "Chart layout: 1 to 4 charts, sync, saved layouts", group: "Chart", keys: ["."], keywords: "layout grid multi split charts timeframes load open",
       run: () => press("#layoutBtn") });
-  C({ id: "cell.next", label: "Next chart of the layout (it takes the toolbar and the keys)", group: "Chart", keys: ["Alt+."], keywords: "layout cell active chart",
-      when: () => cellsShown() > 1, run: () => { stepCell(1); } });
-  C({ id: "cell.prev", label: "Previous chart of the layout", group: "Chart", keys: ["Alt+,"], keywords: "layout cell active chart",
-      when: () => cellsShown() > 1, run: () => { stepCell(-1); } });
+  C({ id: "layout.saveKey", label: "Save the layout", group: "Chart", keys: ["Ctrl+S"], palette: false, run: () => openLayoutMenu({ naming: true }) });
+  C({ id: "cell.max", label: "Maximise the active chart of the layout, or restore it", group: "Chart", keys: ["Alt+Enter"], keywords: "layout cell maximize enlarge",
+      when: () => cellsShown() > 1, checked: cellMaximised, run: () => { toggleMaxCell(); } });
+  C({ id: "cell.next", label: "Next chart of the layout (it takes the toolbar and the keys)", group: "Chart", keys: ["Tab", "Alt+."], keywords: "layout cell active chart",
+      when: e => cellsShown() > 1 && tabOnChart(e), run: () => { stepCell(1); } });
+  C({ id: "cell.prev", label: "Previous chart of the layout", group: "Chart", keys: ["Shift+Tab", "Alt+,"], keywords: "layout cell active chart",
+      when: e => cellsShown() > 1 && tabOnChart(e), run: () => { stepCell(-1); } });
   /* View */
-  C({ id: "sidebar.toggle", label: "Show or hide the sidebar", group: "View", keys: ["Alt+W"], keywords: "panel watchlist", run: toggleSide });
+  C({ id: "sidebar.toggle", label: "Show or hide the sidebar", group: "View", keys: ["Alt+Shift+W"], keywords: "panel watchlist", run: toggleSide });
   C({ id: "theme.next", label: "Next theme", group: "View", keys: ["T"], keywords: "dark light midnight gold colours", run: () => { say(`Theme: ${nextTheme().label}.`); } });
-  C({ id: "fullscreen", label: "Fullscreen", group: "View", keys: ["F"], run: () => { $("#fsBtn")?.click?.(); } });
+  C({ id: "fullscreen", label: "Fullscreen", group: "View", keys: ["Shift+F", "F"], run: () => { $("#fsBtn")?.click?.(); } });
   /* what components take while they have the focus, and gestures */
   const I = (id, group, label, spec) => C({ id, group, label, ...spec });
   const W = (id, label, keys) => I(id, "Watchlist", label, { scope: "watchlist", keys });
@@ -179,9 +211,13 @@ function registerKeys(){
   W("wl.prev", "Previous symbol, round and round", ["Shift+ "]);
   W("wl.enter", "Open the row's symbol (on the add row: add one)", ["Enter"]);
   W("wl.move", "Move the symbol up or down, across sections (not while sorted)", ["Alt+ArrowUp", "Alt+ArrowDown"]);
+  W("wl.flag", "Flag the symbol, or take its flag off", ["Alt+Enter"]);
   W("wl.menu", "The symbol's menu", ["Shift+F10", "ContextMenu"]);
   W("wl.remove", "Remove the symbol (with Undo)", ["Delete", "Backspace"]);
   I("notes.save", "Notes", "Add the entry being written; save the note dialog", { scope: "notes", keys: ["Ctrl+Enter"] });
+  I("alert.save", "Alerts", "Save the alert being written", { scope: "alerts", keys: ["Ctrl+Enter"] });
+  I("alert.remove", "Alerts", "Delete the alert in focus (with Undo)", { scope: "alerts", keys: ["Delete", "Shift+Backspace"] });
+  I("alert.edit", "Alerts", "Edit it", { scope: "alerts", gesture: "Double-click an alert in the list" });
   const M = (id, label, keys) => I(id, "Menus and dialogs", label, { scope: "menus", keys });
   M("menu.move", "Move through a menu or a list", ["ArrowUp", "ArrowDown"]);
   M("menu.ends", "Its first and last entry", ["Home", "End"]);
@@ -189,7 +225,7 @@ function registerKeys(){
   M("menu.choose", "Choose", ["Enter", " "]);
   M("menu.close", "Close it, back to its button", ["Escape"]);
   const G = (id, gesture, label) => I(id, "Mouse and touch", label, { gesture });
-  G("g.wheel", "Scroll wheel", "Zoom the time axis");
+  G("g.wheel", "Scroll wheel", "Zoom the time axis at the pointer (with Ctrl too); with Shift, move along it");
   G("g.pan", "Drag the chart", "Pan (a sideways scroll does too)");
   G("g.price", "Drag the price scale", "Stretch it; double-click it to fit again");
   G("g.time", "Drag the time axis", "Zoom; double-click it for the range's window again");
@@ -197,33 +233,45 @@ function registerKeys(){
   G("g.back", "Scroll or drag to the left edge", "Earlier bars load by themselves, to the start of the data");
   G("g.menu", "Right-click the chart", "Its menu: alert, horizontal line, note, position size at that price, copy the price, reset the view");
   G("g.scale", "Right-click the price scale", "Its menu: log, percent, invert, lock, lines, countdown");
-  G("g.alert", "Alt+click the chart", "An alert at that price, at once");
+  G("g.alert", "Alt+click the chart", "An alert at that price, at once; with several charts, maximise that one (or restore it)");
   G("g.alertdrag", "Drag an alert's line", "Move it (a click edits it; Escape gives a drag up)");
   G("g.pos", "Click a position's line", "The position size calculator; drag its stop, target or entry line to change it (Escape gives it up)");
   G("g.pick", "Pick on chart, in the calculator", "A click on the chart fills the level (Escape brings the calculator back)");
   G("g.split", "Drag between two panes", "Resize them; double-click for the usual height");
+  G("g.panemax", "Double-click an indicator's pane", "Maximise it, or restore it (on its line: its settings); with Ctrl, fold or unfold it");
   G("g.side", "Drag the sidebar's edge", "Resize it; double-click to reset");
   G("g.row", "Drag a row's handle", "Reorder the watchlist");
   G("g.hold", "Press and hold (touch)", "Crosshair and values");
   /* item 37: the drawings (js/drawings.js; the toolbar, the list and the menu: js/draw-ui.js). Ctrl+Z and Ctrl+Y never
      reach a text box (onShortcutKey leaves typing alone: the box undoes its own text); Delete / Backspace and Ctrl+D only
      with a drawing selected (a watchlist row takes its Delete itself first; Ctrl+D is the browser's bookmark otherwise).
-     Alt+F is the browser's menu: part 2's Fibonacci tool takes Alt+B. Item 37 part 2: Alt+R the rectangle; the magnet and
-     stay-in-tool switches in the palette; Shift+drag (the measure) and Ctrl (the magnet the other way) as gestures. */
+     Item 37 part 2: the magnet and stay-in-tool switches in the palette; Shift+drag (the measure) and Ctrl (the magnet the
+     other way) as gestures. */
   const sel = () => selectedDrawing();
   C({ id: "draw.undo", label: "Undo the last drawing change", group: "Drawings", keys: ["Ctrl+Z"], keywords: "undo drawing back", run: () => { onActive(undoDrawing); } });
   C({ id: "draw.redo", label: "Redo the drawing change undone", group: "Drawings", keys: ["Ctrl+Y", "Ctrl+Shift+Z"], keywords: "redo drawing", run: () => { onActive(redoDrawing); } });
   C({ id: "draw.delete", label: "Delete the selected drawing", group: "Drawings", keys: ["Delete", "Backspace"], palette: false, when: () => !!sel(),
-      run: () => { const s = sel(); if(s) deleteDrawing(s.chart, s.id); } });
+      run: () => { deleteSelected(); } });
   C({ id: "draw.duplicate", label: "Duplicate the selected drawing", group: "Drawings", keys: ["Ctrl+D"], palette: false, when: () => !!sel(),
-      run: () => { const s = sel(); if(s) duplicateDrawing(s.chart, s.id); } });
+      run: () => { duplicateSelected(); } });
+  C({ id: "draw.copy", label: "Copy the selected drawing", group: "Drawings", keys: ["Ctrl+C"], palette: false, when: () => !!sel() && !textSelected(), run: () => { copySelected(); } });
+  C({ id: "draw.paste", label: "Paste it (on another symbol or interval too)", group: "Drawings", keys: ["Ctrl+V"], palette: false, when: () => hasCopied(), run: () => { onActive(pasteCopied); } });
+  C({ id: "draw.hideAll", label: "Hide or show all drawings", group: "Drawings", keys: ["Ctrl+Alt+H"], keywords: "visibility", checked: drawingsHidden,
+      run: () => { const on = !drawingsHidden(); setDrawingsHidden(on); toast(on ? "Drawings hidden" : "Drawings shown", on ? 6000 : 2600, { id: "draw-hide", ...(on ? { action: { label: "Show", run: () => setDrawingsHidden(false) } } : {}) }); } });
+  I("draw.nudge", "Drawings", "Move the selected drawing: a bar sideways, a pixel up or down", { gesture: "Arrow keys, with a drawing selected" });
   C({ id: "tool.trend.key", label: "Trend line tool", group: "Drawings", keys: ["Alt+T"], palette: false, run: () => { showChartView(); setTool("trend"); } });
   C({ id: "tool.hline.key", label: "Horizontal line tool", group: "Drawings", keys: ["Alt+H"], palette: false, run: () => { showChartView(); setTool("hline"); } });
+  C({ id: "tool.hray.key", label: "Horizontal ray tool", group: "Drawings", keys: ["Alt+J"], palette: false, run: () => { showChartView(); chooseTool("hray"); } });
+  C({ id: "tool.crossline.key", label: "Cross line tool", group: "Drawings", keys: ["Alt+C"], palette: false, run: () => { showChartView(); chooseTool("crossline"); } });
   C({ id: "tool.vline.key", label: "Vertical line tool", group: "Drawings", keys: ["Alt+V"], palette: false, run: () => { showChartView(); setTool("vline"); } });   // local: as in TradingView
   C({ id: "tool.rect.key", label: "Rectangle tool", group: "Drawings", keys: ["Alt+Shift+R"], palette: false, run: () => { showChartView(); setTool("rect"); } });   // local: Alt+R resets the chart, as in TradingView
-  C({ id: "tool.fib.key", label: "Fibonacci retracement tool", group: "Drawings", keys: ["Alt+B"], palette: false, run: () => { showChartView(); setTool("fib"); } });
-  G("g.measure", "Shift+drag on the chart", "Measure: the price change, %, bars and days (no tool needed; the next click or Escape clears it)");
+  C({ id: "tool.fib.key", label: "Fibonacci retracement tool", group: "Drawings", keys: ["Alt+F", "Alt+B"], palette: false, run: () => { showChartView(); setTool("fib"); } });
+  G("g.measure", "Shift+click or Shift+drag on the chart", "Measure: the price change, %, bars and days (no tool needed; the next click or Escape clears it)");
   G("g.magnet", "Hold Ctrl while drawing", "The magnet the other way: snap to the bar's open, high, low or close (or not, when it is on)");
+  G("g.dshift", "Hold Shift while drawing", "Lines at 45° steps, rectangles square (a point dragged too); a whole drawing dragged moves along one axis");
+  G("g.dmulti", "Ctrl+click drawings", "Select several: move, copy or delete them together");
+  G("g.dclone", "Ctrl+drag a drawing", "Drag a copy of it away");
+  G("g.dmid", "Middle-click a drawing", "Delete it (with Undo)");
   G("g.dtext", "Double-click a text label", "Edit its text");
   G("g.dnote", "Drag a note's bubble", "Pin the note to another bar");
   G("g.dsel", "Click a drawing", "Select it: its handles and its toolbar (colour, width, style, timeframes, lock, delete)");
@@ -260,12 +308,12 @@ function registerPalette(){
   C("watch.add", "Symbol", "Add a symbol to the watchlist", () => openSearch("add"), { when: () => !watchReadOnly() });
   C("compare.add", "Chart", "Compare with a symbol", () => openSearch("compare"), { keywords: "overlay ratio" });
   C("compare.clear", "Chart", "Remove every compare symbol", () => clearCompares(), { when: () => cm().compares.length > 0 });
-  C("image.copy", "Chart", "Copy the chart image", () => { copyChartImage(); }, { keywords: "screenshot clipboard png" });
+  C("image.copy", "Chart", "Copy the chart image", () => { copyChartImage(); }, { keys: ["Ctrl+Shift+S"], keywords: "screenshot clipboard png" });
   // item 39 part 2: every chart of the layout in one image (with one chart: the image of the chart)
   C("image.layout", "Chart", "Save an image of the whole layout", () => { saveLayoutImage(); }, { keywords: "screenshot png picture layout grid charts",
     when: () => cellsShown() > 1 });
   // item 27: the bars and the indicators shown as a table (no keys of their own)
-  C("data.explore", "Data", "Open data explorer", () => openExplorer(), { keywords: "inspect prices history date range indicators table ohlc csv tsv json" });
+  C("data.explore", "Data", "Open data explorer", () => openExplorer(), { keys: ["Alt+D"], keywords: "data window inspect prices history date range indicators table ohlc csv tsv json" });
   C("data.history", "Data", "Browse saved history", () => openExplorer("cache"), { keywords: "cache offline saved prices local FRED series" });
   C("data.file", "Data", "Open a local CSV or TSV", () => openExplorer("file"), { keywords:"plot table data explorer history file import" });
   C("export.csvView", "Data", "Export CSV: bars in view", () => exportCsv("view"), { keywords: "download spreadsheet excel csv data table ohlc" });
@@ -274,15 +322,16 @@ function registerPalette(){
   C("export.tsvAll", "Data", "Copy as TSV: all loaded bars", () => { copyTsv("all"); }, { keywords: "clipboard spreadsheet paste excel sheets data table" });
   C("cache.clear", "Data", "Clear cached history", () => { clearCachedHistory(); }, { keywords: "indexeddb offline storage bars disk" });
   C("scale.fit", "Price scale", "Fit the price scale to the bars in view", () => { onActive(c => c.view.fitPrice()); }, { keywords: "auto reset" });
-  C("scale.invert", "Price scale", "Invert the price scale", () => setScaleInvert(!cm().scaleInvert), { checked: () => !!cm().scaleInvert });
+  C("scale.invert", "Price scale", "Invert the price scale", () => setScaleInvert(!cm().scaleInvert), { keys: ["Alt+I"], checked: () => !!cm().scaleInvert });
   C("scale.lock", "Price scale", "Lock the price to bar ratio", () => setScaleLock(!cm().scaleLock), { checked: () => !!cm().scaleLock });
   C("scale.menu", "Price scale", "Price scale options", () => press("#scaleBtn"));
   C("tr", "Chart", "Total return (dividends reinvested)", () => $("#trBtn")?.click?.(), { checked: () => !!cm().totalReturn });
-  C("ext", "Chart", "Extended hours", () => $("#extBtn")?.click?.(), { checked: () => !!cm().prepost, keywords: "pre-market after hours ext" });
-  C("note.new", "Notes", "Add a note on this symbol", () => openNoteDialog(), { keywords: "journal thesis write" });
+  C("ext", "Chart", "Extended hours", () => $("#extBtn")?.click?.(), { keys: ["Alt+Shift+E"], checked: () => !!cm().prepost, keywords: "pre-market after hours ext" });
+  C("note.new", "Notes", "Add a note on this symbol", () => openNoteDialog(), { keys: ["Alt+N"], keywords: "journal thesis write" });
   C("note.journal", "Notes", "Search the journal", () => { setPref("notesScope", "journal"); selectTab("notes"); requestAnimationFrame(() => $("#ntQ")?.focus?.()); }, { keywords: "notes find" });
   C("tx.new", "Portfolio", "Add a transaction", () => openTxDialog(), { keywords: "buy sell portfolio" });
   C("privacy", "Portfolio", "Hide personal data on the chart", () => setPref("privacy", !pref("privacy")), { checked: () => pref("privacy"), keywords: "eye privacy" });
+  C("wl.lists", "Watchlist", "Change the watchlist", () => { showTab({ id: "watch", label: "" }); openWatchlistMenu(); }, { keys: ["Shift+W"], keywords: "switch list" });
   C("wl.table", "View", "Watchlist screener · table and heatmap", toggleWatchTable, { checked: isWatchTableOpen });
   C("strip", "View", "Market strip", () => setPref("stripOn", !pref("stripOn")), { checked: () => pref("stripOn") });
   C("refresh", "Data", "Refresh now", refreshNow, { keywords: "update fetch reload" });
@@ -299,7 +348,7 @@ function registerPalette(){
   registerPaletteSource("indicators", () => {
     const list = instancesOf(cm());
     return [
-      // (the dialog itself is the command "Indicators", Alt+I: the top bar's button)
+      // (the dialog itself is the command "Indicators", /: the top bar's button)
       // its label starts with the short name ("RSI (add: Relative strength index)"), so typing RSI names it (palette-model.js calls)
       ...kindIds().map(kindOf).map(k => ({ id: "ind.add." + k.id, label: k.name === k.short ? `${k.short} (add)` : `${k.short} (add: ${k.name.replace(/[()]/g, "")})`, group: "Indicators",
         keywords: `indicator add ${k.keywords}`, run: () => { const n = addIndicator(k.id); if(n) say(`${instName(n)} added.`); } })),

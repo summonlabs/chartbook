@@ -28,7 +28,7 @@ export const DRAW_SWATCHES = Object.freeze([
 /** The width a drawing of `type` has when it carries none (px): a trend line's was 1.6 before item 37, a price line's 1.
     Item 37 part 2: the lines of a channel, a rectangle, a Fibonacci retracement, the ranges and a vertical line 1; a text
     label's "width" is its size (TEXT_SIZES). */
-export const defaultWidth = type => ["hline", "hray", "vline", "channel", "rect", "fib", "prange", "drange", "measure"].includes(type) ? 1 : 2;
+export const defaultWidth = type => ["hline", "hray", "vline", "crossline", "channel", "rect", "fib", "prange", "drange", "measure"].includes(type) ? 1 : 2;
 /** Item 37 part 2: a text label's font size (px) for each width 1-4 (the toolbar calls it the text size). */
 export const TEXT_SIZES = Object.freeze({ 1: 11, 2: 13, 3: 16, 4: 20 });
 export const TEXT_SIZE_NAMES = Object.freeze({ 1: "Small", 2: "Medium", 3: "Large", 4: "Extra large" });
@@ -100,6 +100,7 @@ export const KINDS = Object.freeze(Object.assign(Object.create(null), {   // (fi
   hline:    { title: "Price line", word: "price line", clicks: 1, line: true, dash: true },
   hray:     { title: "Horizontal ray", word: "horizontal ray", clicks: 1, line: true, dash: true },
   vline:    { title: "Vertical line", word: "vertical line", clicks: 1, dash: true },
+  crossline: { title: "Cross line", word: "cross line", clicks: 1, dash: true },   // local: as in TradingView
   channel:  { title: "Parallel channel", word: "parallel channel", clicks: 3, dash: true, fill: true },
   rect:     { title: "Rectangle", word: "rectangle", clicks: 2, dash: true, fill: true },
   fib:      { title: "Fibonacci retracement", word: "Fibonacci retracement", clicks: 2, dash: true, fill: true },

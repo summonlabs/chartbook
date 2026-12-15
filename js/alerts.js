@@ -1106,6 +1106,7 @@ function buildDialog(){
   wrap.addEventListener("mousedown", e => { if(e.target === wrap){ e.preventDefault(); closeAlertDialog(); } });
   dlg.addEventListener("keydown", e => {
     if(e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); closeAlertDialog(); return; }
+    if(e.key === "Enter" && e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat){ e.preventDefault(); dlg.querySelector("form")?.requestSubmit?.(); return; }   // local
     trapTab(e, dlg);
   });
 }
@@ -1401,20 +1402,31 @@ function mount(panel){
   panel.append(head, scroll);
   dom = { panel, note, perm, permTxt, permBtn, list, emptyHost, log, logNone, clear, rows: new Map() };
   list.addEventListener("click", onListClick);
+  // local, as in TradingView: a double click edits an alert; Delete or Shift+Backspace in its row deletes it (with Undo)
+  list.addEventListener("dblclick", e => {
+    const row = e.target.closest?.(".al-row"); if(!row || e.target.closest("button, label, input")) return;
+    const a = rawAlert(row.dataset.id); if(a){ e.preventDefault(); openAlertDialog({ alert: normAlert(a) }); }
+  });
+  list.addEventListener("keydown", e => {
+    const row = e.target.closest?.(".al-row");
+    if(!row || e.repeat || e.ctrlKey || e.altKey || e.metaKey || !(e.key === "Delete" || (e.key === "Backspace" && e.shiftKey))) return;
+    e.preventDefault(); e.stopPropagation();
+    removeRow(row);
+  });
   list.addEventListener("change", e => { const c = e.target.closest?.(".al-on"); if(c) setEnabled(c.closest(".al-row").dataset.id, c.checked); });
   paint();
+}
+function removeRow(row){
+  // focus goes to the row now in its place (else the one before, else "New alert"), not the page
+  const had = row.contains(document.activeElement), i = [...dom.list.children].indexOf(row);
+  deleteAlert(row.dataset.id); paint();
+  if(had){ const next = dom.list.children[i] || dom.list.children[i - 1]; (next?.querySelector(".al-del") || dom.panel.querySelector(".al-add"))?.focus(); }
 }
 function onListClick(e){
   const row = e.target.closest?.(".al-row"); if(!row) return;
   const id = row.dataset.id;
   if(e.target.closest(".al-edit")){ const a = rawAlert(id); if(a) openAlertDialog({ alert: normAlert(a) }); return; }
-  if(e.target.closest(".al-del")){
-    // focus goes to the row now in its place (else the one before, else "New alert"), not the page
-    const had = row.contains(document.activeElement), i = [...dom.list.children].indexOf(row);
-    deleteAlert(id); paint();
-    if(had){ const next = dom.list.children[i] || dom.list.children[i - 1]; (next?.querySelector(".al-del") || dom.panel.querySelector(".al-add"))?.focus(); }
-    return;
-  }
+  if(e.target.closest(".al-del")){ removeRow(row); return; }
   if(e.target.closest(".al-sym")){ const a = rawAlert(id); if(a){ if(K(am().symbol) !== K(a.symbol)) setSymbol(K(a.symbol)); showChartView(); } }
 }
 function makeRow(id){

@@ -260,7 +260,7 @@ export default function(t){
   });
 
   t.test("item 37 part 2: the kinds: their stored form, points and their patches, the channel's offset, words and copies", a => {
-    a.eq(Object.keys(KINDS).sort().join(), "arrow,channel,drange,extended,fib,hline,hray,measure,prange,ray,rect,text,trend,vline");
+    a.eq(Object.keys(KINDS).sort().join(), "arrow,channel,crossline,drange,extended,fib,hline,hray,measure,prange,ray,rect,text,trend,vline");
     a.ok(Object.keys(KINDS).every(k => KIND_FORM[k]), "every kind has a stored form"); a.ok(!isKind("position") && isKind("ray"));
     a.eq(J([...LINE_KINDS].sort()), J([...ALERT_LINE_TYPES].sort()), "the lines an alert can follow are the same list in alerts-model.js");
     a.ok(isLineKind("hray") && !isLineKind("rect") && !isLineKind("vline"));

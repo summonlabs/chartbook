@@ -330,6 +330,11 @@ a{color:var(--accent-text)}
 #cells[data-layout="4"]{grid-template-columns:repeat(2, minmax(0, 1fr)); grid-template-rows:repeat(2, minmax(0, 1fr)); grid-template-areas:"a b" "c d"}
 #cells > .cell:nth-child(1){grid-area:a} #cells > .cell:nth-child(2){grid-area:b} #cells > .cell:nth-child(3){grid-area:c} #cells > .cell:nth-child(4){grid-area:d}
 :is(#chartCol,.cell){display:flex; flex-direction:column; min-width:0; min-height:0; position:relative; background:var(--bg)}
+/* local: one chart of the layout maximised (js/cells.js): the others lie under it, as on a phone */
+#cells[data-max]{grid-template-columns:minmax(0, 1fr); grid-template-rows:minmax(0, 1fr); grid-template-areas:"a"}
+#cells[data-max] > .cell:nth-child(n){grid-area:a}
+#cells[data-max] > .cell:not(.is-active){visibility:hidden; pointer-events:none; z-index:0}
+#cells[data-max] > .cell.is-active{z-index:1}
 /* the active cell (the toolbar's, the keys', the watchlist's): an accent frame over its charts, only while there are
    several; pointer events go through it */
 #cells:not([data-layout="1"]) > .cell.is-active::after{content:""; position:absolute; inset:0; z-index:23; pointer-events:none;

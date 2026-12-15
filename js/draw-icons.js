@@ -10,6 +10,7 @@ export const TOOL_ICONS = Object.freeze(Object.assign(Object.create(null), {   /
   hline: svg('<path d="M3 12h18"/><circle cx="12" cy="12" r="2.4" fill="var(--surface-1)"/>'),
   hray: svg('<circle cx="5" cy="12" r="2"/><path d="M7 12h14"/><path d="m18 9 3 3-3 3"/>'),
   vline: svg('<path d="M12 3v18"/><circle cx="12" cy="12" r="2.4" fill="var(--surface-1)"/>'),
+  crossline: svg('<path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="2.4" fill="var(--surface-1)"/>'),
   channel: svg('<path d="M3 14 14 3M10 21 21 10"/><path d="M6.5 17.5l11-11" stroke-dasharray="2 3"/>'),
   fib: svg('<path d="M3 4h18M3 9.5h18M3 13.5h18M3 20h18"/><path d="M6 20 18 4" stroke-dasharray="2 3"/>'),
   rect: svg('<rect x="4" y="6" width="16" height="12" rx="1"/>'),
