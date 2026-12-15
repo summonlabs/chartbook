@@ -9,8 +9,8 @@
      dropped without a copy on disk.
    - Every change: commit() -> localStorage now, PUT 800 ms after the last change, with
      If-Match: the server version this tab last agreed with. A 412 (another tab or browser saved
-     meanwhile) brings the server's copy: three-way merge, this tab's version wins a unit both
-     changed. The server's version is first stored as backups/conflict-<date>-<n>.json (POST
+     meanwhile) brings the server's copy: three-way merge, the version changed last wins a unit both
+     changed (commit() stamps each unit's time, doc.changedAt). A server's version that loses is first stored as backups/conflict-<date>-<n>.json (POST
      /backup?kind=conflict), before this tab moves on from it: the PUT that replaces it may fail
      (network, timeout, 5xx, the tab closing), and the retry then sees the unit as changed here
      only. If that copy cannot be stored, nothing is replaced yet.
@@ -26,7 +26,7 @@
    Every request carries X-ChartDesk: 1 (the server refuses /api/userdata and /api/keys without it).
    Tested under Node with a fake data folder, storage and clock: tests/sync.test.js. */
 import { normalizeDoc, migrateLocal, reconcile, unitsOf, contentHash, defaultDoc, writeStateToDoc,
-         readLegacy, localhostVariant, sameContent, backupFileName, NONE_ETAG, LS_DOC, LS_SYNC,
+         readLegacy, localhostVariant, sameContent, backupFileName, stampChanges, PLACE_KEYS as TAB_KEYS, NONE_ETAG, LS_DOC, LS_SYNC,
          LS_PEER, MAX_DOC_BYTES, SCHEMA } from "./userdata.js";
 import { pageModel, setPersistHook, persistWriters } from "./state.js";
 import { toast } from "./dom.js";
@@ -44,6 +44,7 @@ const tabId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 let doc = null;            // the live document (normalized)
 let base = null;           // {etag, units, hash}: the server version this tab last agreed with
 let committed = null;      // content hash last written to localStorage
+let marked = null;         // its units (unitsOf): what the next commit() changed is stamped against them
 let serverOk = null;       // null: not asked yet; true: the data folder answers; false: not answering
 let localOnly = false;     // this server has no /api/userdata (older build or no data folder)
 let readOnly = false;      // the server's copy is a newer schema: never overwrite it
@@ -58,11 +59,9 @@ let bootEmpty = null;      // item 52: the data folder answered the boot read wi
 let fresh = false;         // item 52: this start found no saved data anywhere (the first-run welcome)
 const remoteFns = new Set(), statusFns = new Set();
 
-/* Local: a browser tab follows the desktop app (main.js setFollower, before initUserData): where both changed the same
-   thing the data folder's version stands, and the tab's own place (its symbol, interval, pane sizes, layout) stays the
-   tab's: kept for the tab's reloads (TAB_VIEW), never saved over the desktop's. */
+/* Local: a browser tab follows the desktop app (main.js setFollower, before initUserData): the
+   tab's own place (its symbol, interval, pane sizes, layout) stays the tab's: kept for the tab's reloads (TAB_VIEW), never saved over the desktop's. */
 let follower = false;
-const TAB_KEYS = ["symbol", "interval", "range", "fredFrom", "paneHeights", "paneFolded", "sidebarWidth", "sidebarOpen", "drawerHeight", "layout"];
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o && k in o).map(k => [k, o[k]]));
 export function setFollower(on){ follower = !!on; }
 /** The document as this tab opens it: the saved one with the tab's own symbol, interval and range. */
@@ -137,7 +136,9 @@ function notifyRemote(prev, next, full){ for(const fn of remoteFns){ try{ fn(pre
 export const getDoc = () => doc;
 /** Tests (item 32 fix round 1): replace the live document by `next` as a merge does (a new object,
     taken as agreed with the data folder: nothing to save). */
-export function replaceDocForTests(next){ doc = next; committed = contentHash(doc); }
+export function replaceDocForTests(next){ doc = next; settled(); }
+/** The document as it is now is the one later changes are told from. */
+function settled(){ committed = contentHash(doc); marked = unitsOf(doc); }
 
 /* ---------------- localStorage copy ---------------- */
 /* A browser that blocks site data for this origin throws SecurityError as soon as
@@ -186,6 +187,7 @@ export function commit(){
   const h = contentHash(doc);
   if(h === committed) return;                  // nothing really changed (e.g. a remote value re-applied)
   committed = h;
+  marked = stampChanges(doc, marked, Date.now());
   if(commitFns.size) Promise.resolve().then(() => { for(const fn of [...commitFns.values()]){ try{ fn(); }catch(e){ console.error(e); } } });
   doc.updatedAt = iso();
   saveLocal();
@@ -316,7 +318,7 @@ async function mergeFrom(raw, etag, depth = 0, mig = null){
   if(isNewerSchema(raw)){ readOnly = true; setStatus("error", NEWER); return null; }
   const server = etag === NONE_ETAG || !raw || typeof raw !== "object" || !Object.keys(raw).length ? null : normalizeDoc(raw);
   const prev = doc;
-  const res = reconcile({ local: doc, server, base: base?.units ?? null, yields: follower });
+  const res = reconcile({ local: doc, server, base: base?.units ?? null, tab: follower });
   let kept = null, conflictCopy = null;
   if(res.keepLocal){
     // this browser's copy is about to be replaced: it must be on disk first (the legacy snapshot
@@ -334,11 +336,12 @@ async function mergeFrom(raw, etag, depth = 0, mig = null){
       { units: res.conflicts }, "conflict"), "conflict");
     if(!conflictCopy) return null;             // could not keep it: replace nothing yet (retried)
   }
+  const synced = !!base;
   doc = res.doc;
   if(res.action === "adopt") base = { etag, units: unitsOf(server), hash: contentHash(server) };
   else if(res.action === "none") base = { etag, units: unitsOf(doc), hash: contentHash(doc) };
   else{ base = { etag, units: server ? unitsOf(server) : null, hash: server ? contentHash(server) : null }; doc.updatedAt = iso(); }
-  committed = contentHash(doc);
+  settled();
   saveLocal();
   if(prev && contentHash(prev) !== committed) notifyRemote(prev, doc, false);
   // the old per-key data of this load came (at least partly) from item 6's localhost carry-over:
@@ -348,6 +351,7 @@ async function mergeFrom(raw, etag, depth = 0, mig = null){
   const uploaded = !!mig?.fromLegacy && res.action === "upload";
   if(kept) toast(carried && mig.fromLegacy
     ? `Settings saved under localhost were kept as backups/${kept}, because the data folder already had different saved data. That is what is shown.`
+    : synced ? `Another window changed the same data later. The version from here was kept as backups/${kept}.`
     : `This browser had different saved data. It was kept in the data folder as backups/${kept}; the data folder's copy is shown.`, 9000);
   else if(uploaded) toast(carried
     ? "Settings saved under localhost were brought over and are now saved in the data folder on this computer."
@@ -451,7 +455,7 @@ export async function initUserData({ carried = false } = {}){
     if(!localDoc) doc = ldoc;                              // never agreed with a server version: base null
     carryPending = !!carried;
   } else if(L.raw["cd.proxyIdx"] !== undefined){ try{ ls().removeItem("cd.proxyIdx"); }catch{} }   // item 7 leftover, not data
-  committed = doc ? contentHash(doc) : null;
+  if(doc) settled();
   lastCheck = Date.now();                                // the focus event of the page load is not another check
   await serial(() => syncWithServer("boot"));
   if(carryPending && legacy?.fromLegacy){
@@ -459,7 +463,7 @@ export async function initUserData({ carried = false } = {}){
     carryPending = false;
     toast("Settings saved under localhost were brought over.");
   }
-  if(!doc){ doc = defaultDoc(); committed = contentHash(doc); }   // server not answering, nothing local
+  if(!doc){ doc = defaultDoc(); settled(); }   // server not answering, nothing local
   fresh = !localDoc && !L.present && bootEmpty === true;
   return doc;
 }
@@ -482,6 +486,9 @@ export function replaceAll(newDoc, kind){
     clearTimeout(timer); timer = null;
     const next = normalizeDoc(newDoc);
     next.updatedAt = iso();
+    delete next.changedAt;                                 // a file's own times say nothing here: all it replaces changes now
+    if(doc.changedAt) next.changedAt = { ...doc.changedAt };
+    stampChanges(next, unitsOf(doc), Date.now());
     const body = JSON.stringify(next);
     if(body.length > MAX_DOC_BYTES) throw new Error("This backup is larger than 5 MB.");
     let unsaved = null;
@@ -503,7 +510,7 @@ export function replaceAll(newDoc, kind){
     const prev = doc;
     doc = next;
     base = { etag: r.etag || r.data.etag, units: unitsOf(next), hash: contentHash(next) };
-    committed = base.hash;
+    settled();
     saveLocal();
     broadcast({ type: "saved", etag: base.etag, hash: base.hash });
     setStatus("saved");

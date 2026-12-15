@@ -540,7 +540,8 @@ export default function(t){
     r = merge(side({ stateAt: 90, zone: "above" }), side(null)); a.eq(JSON.stringify([r.conflicts.length, r.doc.alerts.length]), "[0,0]");
     r = merge(side(null), side({ stateAt: 90, zone: "above" })); a.eq(JSON.stringify([r.conflicts.length, r.doc.alerts.length]), "[0,0]");
     r = merge(side({ value: 9, updatedAt: 90 }), side(null)); a.eq(r.conflicts.join(), "alerts\na1"); a.eq(al(r).value, 9);
-    r = merge(side({ value: 9, updatedAt: 90 }), side({ value: 8, updatedAt: 95 })); a.eq(r.conflicts.join(), "alerts\na1"); a.eq(al(r).value, 9);
+    r = merge(side({ value: 9, updatedAt: 90 }), side({ value: 8, updatedAt: 95 })); a.eq(JSON.stringify([r.conflicts.length, r.keepLocal, al(r).value]), "[0,true,8]", "the rule edited last");
+    r = merge(side({ value: 8, updatedAt: 95 }), side({ value: 9, updatedAt: 90 })); a.eq(r.conflicts.join(), "alerts\na1"); a.eq(al(r).value, 8);
     // the history cleared here while one was added there: only the new one; added here, cleared there: the same
     const cleared = side({}); cleared.alertLog = [];
     r = merge(cleared, side(fired(100), [entry(100, 1)])); a.eq(r.doc.alertLog.map(logKey).join(), "a1:100"); a.eq(r.conflicts.length, 0);

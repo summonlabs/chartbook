@@ -50,8 +50,8 @@
    as per-unit content hashes (unitsOf). A unit is a top-level section, or one key of a map section
    (each setting, each symbol's drawings / thesis, each alert, each journal entry). reconcile() is a three-way merge on
    those units: a unit only one side changed is taken from that side; a unit both changed
-   differently is a conflict, and this browser's version wins (the server's is kept as a backup by
-   the caller). A browser copy that never agreed with any server version (old per-key data, or
+   differently is a conflict, and the version changed last wins (changedAt: {unit: ms}, stamped by
+   sync.js commit(); the other version is kept as a backup by the caller). A browser copy that never agreed with any server version (old per-key data, or
    data made while the server was down) cannot be merged: the server's copy wins and the browser's
    is kept as a backup file, unless it is identical or just the defaults. */
 import { migrateDrawings, drawSeqOf } from "./drawing-store.js";
@@ -327,6 +327,7 @@ export function normalizeDoc(raw){
   d.activeWatchlist = typeof src.activeWatchlist === "string" && d.watchlists.some(w => w.id === src.activeWatchlist)
     ? src.activeWatchlist : d.watchlists[0].id;
   if(isObj(src.drawings)) d.drawings = migrateDrawings(clone(src.drawings)).store;
+  if("changedAt" in d){ const c = cleanChangedAt(d.changedAt); if(c) d.changedAt = c; else delete d.changedAt; }
   if("drawSeq" in d && !drawSeqOf(d)) delete d.drawSeq;   // item 37 fix round 2: the highest drawing id given out (a whole number)
   if(isObj(src.portfolio)){
     const p = { ...d.portfolio, ...clone(src.portfolio) };
@@ -624,9 +625,9 @@ export function hashStr(str){
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
-/** Hash of everything but updatedAt (two copies with equal content are equal here). */
+/** Hash of everything but updatedAt and changedAt (two copies with equal content are equal here). */
 export function contentHash(doc){
-  const { updatedAt, ...rest } = doc || {};
+  const { updatedAt, changedAt, ...rest } = doc || {};
   return hashStr(canon(rest));
 }
 export const sameContent = (a, b) => contentHash(a) === contentHash(b);
@@ -666,7 +667,7 @@ function setListEntry(doc, sec, key, x){
 export function unitsOf(doc){
   const u = {};
   for(const [k, v] of Object.entries(doc || {})){
-    if(k === "updatedAt" || k === "schema") continue;
+    if(k === "updatedAt" || k === "changedAt" || k === "schema") continue;
     if(MAP_SECTIONS.includes(k) && isObj(v)){ for(const [kk, vv] of Object.entries(v)) u[k + SEP + kk] = hashStr(canon(vv)); }
     else if(ENTRY_SECTIONS.includes(k) && isObj(v)){
       for(const [kk, list] of Object.entries(v)) for(const x of Array.isArray(list) ? list : []) if(isObj(x)) u[k + SEP + kk + SEP + x.id] = hashStr(canon(x));
@@ -744,6 +745,31 @@ export function adoptAlerts(mine, shared, base){
   return canon(got) === canon(m) ? null : got;
 }
 
+/* Local: when each unit last changed, in whichever window ({unit id: ms}, a deleted unit's too): the newest MAX_STAMPS. */
+const MAX_STAMPS = 4000;
+function cleanChangedAt(c){
+  const list = Object.entries(isObj(c) ? c : {}).filter(([k, t]) => !UNSAFE_NAMES.has(k) && Number.isFinite(t) && t > 0);
+  if(!list.length) return null;
+  return Object.fromEntries(list.length > MAX_STAMPS ? list.sort((a, b) => b[1] - a[1]).slice(0, MAX_STAMPS) : list);
+}
+/** Note in `doc` that the units differing from `before` (unitsOf of the copy it was) changed at `now`. -> unitsOf(doc). */
+export function stampChanges(doc, before, now){
+  const units = unitsOf(doc), at = { ...doc.changedAt };
+  let any = false;
+  for(const id of new Set([...Object.keys(before || {}), ...Object.keys(units)])) if(before?.[id] !== units[id]){ at[id] = now; any = true; }
+  if(any) doc.changedAt = cleanChangedAt(at);
+  return units;
+}
+/** When `doc`'s unit last changed; a copy written before changedAt existed: when it was saved last. */
+const changedTime = (doc, id) => isObj(doc.changedAt) ? doc.changedAt[id] ?? 0 : Date.parse(doc.updatedAt) || 0;
+/* Local: the part of view that is a window's own place (sync.js keeps a browser tab's apart from the saved one). */
+export const PLACE_KEYS = ["symbol", "interval", "range", "fredFrom", "paneHeights", "paneFolded", "sidebarWidth", "sidebarOpen", "drawerHeight", "layout"];
+function takePlace(doc, from){
+  const view = { ...doc.view };
+  for(const k of PLACE_KEYS) if(k in from.view) view[k] = clone(from.view[k]); else delete view[k];
+  doc.view = view;
+}
+
 /** Decide what a browser ends up with, given its copy (`local`, normalized or null), the server's
     (`server`, normalized or null when there is no file) and `base` (unitsOf the server version
     this browser last agreed with, or null when it never agreed with one).
@@ -752,11 +778,12 @@ export function adoptAlerts(mine, shared, base){
              "upload": doc must be sent (it has changes the server lacks);
              "none": nothing anywhere; doc is the defaults, nothing to send until a change.
       keepLocal: the browser's copy is replaced and must first be kept as a backup file.
-      conflicts: unit ids both sides changed differently (this browser's version won; the caller
+      conflicts: unit ids both sides changed differently where this browser's version won (the caller
                  keeps the server's as a backup).
-    Local: `yields` (a browser tab; the desktop app dominates): the server's version wins those instead, and the
-    browser's copy is kept (keepLocal). */
-export function reconcile({ local, server, base, yields = false }){
+    Local: of those the version changed last wins (changedTime; this browser's when as old). Where the server's won the
+    browser's copy is kept (keepLocal). `tab` (a browser tab): the saved symbol, interval, panes ... (PLACE_KEYS) are the
+    desktop app's whichever view wins. */
+export function reconcile({ local, server, base, tab = false }){
   if(!server){
     if(!local) return { doc: defaultDoc(), action: "none", keepLocal: false, conflicts: [] };
     return { doc: clone(local), action: "upload", keepLocal: false, conflicts: [] };   // never lost: the server gets it
@@ -769,6 +796,7 @@ export function reconcile({ local, server, base, yields = false }){
   const lu = unitsOf(local), su = unitsOf(server);
   const doc = clone(local), conflicts = [];
   let gave = false;
+  const times = {};
   for(const id of new Set([...Object.keys(base), ...Object.keys(lu), ...Object.keys(su)])){
     const b = base[id] ?? null, l = lu[id] ?? null, s = su[id] ?? null;
     if(l === s) continue;                         // already the same
@@ -779,12 +807,20 @@ export function reconcile({ local, server, base, yields = false }){
     else{                                         // both, differently
       const key = id.startsWith("alerts" + SEP) ? id.slice(("alerts" + SEP).length) : null;
       const m = key != null ? mergeAlert(listEntry(local, "alerts", key), listEntry(server, "alerts", key), b) : null;
-      if(m) setListEntry(doc, "alerts", key, m.alert);   // item 30: the two join
-      else if(yields){ setUnit(doc, server, id); gave = true; }
+      if(m){ setListEntry(doc, "alerts", key, m.alert); continue; }   // item 30: the two join
+      // an alert's unit also changes when it is evaluated: two edited rules go by the alerts' own edit times
+      const x = key != null && listEntry(local, "alerts", key), y = key != null && listEntry(server, "alerts", key);
+      const lt = x && y ? x.updatedAt ?? 0 : changedTime(local, id), st = x && y ? y.updatedAt ?? 0 : changedTime(server, id);
+      if(st > lt){ setUnit(doc, server, id); gave = true; }
       else conflicts.push(id);                    // this browser's version wins
+      if(id === "view") takePlace(doc, tab ? server : local);
+      times[id] = Math.max(lt, st);
     }
   }
   if(sameContent(doc, server)) return { doc: clone(server), action: "adopt", keepLocal: gave, conflicts: [] };
+  const at = { ...server.changedAt };
+  for(const [id, ms] of Object.entries({ ...local.changedAt, ...times })) at[id] = Math.max(at[id] ?? 0, ms);
+  doc.changedAt = at;
   const merged = normalizeDoc(doc);
   merged.updatedAt = local.updatedAt;
   return { doc: merged, action: "upload", keepLocal: gave, conflicts };

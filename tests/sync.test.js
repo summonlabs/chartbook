@@ -110,7 +110,7 @@ function fakeServer(){
   S.doc = () => S.data == null ? null : JSON.parse(S.data);
   /** Another browser or program saves `obj` (bypassing If-Match, as if it had read the latest). */
   S.put = obj => { S.data = JSON.stringify(obj); return S.etag(); };
-  S.edit = fn => { const d = S.doc(); fn(d); d.updatedAt = new Date().toISOString(); return S.put(d); };
+  S.edit = fn => { const d = S.doc(); fn(d); d.updatedAt = new Date(Date.now()).toISOString(); return S.put(d); };
   S.requests = (method, path = "/api/userdata") => S.log.filter(r => r.method === method && r.path === path);
   S.fetch = async (url, init = {}) => {
     const method = (init.method || "GET").toUpperCase(), path = String(url).split("?")[0];
@@ -188,12 +188,47 @@ const editSyms = (d, fn) => setSyms(d, fn(flatSymbols(activeList(d))));
 const baseDoc = () => docWith(d => setSyms(d, ["SPY", "DIA", "QQQ"]));
 
 export default function(t){
-  t.test("local: reconcile with yields (a browser tab): the data folder's version of what both changed stands and the tab's copy is kept; what only the tab changed is sent", a => {
-    const b = UD.defaultDoc(), l = JSON.parse(JSON.stringify(b)), s = JSON.parse(JSON.stringify(b));
-    l.settings.theme = "light"; s.settings.theme = "midnight"; l.settings.thousands = !b.settings.thousands;
-    const base = UD.unitsOf(b), r = UD.reconcile({ local: l, server: s, base, yields: true });
-    a.eq(r.doc.settings.theme, "midnight"); a.eq(r.doc.settings.thousands, l.settings.thousands); a.eq(r.action, "upload"); a.eq(r.keepLocal, true); a.eq(r.conflicts.length, 0);
-    a.eq(UD.reconcile({ local: l, server: s, base }).doc.settings.theme, "light", "the desktop's own wins there");
+  t.test("local: reconcile: of what both changed the version changed last wins, per unit and in a tab or the app alike; a change elsewhere in the document does not count", a => {
+    const copy = d => JSON.parse(JSON.stringify(d)), b = UD.defaultDoc(), base = UD.unitsOf(b);
+    const l = copy(b), s = copy(b);
+    l.settings.theme = "light"; UD.stampChanges(l, base, 1000);
+    s.settings.theme = "midnight"; UD.stampChanges(s, base, 2000);
+    l.settings.sound = false; UD.stampChanges(l, { ...UD.unitsOf(l), "settings\nsound": "x" }, 3000);       // later, another setting
+    for(const tab of [false, true]){
+      let r = UD.reconcile({ local: l, server: s, base, tab });
+      a.eq(r.doc.settings.theme, "midnight"); a.eq(r.doc.settings.sound, false); a.eq(r.action, "upload"); a.eq(r.keepLocal, true); a.eq(r.conflicts.length, 0);
+      a.eq(r.doc.changedAt["settings\ntheme"], 2000); a.eq(r.doc.changedAt["settings\nsound"], 3000);
+      r = UD.reconcile({ local: s, server: l, base, tab });
+      a.eq(r.doc.settings.theme, "midnight"); a.eq(r.keepLocal, false); a.eq(r.conflicts.join(), "settings\ntheme");
+    }
+    // deleted later than it was edited: gone; edited later than it was deleted: kept
+    const d0 = copy(b); d0.drawings = { AAPL: [{ id: "d1", type: "hline", price: 1 }] };
+    const db = UD.unitsOf(d0), ed = copy(d0), del = copy(d0);
+    ed.drawings.AAPL[0].price = 2; delete del.drawings.AAPL;
+    UD.stampChanges(ed, db, 10); UD.stampChanges(del, db, 20);
+    a.ok(!("AAPL" in UD.reconcile({ local: ed, server: del, base: db }).doc.drawings));
+    UD.stampChanges(ed, db, 30);
+    a.eq(UD.reconcile({ local: ed, server: del, base: db }).doc.drawings.AAPL[0].price, 2);
+    // the view: the later chart type, always on the desktop's own symbol
+    const desk = copy(b), web = copy(b);
+    desk.view.symbol = "SNDK"; UD.stampChanges(desk, base, 10); web.view.type = "line"; UD.stampChanges(web, base, 20);
+    for(const r of [UD.reconcile({ local: web, server: desk, base, tab: true }), UD.reconcile({ local: desk, server: web, base })]){ a.eq(r.doc.view.type, "line"); a.eq(r.doc.view.symbol, "SNDK"); }
+  });
+  t.test("local: the version changed last wins between two windows whichever saves last; the other is kept as a backup", async a => {
+    await withCase({}, async env => {
+      env.server.put(baseDoc());
+      const { S } = await env.tab();
+      S.getDoc().settings.theme = "light"; S.commit();                   // changed here, not sent yet
+      await env.clock.advance(400);
+      env.server.edit(d => { const u = UD.unitsOf(d); d.settings.theme = "midnight"; UD.stampChanges(d, u, Date.now()); });   // then in another window
+      await env.clock.advance(3000);
+      a.eq(env.server.doc().settings.theme, "midnight"); a.eq(S.getDoc().settings.theme, "midnight");
+      a.eq(env.server.backups.length, 1); a.eq(env.server.backups[0].doc.settings.theme, "light");
+      a.ok(env.toasts.some(x => /changed the same data later/.test(x)));
+      S.getDoc().settings.theme = "gold"; S.commit();
+      await env.clock.advance(3000);
+      a.eq(env.server.doc().settings.theme, "gold", "the next change here is the latest again");
+    });
   });
   t.test("boot with localStorage blocked (SecurityError) runs from the data folder's copy and saves to it", async a => {
     await withCase({ storage: BLOCKED }, async env => {
@@ -264,7 +299,7 @@ export default function(t){
     });
   });
 
-  t.test("the same unit changed on both sides: this tab wins and the server's version is kept as a conflict backup", async a => {
+  t.test("the same unit changed on both sides, here last: this tab wins and the server's version is kept as a conflict backup", async a => {
     await withCase({}, async env => {
       env.server.put(baseDoc());
       const { S } = await env.tab();
