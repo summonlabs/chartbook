@@ -5,6 +5,7 @@
    The entries without run() are what a component takes itself while it has the focus, and the gestures: they
    are in the help overlay and take part in the collision check of their own scope. */
 import { $, toast, focusNewestToast } from "./dom.js";
+import { resetMonitorLayout } from "./monitors.js";
 import { state, INTERVALS, RANGES, viewOnScreen } from "./state.js";
 import { registerCommand, registerPaletteSource, runCommand, shortcutRegistry, paintKeyAttrs } from "./shortcuts.js";
 import { openPalette } from "./palette.js";
@@ -252,6 +253,7 @@ function syncTabs(){
 /* what the palette lists without a key of its own */
 function registerPalette(){
   const C = (id, group, label, run, more = {}) => registerCommand({ id, group, label, run, order: 200, ...more });
+  C("panes.reset", "View", "Reset pane sizes and the sidebar on this monitor", () => { resetMonitorLayout(); toast("Pane sizes and sidebar reset on this monitor", 3000, { id: "panes-reset" }); }, { keywords: "layout default height proportions screen" });   // local
   C("chart.focus", "Chart", "Focus the chart", () => { showChartView(); activeColumn()?.focus?.(); }, { keywords: "keyboard" });
   C("search.open", "Symbol", "Change symbol", () => openSearch("set"), { keywords: "open ticker" });
   C("search.local", "Symbol", "Search watchlist and saved symbols", () => openSearch("set","@"), { keywords:"local cache offline ticker find recently viewed" });

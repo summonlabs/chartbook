@@ -7,6 +7,7 @@
      fill colour change redrawing the sparkline, the fill's start (`top`);
    - userdata.js: the new view and settings fields round trip, with clamps.
    Runs in Node and in the self-test page. */
+import * as LM from "../js/layout-model.js";
 import { SIDEBAR, PANE, DRAWER, KEY_STEP, KEY_STEP_BIG, clampSidebarWidth, sidebarDragWidth, sidebarKeyWidth, separatorStep,
          cleanPaneHeight, fitPaneHeights, dragSplit, clampDrawerHeight, railTabs, pickTab, dropIndex, moveTo } from "../js/layout-model.js";
 import { DENSITIES, CHANGE_STYLES, normDensity, normChangeStyle, sparkSize, sparkState, sparkNeedsDraw, sparkGeometry, SPARK_W, SPARK_H } from "../js/watch-model.js";
@@ -16,6 +17,19 @@ import { APP_CSS, INDEX_HTML } from "./css-tokens.js";
 const sum = o => Object.values(o).reduce((s, x) => s + x, 0);
 
 export default function(t){
+  t.test("local: one layout per monitor: its key, the last one of the same shape, the shares for a new shape (the price chart keeps 40%), damaged records dropped", a => {
+    const j = JSON.stringify;
+    a.eq(LM.screenKey({ width: 1440, height: 2560, availLeft: 2560, availTop: -300 }), "1440x2560@2560,-300"); a.eq(LM.screenKey(null), null);
+    a.eq(LM.defaultPaneHeight(800), 118); a.eq(LM.defaultPaneHeight(2000), 220);
+    a.eq(LM.sidebarFor(400, 1000), 280); a.eq(LM.sidebarFor(300, 2000), 300); a.eq(LM.sidebarFor(300, 500), 220);
+    const all = LM.cleanMonitors({ a: { w: 2560, h: 1440, side: 300, at: 5, cols: { main: { room: 1000, heights: { rsi: 120, bad: "x" }, open: ["rsi"] }, no: { room: 0, heights: {} } } },
+                                   b: { w: 1440, h: 2560, side: 9999, at: 9, cols: {} }, c: 7, d: { w: 0, h: 1 } });
+    a.eq(Object.keys(all).join(), "b,a"); a.eq(j(all.a.cols), j({ main: { room: 1000, heights: { rsi: 120 }, open: ["rsi"] } })); a.eq(all.b.side, 520);
+    a.eq(LM.likeMonitor(all, { width: 1920, height: 1080 }).at, 5); a.eq(LM.likeMonitor(all, { width: 1080, height: 1920 }).at, 9); a.eq(LM.likeMonitor({ a: all.a }, { width: 1080, height: 1920 }), null);
+    const cur = { side: 400, cols: { main: { room: 1000, heights: { rsi: 400, macd: 400, gone: 900 }, open: ["rsi", "macd"] } } };
+    const d = LM.deriveLayout(cur, 1000); a.eq(d.side, 280); a.eq(d.cols.main.heights.rsi + d.cols.main.heights.macd, 600, "60% for the sub-panes");
+    cur.cols.main.heights = { rsi: 100, macd: 150 }; a.eq(j(LM.deriveLayout(cur, 2000).cols.main.heights), j({ rsi: 100, macd: 150 }), "as they are when they fit");
+  });
   t.test("sidebar width: 220-520, 272 by default; a drag to the left widens; the edge's keys", a => {
     a.eq(SIDEBAR.min, 220); a.eq(SIDEBAR.max, 520); a.eq(SIDEBAR.def, 272);
     a.eq(clampSidebarWidth(300), 300); a.eq(clampSidebarWidth(100), 220); a.eq(clampSidebarWidth(900), 520); a.eq(clampSidebarWidth(300.6), 301);

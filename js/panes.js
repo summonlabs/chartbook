@@ -43,12 +43,12 @@
    paneHeights / paneFolded, its view); what this module keeps for it (the splitters, the heights written, a drag) is the
    instance's record, and every function takes the instance. */
 import { persist } from "./state.js";
-import { PANE, fitPaneHeights, dragSplit, separatorStep, cleanPaneHeight } from "./layout-model.js";
+import { PANE, fitPaneHeights, dragSplit, separatorStep, cleanPaneHeight, defaultPaneHeight } from "./layout-model.js";
 import { forEachChart } from "./chart-instance.js";
 import { syncOverlaySize } from "./drawings.js";
 import { renderLegend } from "./legend.js";
 import { setTip } from "./tooltip.js";
-import { instancesOf, instName } from "./indicator-model.js";     // item 36
+import { instancesOf, instName, kindOf } from "./indicator-model.js";     // item 36
 
 const NAMES = { rsi: "RSI", macd: "MACD", rs: "relative strength" };
 /** Item 36: a pane's name for its splitter: its instance's ("RSI 14", "MACD 12 26 9"), else the old names. */
@@ -69,6 +69,7 @@ const my = inst => inst.layer(LAYER, () => ({
   want: null,                      // the heights last handed to the chart ({main, key: px}) and the room and axis they were for
   libDrag: null,                   // a drag of the library's own separator in progress ({key, above, id})
   ro: null,
+  room: null,                      // local: the column's height (px) model.paneHeights were chosen in (null: they are plain px)
   dispose(){ this.ro?.disconnect(); this.ro = null; },
 }));
 
@@ -76,7 +77,59 @@ const col = inst => inst.host("col");
 const hostsNow = inst => { const c = col(inst); return c ? [...c.querySelectorAll(".pane.sub")] : []; };
 const keyOf = host => host.dataset.pane;
 const folded = (inst, key) => { const pf = inst.model.paneFolded; return !!(pf && pf[key]); };
-const want = (inst, key) => inst.model.paneHeights && inst.model.paneHeights[key];
+/* Local: the chosen heights as shares of the column (js/monitors.js turns it on at boot): model.paneHeights stay px, of a
+   column my(inst).room tall, and are scaled to the column there is now. So a taller window or monitor makes every pane
+   taller, not the main one alone. */
+let proportional = false, keptFn = null;
+export function setProportional(on){ proportional = !!on; if(!on) forEachChart(c => { my(c).room = null; }); }
+/** fn() after the user sized a pane (js/monitors.js keeps it for the monitor). */
+export function onPanesKept(fn){ keptFn = fn; }
+const ROOM_MIN = 200;              // a column shorter than this (a window being made, minimised) is no measure
+const scaleNow = inst => { const r = my(inst).room, a = availHeight(inst); return proportional && r > 0 && a > 0 ? a / r : 1; };
+const want = (inst, key) => {
+  const h = inst.model.paneHeights && inst.model.paneHeights[key];
+  if(!proportional || !my(inst).room) return h;
+  return h > 0 ? h * scaleNow(inst) : defaultPaneHeight(availHeight(inst));
+};
+/** Plain px (a first start, an imported layout) are of the column as it is. */
+function adopt(inst){
+  const L = my(inst), a = proportional && L.room == null && col(inst) ? availHeight(inst) : 0;
+  if(a >= ROOM_MIN) L.room = a;
+}
+/** The chosen heights in px of the column as it is now, before one of them is changed. */
+function rebase(inst){
+  const L = my(inst), a = availHeight(inst), f = scaleNow(inst), m = inst.model;
+  if(!proportional || a < ROOM_MIN) return;
+  if(f !== 1) m.paneHeights = Object.fromEntries(Object.entries(m.paneHeights || {}).map(([k, h]) => [k, cleanPaneHeight(h * f)]));
+  L.room = a;
+}
+const paneIds = inst => instancesOf(inst.model).filter(x => kindOf(x.kind)?.place === "pane").map(x => x.id);
+/** Chart `inst`'s chosen sizes: {room, heights, open: its open, unfolded panes}, or null (not laid out yet). */
+export function paneSizes(inst){
+  adopt(inst);
+  const room = my(inst).room;
+  if(!(room > 0)) return null;
+  const hosts = openHosts(inst).map(keyOf), heights = { ...(inst.model.paneHeights || {}) };
+  const open = (hosts.length ? hosts : paneIds(inst)).filter(k => !folded(inst, k));
+  for(const k of open) if(!(heights[k] > 0)) heights[k] = defaultPaneHeight(room);
+  return { room, heights, open };
+}
+/** The usual sizes for chart `inst`'s column. */
+export function defaultPaneSizes(inst){
+  const room = Math.max(ROOM_MIN, availHeight(inst)), h = defaultPaneHeight(room);
+  return { room, heights: Object.fromEntries([...Object.keys(inst.model.paneHeights || {}), ...openHosts(inst).map(keyOf)].map(k => [k, h])) };
+}
+/** Show chart `inst` with sizes `s` ({room, heights}); a pane it says nothing of keeps its share. */
+export function applyPaneSizes(inst, s){
+  const L = my(inst), m = inst.model, f = L.room > 0 ? s.room / L.room : 1, out = {};
+  for(const [k, h] of Object.entries(m.paneHeights || {})) out[k] = cleanPaneHeight(h * f);
+  for(const k of new Set([...Object.keys(out), ...paneIds(inst), ...openHosts(inst).map(keyOf)])) if(s.heights[k] > 0) out[k] = cleanPaneHeight(s.heights[k]);
+  m.paneHeights = out; L.room = s.room;
+  persist("view");
+  layoutPanes(inst, { sync: true });
+}
+/** The heights were replaced from elsewhere (Import, Reset): px of the column as it is. */
+export function paneSizesReplaced(inst){ my(inst).room = null; }
 /** Item 46 fix round 1: a folded pane is as tall as its label's buttons: 24 px, 40 px under a
     finger (pointer: coarse; js/layout.js lays the column out again when the pointer kind changes). */
 export function foldedHeight(){
@@ -221,6 +274,7 @@ export function layoutPanes(inst, { sync = false, given = null } = {}){
   const c = col(inst); if(!c) return;
   const L = my(inst), view = inst.view;
   paneStats.layouts++;
+  adopt(inst);
   ensureSplits(inst);
   const hosts = hostsNow(inst), open = hosts.filter(h => !h.hidden && keyOf(h));
   for(const host of hosts){
@@ -315,10 +369,12 @@ function measure(inst, open){
 /** Keep `out` as chart `inst`'s panes' chosen heights (saved with the view). */
 function keepHeights(inst, out){
   if(!Object.keys(out).length) return;
+  rebase(inst);
   const m = inst.model, ph = { ...(m.paneHeights || {}) };
   for(const [k, h] of Object.entries(out)) ph[k] = cleanPaneHeight(h);
   m.paneHeights = ph;
   persist("view");
+  keptFn?.();
 }
 /** Item 44's drag rule on chart `inst` (fix round 1: the library's separator let go of, and the keyboard's): from the
     heights `start` at its beginning (measure), the separator above open pane `idx` moved `dy` px (down = positive):
@@ -408,10 +464,12 @@ function endLibDrag(inst, e = null){
 
 /** Reset chart `inst`'s pane `key` to the default height (double-click or Enter on its separator). */
 export function resetPaneHeight(inst, key){
+  rebase(inst);
   const m = inst.model, ph = { ...(m.paneHeights || {}) };
-  ph[key] = PANE.def;
+  ph[key] = proportional ? defaultPaneHeight(availHeight(inst)) : PANE.def;
   m.paneHeights = ph;
   persist("view");
+  keptFn?.();
   layoutPanes(inst, { sync: true });
 }
 /** Fold chart `inst`'s sub-pane `key` to its label, or unfold it (its label's fold button). A maximised pane is

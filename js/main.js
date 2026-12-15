@@ -47,7 +47,8 @@ import { initTopbarFit } from "./topbar-fit.js";            // final audit A5: t
 import { startView, changedPrefs } from "./prefs.js";
 import { setGrouping } from "./format.js";
 import { registerSidebarTab, initSidebar, applySidebarState, toggleSidebar } from "./sidebar.js";
-import { initPanes, layoutPanes, followPanes } from "./panes.js";
+import { initPanes, layoutPanes, followPanes, paneSizesReplaced } from "./panes.js";
+import { initMonitors, monitorLayoutReplaced } from "./monitors.js";     // local: one layout per monitor
 import { initUserData, onRemoteChange } from "./sync.js";
 import { stateFromDoc } from "./userdata.js";
 import { systemTheme } from "./theme.js";
@@ -122,7 +123,9 @@ export function applyRemote(prev, next, { full }){
     }
     renderSymbolButton();                 // item 43 fix round 1: text and badges together
     applySidebarState();                  // item 44: open / collapsed, width, tab
+    if(panesFoldChanged && inst) paneSizesReplaced(inst);
     if(panesFoldChanged && inst) layoutPanes(inst, { sync: true });   // item 44: pane heights and folds (the labels below)
+    monitorLayoutReplaced();
     renderIntervalButtons(); renderRangeButtons(); renderTypeBtn();   // the interval buttons paint TR too
     applyScaleMode(inst);
     // the highlighted row (and the list's Tab stop) follows the symbol (a changed list is redrawn below with it anyway)
@@ -380,6 +383,7 @@ async function boot(){
   startFeed();                          // item 7: pill, stale banner, backoff scheduler, wake/visibility catch-up
   registerOfflineWorker();              // item 53: sw.js shows offline.html while the server is down
   initWelcome();                        // item 52: Settings > About's "Show the welcome again", and the welcome when it is due
+  initMonitors();                      // local: this monitor's pane sizes and sidebar width
   initWindowPresence();                // local: close-with-app (ChartDesk.exe)
   initStop();                           // final audit STOP: Settings > About's "Stop ChartDesk", its command, the other windows' word
 }

@@ -3173,6 +3173,45 @@ export default function(t){
     }); }finally{ S.getDoc().view = keptView; }
   });
 
+  t.test("local: js/monitors.js: pane sizes are shares of the column; the window moved to another monitor takes that monitor's layout once it rests there, a new one the shares on screen; a pane sized there changes that monitor only; back again: as left; the reset", async a => {
+    const S = await startSync(), keptView = JSON.parse(JSON.stringify(S.getDoc().view)), kept = { ph: state.paneHeights, pf: state.paneFolded, side: state.sidebarWidth };
+    const P = await import("../js/panes.js"), M = await import("../js/monitors.js"), SB = await import("../js/sidebar.js");
+    try{ await withPage({}, async env => {
+      const doc = env.dom.doc, col = doc.createElement("div"); col.id = "chartCol"; col._h = 1000; doc.body.appendChild(col); col.append(env.$("#paneMain"));
+      state.paneHeights = { rsi: 100, macd: 200 }; state.paneFolded = {}; state.sidebarWidth = 400;
+      showBars(bars(300), { rsi: true, macd: true });
+      const H = k => parseInt(pc().view.paneHostOf(k).style.getPropertyValue("--pane-h"), 10), at = () => `${H("rsi")}/${H("macd")}/${state.sidebarWidth}`;
+      P.resetPaneLayout(pc()); P.layoutPanes(pc());
+      const store = new Map(), ls = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
+      const old = Object.fromEntries(["localStorage", "screen", "screenX", "screenY", "outerWidth", "outerHeight", "innerWidth"].map(k => [k, Object.getOwnPropertyDescriptor(window, k)]));
+      const put = o => { for(const [k, v] of Object.entries(o)) Object.defineProperty(window, k, { configurable: true, writable: true, value: v }); };
+      const wide = { width: 2560, height: 1440, availLeft: 0, availTop: 0 }, tall = { width: 1440, height: 2560, availLeft: 2560, availTop: 0 };
+      const go = (screen, h, innerWidth) => { put({ screen, screenX: screen.availLeft, screenY: 0, outerWidth: innerWidth, outerHeight: h, innerWidth }); col._h = h; P.layoutPanes(pc()); };
+      const si = globalThis.setInterval; globalThis.setInterval = () => 1;
+      try{
+        put({ localStorage: ls }); go(wide, 1000, 2500);
+        M.initMonitors(); P.layoutPanes(pc());
+        a.eq(at(), "100/200/400", "the first start: as it was");
+        go(tall, 2000, 1400);
+        a.eq(at(), "200/400/400", "twice the column: every pane twice as tall");
+        a.eq(M.lookAtMonitor(0), false); put({ screenX: 2600 }); a.eq(M.lookAtMonitor(500), false, "still moving"); a.eq(M.lookAtMonitor(700), false); a.eq(M.lookAtMonitor(950), true, "at rest");
+        a.eq(at(), "200/400/392", "a new shape: the same shares, the sidebar 28% of the window");
+        // sized here: this monitor's only
+        P.applyPaneSizes(pc(), { room: 2000, heights: { rsi: 300, macd: 500 } }); SB.setSidebarWidth(250);
+        go(wide, 1000, 2500); M.lookAtMonitor(2000); a.eq(M.lookAtMonitor(2500), true);
+        a.eq(at(), "100/200/400", "back: as it was left");
+        go(tall, 2000, 1400); M.lookAtMonitor(3000); M.lookAtMonitor(3500);
+        a.eq(at(), "300/500/250", "and there again");
+        a.eq(Object.keys(JSON.parse(store.get(M.MONITORS_KEY))).sort().join(), "1440x2560@2560,0,2560x1440@0,0");
+        M.resetMonitorLayout(); a.eq(at(), "220/220/272", "the reset: 11% each here");
+        go(wide, 1000, 2500); M.lookAtMonitor(4000); M.lookAtMonitor(4500); a.eq(at(), "100/200/400", "not there");
+      }finally{
+        globalThis.setInterval = si; M.resetMonitorsForTests();
+        for(const [k, d] of Object.entries(old)) if(d) Object.defineProperty(window, k, d); else delete window[k];
+      }
+    }); }finally{ state.paneHeights = kept.ph; state.paneFolded = kept.pf; state.sidebarWidth = kept.side; S.getDoc().view = keptView; }
+  });
+
   t.test("item 44 / 41 part 2: the panes' heights: fitted into the column (item 44's rules), handed to the one chart as stretch factors in px and written on the hosts, which follow what the library lays out (its own separator dragged); a separator for the keyboard above each shown pane, keyboard and reset, folds; saved per pane key", async a => {
     const S = await startSync();
     const keptView = JSON.parse(JSON.stringify(S.getDoc().view));

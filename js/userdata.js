@@ -77,7 +77,7 @@ export const LS_DOC = "cd.userdata";                  // localStorage: the docum
 export const LS_SYNC = "cd.sync";                     // localStorage: {etag, units, hash, tab, docHash}
 export const LS_PEER = "cd.userdataPeer";             // another tab's copy kept while the server was down
 /** Device-local localStorage keys: never user data, never migrated or removed. */
-export const DEVICE_KEYS = [LS_DOC, LS_SYNC, LS_PEER, "cd.carryDone", "cd.carriedTo127", "cd.alertSeen", "cd.calendar", "cd.noteDrafts", "cd.drawTools"];   // alertSeen: item 30; calendar: item 33; noteDrafts: item 34; drawTools: item 37 (each rail group's last tool)
+export const DEVICE_KEYS = [LS_DOC, LS_SYNC, LS_PEER, "cd.carryDone", "cd.carriedTo127", "cd.alertSeen", "cd.monitorLayouts", "cd.calendar", "cd.noteDrafts", "cd.drawTools"];   // alertSeen: item 30; calendar: item 33; noteDrafts: item 34; drawTools: item 37 (each rail group's last tool)
 /** The per-key storage of builds before item 10 (cd.<name>). Only these are ever treated as legacy:
     a device-local cd.* key added by a later item is left alone. */
 export const LEGACY_DATA_KEYS = ["symbol", "interval", "range", "type", "ind", "theme", "watch",

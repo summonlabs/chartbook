@@ -291,6 +291,9 @@ function paintOpen(){
   if(scrim){ const h = !(mode === "overlay" && open); if(scrim.hidden !== h) scrim.hidden = h; }
 }
 
+/** Local: fn() after the user chose a width (js/monitors.js keeps it for the monitor). */
+let widthFn = null;
+export function onSidebarWidth(fn){ widthFn = fn; }
 /** The panel's width (220-520 px; the layout narrows it further on a small window, app.css). */
 export function setSidebarWidth(w, { save = true, sync = true } = {}){
   const v = clampSidebarWidth(w);
@@ -298,7 +301,7 @@ export function setSidebarWidth(w, { save = true, sync = true } = {}){
   state.sidebarWidth = v;
   paintWidth();
   if(sync) syncCharts();
-  if(save && changed) persist("view");
+  if(save && changed){ persist("view"); widthFn?.(); }
 }
 function paintWidth(){
   const s = side(); if(!s) return;
@@ -348,6 +351,7 @@ function endDrag(){
   d.g.classList.remove("dragging"); side()?.classList.remove("resizing");
   endLiveResizeAll();
   persist("view");
+  widthFn?.();
 }
 
 /** Apply the saved sidebar state (boot, and Import / Reset through main.js applyRemote). */

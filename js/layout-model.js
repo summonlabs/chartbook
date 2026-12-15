@@ -53,6 +53,50 @@ export function sidebarKeyWidth(w, key, shift){
     anything that is not a number. */
 export const cleanPaneHeight = h => finite(h) ? Math.max(PANE.paneMin, Math.round(h)) : PANE.def;
 
+/* ---- local: one layout per monitor (js/monitors.js) ---- */
+const MAX_MONITORS = 12, MAIN_SHARE = 0.4, SIDE_SHARE = 0.28, DEF_SHARE = 0.11;
+/** What names a monitor: its size and place on the desktop ("1440x2560@2560,0"), or null when it cannot be told. */
+export function screenKey(s){
+  if(!s || !(s.width > 0) || !(s.height > 0)) return null;
+  return `${Math.round(s.width)}x${Math.round(s.height)}@${Math.round(s.availLeft || 0)},${Math.round(s.availTop || 0)}`;
+}
+/** A pane nobody has sized, in a column `room` px tall: 118 px, or 11% of a tall one. */
+export const defaultPaneHeight = room => Math.max(PANE.def, Math.round((finite(room) ? room : 0) * DEF_SHARE));
+/** The sidebar for a window `width` px wide: as asked, but no more than 28% of it. */
+export const sidebarFor = (w, width) => clampSidebarWidth(finite(width) && width > 0 ? Math.min(clampSidebarWidth(w), width * SIDE_SHARE) : w);
+/** The saved layouts from anything: {key: {w, h, side, cols: {chart id: {room, heights: {pane key: px of room}}}, at}}; the
+    MAX_MONITORS used last. */
+export function cleanMonitors(x){
+  const out = [], obj = o => !!o && typeof o === "object" && !Array.isArray(o);
+  for(const [key, r] of Object.entries(obj(x) ? x : {})){
+    if(!obj(r) || !(r.w > 0) || !(r.h > 0)) continue;
+    const cols = {};
+    for(const [id, c] of Object.entries(obj(r.cols) ? r.cols : {})){
+      if(!obj(c) || !finite(c.room) || !(c.room > 0) || !obj(c.heights)) continue;
+      cols[id] = { room: c.room, heights: Object.fromEntries(Object.entries(c.heights).filter(e => finite(e[1]) && e[1] > 0)),
+                   open: (Array.isArray(c.open) ? c.open : []).filter(k => typeof k === "string") };
+    }
+    out.push([key, { w: r.w, h: r.h, side: clampSidebarWidth(r.side), cols, at: finite(r.at) ? r.at : 0 }]);
+  }
+  return Object.fromEntries(out.sort((a, b) => b[1].at - a[1].at).slice(0, MAX_MONITORS));
+}
+/** The layout used last on a monitor of the same shape as `scr` (portrait or landscape), or null. */
+export function likeMonitor(all, scr){
+  const tall = r => r.h > r.w, want = scr.height > scr.width;
+  return Object.values(all).filter(r => tall(r) === want).sort((a, b) => b.at - a.at)[0] || null;
+}
+/** Layout `cur` for a monitor of a shape not seen before, in a window `width` px wide: the same shares, the sub-panes
+    together at most 60% of the column (the price chart keeps 40%), the sidebar at most 28% of the window. */
+export function deriveLayout(cur, width){
+  const cols = {};
+  for(const [id, c] of Object.entries(cur.cols)){
+    const keys = c.open?.length ? c.open : Object.keys(c.heights), sum = keys.reduce((s, k) => s + (c.heights[k] || 0), 0), most = c.room * (1 - MAIN_SHARE);
+    const f = sum > most ? most / sum : 1;
+    cols[id] = { room: c.room, heights: Object.fromEntries(Object.entries(c.heights).map(([k, h]) => [k, h * f])) };
+  }
+  return { ...cur, side: sidebarFor(cur.side, width), cols };
+}
+
 /** Heights for the sub-panes of a column whose main pane and open sub-panes share `avail` px (the
     column's height without the stale banner and the splitters). `panes` = [{key, want, folded}]
     in stacking order. Folded panes get PANE.folded (their label). The others get their wanted
