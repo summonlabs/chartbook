@@ -131,7 +131,8 @@ import { libLabelText, parseColor, formatColor } from "./color.js";
 import { barsToExpiry, daySession } from "./options-model.js";       // item 24
 import { panRange, endRange, zoomRange, MIN_SPACING } from "./chart-keys.js";      // item 40; item 18: MIN_SPACING
 import { instancesOf, kindOf, plotColor, plotStyle, plotWidth, shownOn, dataSig, lookSig, instName, argsText, fredWhy,
-         slotTone, pickedColor, plotsOf, calcOf, fillsOf, plotSig, calcParamsOf, legendPlots } from "./indicator-model.js";   // item 36
+         slotTone, pickedColor, plotsOf, calcOf, fillsOf, plotSig, calcParamsOf, legendPlots,
+         marksOf, segsOf, tintsBars } from "./indicator-model.js";   // item 36
 import { projectAnchor, tradeDateRule, isUsMarketHoliday } from "./time.js";  // item 36 part 2: anchored VWAP's bar; fix round 1: trade dates
 
 /* ---------------- theme ----------------
@@ -195,8 +196,16 @@ export const addSeriesTo = (chart, lw, kind, options, paneIndex = 0) =>
 export const lineStyleOf = (lw, style) => style === "dashed" ? lw.LineStyle.Dashed : style === "dotted" ? lw.LineStyle.Dotted : lw.LineStyle.Solid;
 /** Item 36: a line plot's series options for instance `inst` (palette `t`): an overlay's (on the main price scale, no
     label or marker of its own) or a pane's (its axis label when the kind says so: RSI). */
+/** Local: a plot's colour with its own opacity (`alpha`: a ported script's transp). */
+export function lineColorOf(inst, plot, t){
+  const c = plotColor(inst, plot, t.ind) || t.line;
+  return plot.alpha != null ? withAlpha(c, plot.alpha) || c : c;
+}
 export function plotLineOptions(inst, plot, t, lw, pane = false){
-  const o = { color: plotColor(inst, plot, t.ind) || t.line, lineWidth: plotWidth(inst), lineStyle: lineStyleOf(lw, plotStyle(inst, plot)),
+  // local: `lw`, a plot's own width (px) while the instance has none picked; `hide`, a line kept for the scale and the
+  // legend that draws nothing
+  const width = plot.lw && !WIDTHS_PICKED(inst) ? plot.lw : plotWidth(inst);
+  const o = { color: lineColorOf(inst, plot, t), lineWidth: width, lineStyle: lineStyleOf(lw, plotStyle(inst, plot)),
               lastValueVisible: pane ? !!plot.last : false, priceLineVisible: false };
   if(!pane) o.crosshairMarkerVisible = false;
   // item 36 part 2: dots only (Parabolic SAR: a marker per bar, its size from the width), a step line (levels that hold
@@ -206,8 +215,10 @@ export function plotLineOptions(inst, plot, t, lw, pane = false){
   // apart, drawSteps); it stays for the price scale's fit, the legend's values and the double click's hit test
   if(plot.step) o.lineVisible = false;
   if(pane && plot.fmt === "vol") o.priceFormat = { type: "volume" };
+  if(plot.hide){ o.lineVisible = false; o.crosshairMarkerVisible = false; }
   return o;
 }
+const WIDTHS_PICKED = inst => [1, 2, 3, 4].includes(inst?.width);
 /** Final audit A6: a level line's segment gets its words at its left end only from this width on (px). */
 export const STEP_LABEL_MIN_PX = 40;
 /** Item 36 part 2: Parabolic SAR's dot radius (px) for a line width. */
@@ -283,6 +294,8 @@ export const libPoint = p => (p && typeof p === "object") ? { ...p } : p;
     its primitive draws). */
 const linePlots = inst => plotsOf(inst).filter(p => (p.type || "line") === "line");
 const primPlots = inst => plotsOf(inst).filter(p => p.type === "prim");
+/** Local: a kind that draws shapes or segments (its primitive is made whatever its parameters, which turn them on). */
+const drawsMarks = k => !!k && !!(k.marks || k.marksFor || k.segs || k.segsFor);
 /** Final audit A6: an overlay's level lines (`step`: drawn period by period by its primitive over their own series). */
 const stepPlots = inst => linePlots(inst).filter(p => p.step);
 /** Item 36 part 2: the price format of a pane plot shown in the symbol's decimals (ATR). */
@@ -614,6 +627,21 @@ export function fillRuns(ctx, pts, up, dn, sign){
     width, style, ahead}], levels: {hi, lo, band, over, under, at(j)}} | null: nothing); `locked()`: the price scale keeps
     its ratio (no say in its range). autoscaleInfo takes in the lines drawn past the last bar (`ahead`) while they are in
     view. Item 41: 5.3.0 takes it as it is (attachPrimitive, paneViews, zOrder, renderer.draw: the same shape; parity checked). */
+/** Local: one shape at (x, y) (bitmap px): a circle on the value, or a label with its pointer on the value ("labelup":
+    the box under it, "labeldown": over it), as Pine's shape.circle / labelup / labeldown at size.tiny. */
+export function drawMark(ctx, m, x, y, hr, vr){
+  ctx.fillStyle = m.color;
+  if(m.shape === "circle"){ ctx.beginPath(); ctx.arc(x, y, 3 * hr, 0, 2 * Math.PI); ctx.fill(); return; }
+  const up = m.shape === "labelup", tip = 5 * vr, tw = 5 * hr, h = 17 * vr;
+  ctx.font = `600 ${Math.round(11 * vr)}px ${FONT}`;
+  const w = ctx.measureText(m.text).width + 10 * hr, top = up ? y + tip : y - tip - h;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + tw, up ? top + 1 : top + h - 1); ctx.lineTo(x - tw, up ? top + 1 : top + h - 1); ctx.closePath(); ctx.fill();
+  ctx.beginPath();
+  if(typeof ctx.roundRect === "function") ctx.roundRect(x - w / 2, top, w, h, 2 * hr); else ctx.rect(x - w / 2, top, w, h);
+  ctx.fill();
+  ctx.fillStyle = m.textColor; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(m.text, x, top + h / 2 + 0.5 * vr);
+}
 export function createIndicatorPrimitive(spec, locked = () => false){
   let chart = null, series = null, request = null;
   const range = () => {
@@ -701,13 +729,21 @@ export function createIndicatorPrimitive(spec, locked = () => false){
           over.push({ x: x * hr, a: v, b: L.hi, ya: y * vr, yb: yh * vr });
           under.push({ x: x * hr, a: L.lo, b: v, ya: yl * vr, yb: y * vr });
         }
-        if(L.over) fillRuns(ctx, over, L.over, null, true);
-        if(L.under) fillRuns(ctx, under, L.under, null, true);
+        if(L.grad){
+          // local: solid at top / bottom, transparent at the level
+          const yt = series.priceToCoordinate(L.top), yb = series.priceToCoordinate(L.bottom);
+          const g = (y0, y1, c) => { const gr = ctx.createLinearGradient(0, y0 * vr, 0, y1 * vr); gr.addColorStop(0, withAlpha(c, 1)); gr.addColorStop(1, withAlpha(c, 0)); return gr; };
+          if(L.over && yt != null && yh != null) fillRuns(ctx, over, g(yt, yh, L.over), null, true);
+          if(L.under && yb != null && yl != null) fillRuns(ctx, under, g(yb, yl, L.under), null, true);
+        } else {
+          if(L.over) fillRuns(ctx, over, L.over, null, true);
+          if(L.under) fillRuns(ctx, under, L.under, null, true);
+        }
       }
     });
   } };
   const normal = { draw(target){
-    const s = chart && series ? spec() : null; if(!s || (!s.lines?.length && !s.steps?.length)) return;
+    const s = chart && series ? spec() : null; if(!s || (!s.lines?.length && !s.steps?.length && !s.marks?.length && !s.segs?.length)) return;
     const r = range(); if(!r) return;
     const M = mapper();
     target.useBitmapCoordinateSpace(({ context: ctx, horizontalPixelRatio: hr, verticalPixelRatio: vr }) => {
@@ -728,6 +764,24 @@ export function createIndicatorPrimitive(spec, locked = () => false){
       });
       ctx.setLineDash([]);
       if(s.steps && s.steps.length) drawSteps(ctx, s, r, hr, vr);
+      // local: segments (a divergence's line) and shapes (circles, Buy / Sell labels), over the lines
+      for(const g of s.segs || []){
+        ctx.strokeStyle = g.color; ctx.lineWidth = Math.max(1, Math.round(g.width * hr)); ctx.lineJoin = "round";
+        for(let j = Math.max(0, r.from); j <= Math.min(s.n - 1, r.to + g.reach); j++){
+          const v = g.at(j); if(!v) continue;
+          const x0 = M.x(v[0]), x1 = M.x(v[2]), y0 = series.priceToCoordinate(v[1]), y1 = series.priceToCoordinate(v[3]);
+          if(x0 == null || x1 == null || y0 == null || y1 == null) continue;
+          ctx.beginPath(); ctx.moveTo(x0 * hr, y0 * vr); ctx.lineTo(x1 * hr, y1 * vr); ctx.stroke();
+        }
+      }
+      for(const m of s.marks || []){
+        for(let j = Math.max(0, r.from); j <= Math.min(s.n - 1, r.to + m.back); j++){
+          const v = m.at(j); if(v == null) continue;
+          const x = M.x(j - m.back), y = series.priceToCoordinate(v);
+          if(x == null || y == null) continue;
+          drawMark(ctx, m, x * hr, y * vr, hr, vr);
+        }
+      }
     });
   } };
   /* Final audit A6: the level lines (previous period's, 52-week, pivots) period by period, as TradingView draws them: each
@@ -1843,11 +1897,43 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
   function deriveDrawn(){ drawn = mainType === "ha" ? haBars(bars) : bars; }
   /** Bar i as the main series takes it, with its own colours when its type and the look give any. */
   function pointAt(i, t = palette(), look = lookDrawn(), b = drawn[i]){
+    const tc = tints.length ? tintAt(i) : null;                // local: an indicator's bar colour (Pine's barcolor)
+    if(tc) return pointFor(mainType, b, isCandle(mainType) ? { color: tc, borderColor: tc, wickColor: tc } : { color: tc });
     if(!perBar(mainType, look)) return pointFor(mainType, b);
     const op = isCandle(mainType) && look.candleVolume ? volOpacity(bars, i) : 1;
     return pointFor(mainType, b, barColors(mainType, b, i ? drawn[i - 1] : null, t, look, op));
   }
   function mainPoints(){ const t = palette(), look = lookDrawn(); return drawn.map((b, i) => pointAt(i, t, look)); }
+  /* Local: the instances that colour the main chart's bars (indicator-model.js tintsBars: MACD Crossover's barcolor), in
+     drawing order; the last one with a colour at a bar wins, as Pine's last barcolor does. Candles and bars only. */
+  let tints = [];
+  function tintAt(i){
+    for(let k = tints.length - 1; k >= 0; k--){
+      const x = tints[k], v = trackers[x.key]?.vals?.[x.part]?.[i], c = v == null ? null : x.colors[String(v)];
+      if(c) return c;
+    }
+    return null;
+  }
+  /** The tinting instances again (after a recompute, a legend eye, a colour or a palette), and the main series' points
+      again when any tints now or did before. */
+  function syncTint(){
+    if(!main || !mainSeries || disposed) return;
+    const t = palette(), list = [];
+    if(isOhlc(mainType)) for(const key of [...overlayOrder, ...paneOrder]){
+      const inst = overlays[key]?.inst || panes[key]?.inst;
+      if(!inst || !tintsBars(inst) || !trackers[key]) continue;
+      if(overlays[key] ? !overlayDrawn(key) : (isHidden(key) || cold[key])) continue;
+      const bc = kindOf(inst.kind).barColor, colors = {};
+      for(const [v, slot] of Object.entries(bc.slots)) colors[v] = plotColor(inst, { slot }, t.ind) || t.line;
+      list.push({ key, part: bc.part, colors });
+    }
+    const was = tints.length; tints = list;
+    if(loading || (!list.length && !was)) return;
+    const ts = main.chart.timeScale(), r = ts.getVisibleLogicalRange();
+    mainSeries.setData(mainPoints());
+    syncLastColor();
+    if(r) ts.setVisibleLogicalRange(r);
+  }
   /** The main series' data set again in place (another palette or look for bars that carry their
       colours): the same times, so the view does not move. */
   let loading = false;                                    // inside setData: the series get their (other) bars next
@@ -2099,7 +2185,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     const series = plots.map(p => { const s = addSeries("Line", { ...plotLineOptions(inst, p, t, lw), visible, autoscaleInfoProvider: scaleOf(p) });
                                     visShown.set(s, visible); return s; });
     const o = overlays[inst.id] = { inst, plots, series, dsig: dataSig(inst), lsig: lookSig(inst), psig: plotSig(inst), prim: null };
-    if(series.length && (fillsOf(inst).length || primPlots(inst).length || stepPlots(inst).length)){   // final audit A6: level lines
+    if(series.length && (fillsOf(inst).length || primPlots(inst).length || stepPlots(inst).length || drawsMarks(kindOf(inst.kind)))){   // final audit A6: level lines
       const id = inst.id;
       o.prim = createIndicatorPrimitive(() => overlayPrimSpec(id), () => lockOn());
       series[0].attachPrimitive?.(o.prim);
@@ -2134,39 +2220,66 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
   function overlayPrimSpec(key){
     const o = overlays[key], tr = trackers[key];
     if(!o || !tr || !covers(tr) || !overlayDrawn(key)) return null;
-    const t = palette(), inst = o.inst, n = bars.length, a = t.alpha || {};
+    const t = palette(), inst = o.inst, n = bars.length;
     const colorOf = slot => plotColor(inst, { slot }, t.ind) || t.line;
-    const plots = plotsOf(inst);
-    const fills = fillsOf(inst).map(f => {
-      const A = partAt(tr, f.a), B = partAt(tr, f.b), alpha = f.sign ? a.indCloud ?? 0.16 : a.indBand ?? 0.08;
-      const bSlot = plots.find(p => p.part === f.b)?.slot || f.slot;
-      return { at: j => [A.at(j), B.at(j)], last: n - 1 + Math.max(A.ahead, B.ahead), up: withAlpha(colorOf(f.slot), alpha),
-               dn: f.sign ? withAlpha(colorOf(bSlot), alpha) : null, sign: !!f.sign };
-    });
+    const fills = primFills(inst, tr, t, n);
     const lines = primPlots(inst).map(p => { const P = partAt(tr, p.part);
       return { at: P.at, ahead: P.ahead, color: colorOf(p.slot), width: plotWidth(inst), style: plotStyle(inst, p) }; });
     // final audit A6: the level lines period by period, with their words
     const steps = stepPlots(inst).map(p => ({ at: partAt(tr, p.part).at, color: colorOf(p.slot), width: plotWidth(inst), style: plotStyle(inst, p),
                                               tag: p.tag || p.label || "" }));
-    return { n, fills, lines, steps };
+    return { n, fills, lines, steps, ...primMarks(inst, tr, t) };
+  }
+  /** The bands instance `inst` shades (its kind's fills over tracker `tr`; local: `alpha` a fill's own opacity, `dnSlot`
+      the colour where a < b). */
+  function primFills(inst, tr, t, n){
+    const a = t.alpha || {}, plots = plotsOf(inst), colorOf = slot => plotColor(inst, { slot }, t.ind) || t.line;
+    return fillsOf(inst).map(f => {
+      const A = partAt(tr, f.a), B = partAt(tr, f.b), alpha = f.alpha ?? (f.sign ? a.indCloud ?? 0.16 : a.indBand ?? 0.08);
+      const bSlot = f.dnSlot || plots.find(p => p.part === f.b)?.slot || f.slot;
+      return { at: j => [A.at(j), B.at(j)], last: n - 1 + Math.max(A.ahead, B.ahead), up: withAlpha(colorOf(f.slot), alpha),
+               dn: f.sign ? withAlpha(colorOf(bSlot), alpha) : null, sign: !!f.sign };
+    });
+  }
+  /** Local: the shapes and segments instance `inst` draws (marksOf / segsOf over tracker `tr`). A mark is drawn `back`
+      bars before the bar that holds it (Pine's offset); a segment runs from `back` + the bars in part `fromBack` before
+      its bar, at part `from`'s value, to `back` bars before it, at part `part`'s. */
+  function primMarks(inst, tr, t){
+    const colorOf = slot => plotColor(inst, { slot }, t.ind) || t.line;
+    const marks = marksOf(inst).map(m => ({ at: partAt(tr, m.part).at, back: m.back || 0, shape: m.shape || "circle", text: m.text || "",
+                                            color: colorOf(m.slot), textColor: m.textColor || "#ffffff" }));
+    const segs = segsOf(inst).map(g => {
+      const A = partAt(tr, g.part).at, V0 = partAt(tr, g.from).at, B0 = partAt(tr, g.fromBack).at, back = g.back || 0;
+      return { at: j => { const v1 = A(j), v0 = V0(j), b0 = B0(j); return v1 == null || v0 == null || b0 == null ? null : [j - back - b0, v0, j - back, v1]; },
+               reach: back + (g.reach || 61), color: colorOf(g.slot), width: g.width || 2 };
+    });
+    return { marks, segs };
   }
   /** Item 36 part 2: what pane `key`'s primitive draws now: its band between two guides shaded, and its line where it is
       beyond them (RSI over 70 in the up colour, under 30 in the down colour), or null. */
   function paneShadeSpec(key){
     const p = panes[key], tr = trackers[key];
     if(!p || p.kind !== "ind" || !tr || !covers(tr) || isHidden(key) || cold[key]) return null;
-    const sh = kindOf(p.inst.kind)?.shade; if(!sh) return null;
-    const t = palette(), a = t.alpha || {}, first = p.lines[0], v = partOf(tr.vals, first.part);
+    const sh = kindOf(p.inst.kind)?.shade, t = palette(), a = t.alpha || {}, n = bars.length;
+    const out = { n, fills: primFills(p.inst, tr, t, n), ...primMarks(p.inst, tr, t) };
+    if(!sh) return out;
+    const first = p.lines[0], v = partOf(tr.vals, first.part), slotCol = slot => plotColor(p.inst, { slot }, t.ind) || t.line;
     const col = plotColor(p.inst, first, t.ind) || t.line;
-    return { n: bars.length, levels: { hi: sh.hi, lo: sh.lo, band: withAlpha(col, a.indShade ?? 0.07),
-             over: withAlpha(t.up, a.indExtreme ?? 0.22), under: withAlpha(t.down, a.indExtreme ?? 0.22), at: j => v?.[j] ?? null } };
+    // local: `alpha` the band's own opacity; `grad` {over, under} (slots): the line beyond a level shaded in a gradient
+    // from transparent at the level to solid at `top` / `bottom` (TradingView's RSI)
+    out.levels = { hi: sh.hi, lo: sh.lo, band: withAlpha(col, sh.alpha ?? a.indShade ?? 0.07), at: j => v?.[j] ?? null,
+                   over: sh.grad ? slotCol(sh.grad.over) : withAlpha(t.up, a.indExtreme ?? 0.22),
+                   under: sh.grad ? slotCol(sh.grad.under) : withAlpha(t.down, a.indExtreme ?? 0.22),
+                   grad: !!sh.grad, top: sh.grad?.top ?? 100, bottom: sh.grad?.bottom ?? 0 };
+    return out;
   }
   /** Item 36: an instance's new look (colours, width, style) onto its series in place (no data, no rebuild). */
   function restyle(entry, inst, pane){
     const t = palette(), lw = lib();
     entry.inst = inst; entry.lsig = lookSig(inst);
     if(pane){ for(const p of entry.lines) entry.series[p.part]?.applyOptions(plotLineOptions(inst, p, t, lw, true));
-              for(const p of entry.plots) if(p.paint === "slot") entry.series[p.part]?.applyOptions({ color: plotColor(inst, p, t.ind) || t.line });
+              for(const p of entry.plots) if(p.paint === "slot") entry.series[p.part]?.applyOptions({ color: lineColorOf(inst, p, t) });
+              for(const p of entry.plots) if(p.paint === "sign" && indCache[entry.key]) setHist(entry, p, bars, t);
               entry.shade?.update(); }
     else { entry.plots.forEach((p, i) => entry.series[i].applyOptions(plotLineOptions(inst, p, t, lw))); entry.prim?.update(); }
   }
@@ -2325,17 +2438,18 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     e.dsig = dataSig(inst); e.lsig = lookSig(inst); e.psig = plotSig(inst); e.fmtPrec = null;
     for(const p of plots){
       e.series[p.part] = (p.type || "line") === "hist" ? paneSeries1(e, "Histogram", {lastValueVisible:false, priceLineVisible:false, ...(p.fmt === "vol" ? { priceFormat: { type: "volume" } } : {}),
-                                                        ...(p.paint === "slot" ? { color: plotColor(inst, p, t.ind) || t.line } : {})})
+                                                        ...(p.paint === "slot" ? { color: lineColorOf(inst, p, t) } : {})})
                                                       : paneSeries1(e, "Line", plotLineOptions(inst, p, t, lw, true));
     }
     const first = e.series[e.lines[0].part];
     // item 36 part 2: a guide is a level, or {price, style} (RSI's 50 dotted)
-    e.guides = (k.guides || []).map(g => first.createPriceLine({price: typeof g === "number" ? g : g.price, color:t.cross, lineWidth:1,
+    e.guideColors = (k.guides || []).map(g => typeof g === "object" && g.color ? (g.alpha != null ? withAlpha(g.color, g.alpha) : g.color) : null);
+    e.guides = (k.guides || []).map((g, gi) => first.createPriceLine({price: typeof g === "number" ? g : g.price, color:e.guideColors[gi] || t.cross, lineWidth:1,
       lineStyle: lineStyleOf(lw, typeof g === "number" ? "dashed" : g.style || "dashed"), axisLabelVisible:false}));
     if(k.margins) paneScale(e).applyOptions({scaleMargins:{top:k.margins.top, bottom:k.margins.bottom}});
     // item 36 part 2: the band between two guides shaded, and the line beyond them (RSI, Stochastic, MFI ...): a primitive
     // on the pane's first series, so it draws in that pane (item 41 part 2: the library's pane of that series)
-    if(k.shade){ const id = inst.id; e.shade = createIndicatorPrimitive(() => paneShadeSpec(id)); first.attachPrimitive?.(e.shade); }
+    if(k.shade || fillsOf(inst).length || drawsMarks(k)){ const id = inst.id; e.shade = createIndicatorPrimitive(() => paneShadeSpec(id)); first.attachPrimitive?.(e.shade); }
     // #41 fix round 1: the crosshair mirrored into this pane at its first line's value, on that line (crossSeries)
     const key = inst.id; e.mirror = createCrossMirror(() => mirrorSpec(key)); first.attachPrimitive?.(e.mirror);
     return e;
@@ -2374,8 +2488,13 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
       return cs.map((b, i) => volPanePoint(b, i, v, hi, t));
     }
     if(pl.paint === "slot") return paneData(cs, partOf(out, pl.part) || []);     // local: drawn in its slot's colour (series option)
+    if(pl.paint === "sign") return paneData(cs, partOf(out, pl.part) || []).map(pt => signPoint(p, pl, pt, t));
     return histData(paneData(cs, partOf(out, pl.part) || []), t);
   }
+  /** Local: a histogram bar in its slot's colour over 0, in its `dnSlot`'s colour at or under 0 (Pine's columns coloured
+      by sign), with the plot's opacity. */
+  const signPoint = (p, pl, pt, t) => pt.value === undefined ? pt
+    : { ...pt, color: lineColorOf(p.inst, { slot: pt.value > 0 ? pl.slot : pl.dnSlot, alpha: pl.alpha }, t) };
   const volPanePoint = (b, i, v, hi, t) => ({ time: b.time, value: v.vol?.[i] ?? (b.volume || 0), color: volPaneColor(b, v.rv?.[i], hi, t) });
   /** Item 41 part 3: whether pane `p` has no value to show in tracker output `out` (its first line then holds paneHold). */
   const coldOf = (p, out) => !p.lines.some(pl => (partOf(out, pl.part) || []).some(pt => pt.value !== undefined));
@@ -2429,6 +2548,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     }
     applyHidden();                                       // item 25 fix round 1: a pane without a value yet, or with its first one
     applyMarkers();
+    syncTint();                                          // local: bars an indicator colours
     indStale = false; indToggles = toggleSig();          // fix round 1: what syncIndicators' look-only path checks
   }
   /** The trackers' context for bars `cs` (calcParams' ctx): the interval, the meta, the trade-date rule, the anchor
@@ -2814,6 +2934,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
           const s = p.series[pl.part], hist = (pl.type || "line") === "hist";
           // item 36 part 2: a volume pane's bar in its direction's colour, solid at a high relative volume
           const pt = r.point && hist && pl.paint === "volume" ? { time: b.time, value: r.point.vol.value ?? (b.volume || 0), color: volPaneColor(b, r.point.rv.value, p.inst.params?.hi ?? 2, t) }
+                   : r.point && hist && pl.paint === "sign" ? signPoint(p, pl, partOf(r.point, pl.part), t)
                    : r.point ? (hist && pl.paint !== "slot" ? histPoint(partOf(r.point, pl.part), t) : partOf(r.point, pl.part))
                    : isNew ? (pl === first && cold[key] ? hold : gap) : null;
           if(pt) s.update(libPoint(pt));                         // item 41 part 3 fix: the tracker's point stays in indCache
@@ -2823,6 +2944,8 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     // item 36 part 2: what the indicators draw themselves (bands, Ichimoku's spans past the last bar, a pane's shaded
     // levels) follows the new values at the next paint
     if(!full){ for(const key of overlayOrder) overlays[key].prim?.update(); for(const key of paneOrder) panes[key]?.shade?.update(); }
+    // local: the touched bars in the colour their indicator gives them now (the main series took them before it ran)
+    if(!full && tints.length){ const t1 = palette(), look = lookDrawn(); for(let i = Math.max(0, tail0); i < bars.length; i++) mainSeries.update(pointAt(i, t1, look), true); }
     // item 51: mergeLive only replaces the last bar or appends, so the map now covers every bar; if
     // anything else changed the array, start the map over rather than point at the wrong bar
     if(tailIdx !== bars.length - 1 || (bars.length && bars[tailIdx].time !== tailTime)){ reindex(); deriveDrawn(); }
@@ -2921,7 +3044,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
   function syncIndicators(){
     if(!main) return;
     const c = syncStructure();
-    if(c.look && !c.structure && !c.data && !indStale && indToggles === toggleSig()){ applyHidden(); return; }
+    if(c.look && !c.structure && !c.data && !indStale && indToggles === toggleSig()){ applyHidden(); syncTint(); return; }
     updateTimeAxes();
     applyHidden();                                         // item 43: hidden indicators stay undrawn
     refreshIndicators();
@@ -3450,13 +3573,14 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     main.chart.applyOptions(o);                          // item 41 part 2: one chart (its pane separators too)
     mainSeries.applyOptions(mainSeriesSpec(mainType, t, baseValue, lookShown).options);
     recolourBars();                                      // item 38: bars that carry their own colours
+    syncTint();                                          // local: an indicator's bar colours in this palette
     syncLastColor();                                     // item 42 fix round 1: e.g. into or out of monochrome
     if(volColors !== volKey(t)){
       volData = volumeData(bars, indOn("vol"), t); volColors = volKey(t);
       volSeries.setData(volData);
     }
     // item 36: each instance's lines in its tone's colour of this palette (a colour the user picked stays)
-    for(const key of overlayOrder){ const o = overlays[key]; o.plots.forEach((p, i) => o.series[i].applyOptions({ color: plotColor(o.inst, p, t.ind) || t.line })); o.prim?.update(); }
+    for(const key of overlayOrder){ const o = overlays[key]; o.plots.forEach((p, i) => o.series[i].applyOptions({ color: lineColorOf(o.inst, p, t) })); o.prim?.update(); }
     // item 23: the levels' grey line and label colours
     for(const pl of levelLines) pl.applyOptions({color: t.level, axisLabelColor: t.levelLabel, axisLabelTextColor: t.levelText});
     refPLs.forEach((pl, i) => pl.applyOptions({ color: refLineOptions(refSpec.list[i], t, lib()).color }));   // item 38
@@ -3466,16 +3590,17 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     if(marksShown !== markKey(t)) applyMarkers();
     if(future) earnPrim.update();                        // item 16: the next date's line and label (palette read at draw)
     if(noteSig) notePrim.update();                       // item 34: so are the bubbles'
-    for(const p of paneEntries()) for(const g of p.guides || []) g.applyOptions({color:t.cross});
+    for(const p of paneEntries()) (p.guides || []).forEach((g, gi) => g.applyOptions({color:p.guideColors?.[gi] || t.cross}));
     if(panes.rs){ panes.rs.series.applyOptions({color: t.ind.rs}); panes.rs.avg.applyOptions({color: t.ind.rsAvg}); }   // item 20
     for(const c of cmps) c.series?.applyOptions({ color: compareSeriesOptions(t, c.ci, c.sym).color });               // item 20
     // item 36: every instance pane: its lines' colours, its histogram re-set only when its colours differ
     for(const p of paneEntries()){
       if(p.kind !== "ind") continue;
-      for(const pl of p.lines) p.series[pl.part].applyOptions({ color: plotColor(p.inst, pl, t.ind) || t.line });
-      for(const pl of p.plots) if(pl.paint === "slot") p.series[pl.part].applyOptions({ color: plotColor(p.inst, pl, t.ind) || t.line });
+      for(const pl of p.lines) p.series[pl.part].applyOptions({ color: lineColorOf(p.inst, pl, t) });
+      for(const pl of p.plots) if(pl.paint === "slot") p.series[pl.part].applyOptions({ color: lineColorOf(p.inst, pl, t) });
       const h = p.plots.find(pl => pl.type === "hist");
       if(h && p.histColors !== histKey(t) && indCache[p.key]) setHist(p, h, bars, t);
+      for(const pl of p.plots) if(pl.paint === "sign" && pl !== h && indCache[p.key]) setHist(p, pl, bars, t);
       p.shade?.update();                                 // item 36 part 2: its shaded levels read the palette when drawn
     }
   }

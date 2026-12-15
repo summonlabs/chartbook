@@ -198,7 +198,7 @@ export default function(t){
     const fav = dialogGroups("", ["macd", "bb"]);
     a.eq(fav[0].label, "Favourites"); a.eq(fav[0].kinds.map(k => k.id).join(), "macd,bb", "in the order pinned");
     a.ok(fav.find(g => g.id === "momentum").kinds.some(k => k.id === "macd"), "a favourite stays in its group too");
-    a.eq(dialogGroups("rsi", []).map(g => g.kinds.map(k => k.id).join()).join("|"), "rsi,srsi", "part 2: and the Stochastic RSI, after it");
+    a.eq(dialogGroups("rsi", []).map(g => g.kinds.map(k => k.id).join()).join("|"), "rsi,srsi|rsitv", "part 2: and the Stochastic RSI, after it (local: then the ported RSI in My indicators)");
     a.eq(dialogGroups("moving av", []).flatMap(g => g.kinds.map(k => k.id)).join(), "sma,ema,wma,macd,volma", "words start words of the name or its keywords (MACD: moving average convergence divergence; part 2: the weighted one, volume with its moving average)");
     a.eq(dialogGroups("bands", ["rsi"]).flatMap(g => g.kinds.map(k => k.id)).join(), "bb,kc,vwap", "a favourite that does not match is not pinned (part 2: Keltner's and VWAP's bands)");
     a.eq(dialogGroups("zzzz", []).length, 0);

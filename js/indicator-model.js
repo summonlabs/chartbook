@@ -377,6 +377,12 @@ export function plotsOf(inst){ const k = kindOf(inst?.kind); if(!k) return []; r
 export function calcOf(inst){ const k = kindOf(inst?.kind); if(!k) return null; return typeof k.calcFor === "function" ? k.calcFor(paramsOf(inst)) : k.calc; }
 /** The bands it shades ([{a, b, slot, sign?}]). */
 export function fillsOf(inst){ const k = kindOf(inst?.kind); if(!k) return []; return typeof k.fillsFor === "function" ? k.fillsFor(paramsOf(inst)) : k.fills || []; }
+/** Local: the shapes (circles, Buy / Sell labels) and segments (divergence lines) an instance draws over its values
+    (kind `marks` / `marksFor(params)`, `segs` / `segsFor(params)`; drawn by chart.js' indicator primitive). */
+export function marksOf(inst){ const k = kindOf(inst?.kind); if(!k) return []; return typeof k.marksFor === "function" ? k.marksFor(paramsOf(inst)) : k.marks || []; }
+export function segsOf(inst){ const k = kindOf(inst?.kind); if(!k) return []; return typeof k.segsFor === "function" ? k.segsFor(paramsOf(inst)) : k.segs || []; }
+/** Local: whether the instance colours the main chart's bars now (kind `barColor` {part, param, slots}: Pine's barcolor). */
+export function tintsBars(inst){ const k = kindOf(inst?.kind), b = k?.barColor; return !!b && (!b.param || paramsOf(inst)[b.param] !== false); }
 /** What its series are (a change rebuilds them, not only their data). */
 export const plotSig = inst => `${calcOf(inst)}|${plotsOf(inst).map(p => `${p.part}:${p.type || "line"}`).join(",")}`;
 /** The tracker's parameters for the bars on screen (`ctx` {interval, intraday, meta, project}: a kind's calcParams). */
@@ -390,7 +396,13 @@ export function instName(inst){
   return a ? `${k.short} ${a}` : k.short;
 }
 /** The colour the user picked for slot `slot` ("#rrggbb"), or null (the theme's token). */
-export const pickedColor = (inst, slot) => { const c = inst?.colors?.[slot]; return typeof c === "string" && HEX.test(c) ? c.toLowerCase() : null; };
+/** Local: a slot can carry a default colour of its own (`color`: "#rrggbb", a ported script's colour), used until the user
+    picks another. */
+export const pickedColor = (inst, slot) => {
+  const c = inst?.colors?.[slot]; if(typeof c === "string" && HEX.test(c)) return c.toLowerCase();
+  const d = kindOf(inst?.kind)?.slots.find(x => x.id === slot)?.color;
+  return typeof d === "string" && HEX.test(d) ? d.toLowerCase() : null;
+};
 /** The theme token (IND_TOKENS key) slot `slot` of `inst` is drawn in without a picked colour. */
 export function slotTone(inst, slot){
   const k = kindOf(inst?.kind), s = k ? k.slots.find(x => x.id === slot) : null;
