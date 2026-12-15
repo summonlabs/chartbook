@@ -199,7 +199,7 @@ function ensure(inst){
 function older(inst, sym, v, e){
   const first = inst.model.candles[0];
   if(!first || !e.bars || !e.bars.length || e.oldBusy || e.oldDone || !(first.ts < e.bars[0].ts - barSeconds(v.interval))) return;
-  const w = chunkWindow({ interval: v.interval, firstTs: e.bars[0].ts, nowS: Date.now() / 1000, target: first.ts - barSeconds(v.interval) });
+  const w = chunkWindow({ symbol: e.sym, interval: v.interval, firstTs: e.bars[0].ts, nowS: Date.now() / 1000, target: first.ts - barSeconds(v.interval) });
   if(!w){ e.oldDone = true; return; }
   e.oldBusy = true; compareStats.olderAsks++;
   fetchChart({ symbol: e.sym, interval: v.interval, prepost: !!v.prepost, period1: w.period1, period2: w.period2 }, { channel: "cmph:" + e.sym }).then(ans => {

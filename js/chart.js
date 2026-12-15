@@ -4217,6 +4217,8 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     /** Item 36: the keys of the sub-panes in stacking order (instance ids, "rs"). */
     paneKeys: () => paneOrder.slice(),
     visibleLogicalRange: () => main ? main.chart.timeScale().getVisibleLogicalRange() : null,
+    /** Local: the range asked for by a key and not drawn yet, else the one on screen (the zoom another symbol keeps). */
+    askedRange: () => keyRange || (main ? main.chart.timeScale().getVisibleLogicalRange() : null),
     /** Item 18: show logical range `r` ("fit": every bar) on every chart now (a range button, a date gone to, the
         time axis' double click), as the keys move it: a key range waiting for its frame is dropped. */
     placeWindow(r){

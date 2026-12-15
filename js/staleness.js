@@ -440,7 +440,7 @@ export function feedView(health, opts){
   if(quiet(worst)){ text = quiet(worst).text; cls = worst.kind; }
   else switch(worst.kind){
     // item 26: the chart's crypto pair moves with Coinbase's trades (js/stream.js) while every stream is live
-    case "live":    text = stream && stream.live ? "LIVE · Coinbase stream" : `LIVE · ${src || "local proxy"}`; cls = "ok"; break;
+    case "live":    text = stream && stream.live ? `LIVE · ${stream.name || "Coinbase stream"}` : `LIVE · ${src || "local proxy"}`; cls = "ok"; break;
     case "closed":  text = `CLOSED · as of ${shortWall(worst.lastOkAt)}`; cls = "closed"; break;
     case "manual":  text = `MANUAL · as of ${shortWall(worst.lastOkAt)}`; cls = "manual"; break;
     case "cached":  text = "cached → live"; cls = "cached"; break;

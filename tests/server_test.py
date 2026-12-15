@@ -1791,7 +1791,7 @@ class LiveHandler(unittest.TestCase):
         self.assertIn("script-src 'self'", r.getheader("Content-Security-Policy"))
         # item 26: the page may reach itself and Coinbase's public WebSocket feed, nothing else
         connect = [d.strip() for d in r.getheader("Content-Security-Policy").split(";") if d.strip().startswith("connect-src")]
-        self.assertEqual(connect, ["connect-src 'self' wss://ws-feed.exchange.coinbase.com"])
+        self.assertEqual(connect, ["connect-src 'self' wss://ws-feed.exchange.coinbase.com wss://api.hyperliquid.xyz"])
         self.assertEqual(r.getheader("X-Content-Type-Options"), "nosniff")
         self.assertIsNone(r.getheader("Access-Control-Allow-Origin"))
         self.assertEqual(r.version, 11)                                  # HTTP/1.1 to the browser

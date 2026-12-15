@@ -101,7 +101,7 @@ export async function savesIdle(){ flushSaves(); await store?.idle?.(); }
 function startsData(bars, interval, meta, span){
   if(span === "max") return true;
   const b = bars && bars[0];
-  return !!b && atDataStart({ interval, firstTs: b.ts, nowS: nowS(), firstTrade: meta?.firstTradeDate ?? null });
+  return !!b && atDataStart({ symbol: meta?.symbol, interval, firstTs: b.ts, nowS: nowS(), firstTrade: meta?.firstTradeDate ?? null });
 }
 
 /* ---- the chart (loader.js setDiskTier) ---- */

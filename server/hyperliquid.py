@@ -18,7 +18,9 @@
 # ratio. Bars before it are divided by the ratio (volume multiplied), as Yahoo's own stock bars are.
 #
 # Limits that come from Hyperliquid: only the latest 5000 candles of each interval exist (5m reaches back
-# about 17 days); intervals 2m, 90m, 5d and 3mo do not exist (400). Volume is in the base asset (contracts).
+# about 17 days); older ones come from the minutes ChartDesk saved itself (server/hlhistory.py: the watchlists' perps).
+# Intervals 2m, 90m, 5d and 3mo do not exist (400). Volume is in the base asset (contracts). Hyperliquid's own weeks run
+# Thursday to Thursday: W is built from its daily candles, Monday to Sunday.
 import calendar
 import json
 import re
@@ -38,12 +40,31 @@ TTL_SPARK = 60
 TTL_CTX = 5
 TTL_SPLITS = 6 * 3600
 MAX_CANDLES = 5000
-HL_IV = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "60m": "1h", "1h": "1h",
+HL_IV = {"1m": "1m", "3m": "3m", "2h": "2h", "4h": "4h", "12h": "12h", "5m": "5m", "15m": "15m", "30m": "30m", "60m": "1h", "1h": "1h",
          "1d": "1d", "1wk": "1w", "1mo": "1M"}
-IV_S = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "1d": 86400, "1w": 604800, "1M": 2678400}
+IV_S = {"1m": 60, "3m": 180, "2h": 7200, "4h": 14400, "12h": 43200, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "1d": 86400, "1w": 604800, "1M": 2678400}
 RANGE_S = {"1d": 86400, "2d": 2 * 86400, "5d": 5 * 86400, "7d": 7 * 86400, "10d": 10 * 86400, "20d": 20 * 86400,
            "30d": 30 * 86400, "60d": 60 * 86400, "1mo": 31 * 86400, "3mo": 92 * 86400, "6mo": 183 * 86400,
            "1y": 366 * 86400, "2y": 731 * 86400, "5y": 1827 * 86400, "10y": 3653 * 86400}
+
+
+def week_start(t):
+    """Monday 00:00 UTC of epoch second `t`'s week (1970-01-01 was a Thursday)."""
+    return ((int(t) // 86400 + 3) // 7 * 7 - 3) * 86400
+
+
+def weeks(days):
+    """Daily candles -> weekly ones from Monday."""
+    out = []
+    for r in days:
+        at = week_start(int(r["t"]) // 1000) * 1000
+        o, h, l, c, v = (_f(r[k]) for k in "ohlcv")
+        if out and out[-1]["t"] == at:
+            w = out[-1]
+            w.update(h=max(w["h"], h), l=min(w["l"], l), c=c, v=w["v"] + (v or 0))
+        else:
+            out.append({"t": at, "o": o, "h": h, "l": l, "c": c, "v": v or 0})
+    return out
 
 
 def is_perp(sym):
@@ -64,10 +85,12 @@ def _decimals(text):
 
 
 class Hyperliquid:
-    def __init__(self, client, cache, clock=time.time, base=HL_INFO, log=None, yahoo_splits=None):
+    def __init__(self, client, cache, clock=time.time, base=HL_INFO, log=None, yahoo_splits=None,
+                 history=None):
         """yahoo_splits(ticker) -> [(ts, ratio), ...] from Yahoo (None: no split adjustment)."""
         self.client, self.cache, self.clock, self.base = client, cache, clock, base
         self.yahoo_splits = yahoo_splits
+        self.history = history           # server/hlhistory.py History, or None: nothing saved
         self.log = log or (lambda line: None)
         self._lock = threading.Lock()
 
@@ -161,12 +184,46 @@ class Hyperliquid:
         rows, served = self._cached(("candles", coin, iv, start_s, int(end_s) // max(1, ttl)), ttl, make)
         return [r for r in rows if isinstance(r, dict)], served
 
+    # -- the saved history --
+    def record(self, sym):
+        """Save the 1m candles of perp `sym` since the last ones saved. Returns how many (0: not a perp)."""
+        mk = self.resolve(sym) if self.history is not None and is_perp(sym) else None
+        if mk is None:
+            return 0
+        now = self.clock()
+        start = max(self.history.last(mk["coin"]) or 0, int(now) - MAX_CANDLES * 60)
+        rows = self._post({"type": "candleSnapshot", "req": {"coin": mk["coin"], "interval": "1m",
+                                                              "startTime": int(start) * 1000, "endTime": int(now * 1000)}})
+        return self.history.save(mk["coin"], [r for r in rows if isinstance(r, dict)], now)
+
+    def _window(self, coin, hiv, start, end, ttl, now, chunk):
+        """Raw candles of [start, end]: Hyperliquid's, the saved ones before its first. -> (rows, Served)."""
+        step = IV_S[hiv]
+        if hiv == "1w":
+            rows, served = self.candles(coin, "1d", max(0, week_start(max(0, start))), end, ttl)
+            return rows, served
+        first = max(0, int(start), int(now) - step * (MAX_CANDLES + 2))     # nothing older is there to ask for
+        rows, served = self.candles(coin, hiv, first, end, ttl) if first < end else ([], Served(200, b"", "hit", 0.0))
+        if self.history is None or step >= 43200:
+            return rows, served
+        upto = int(rows[0]["t"]) // 1000 if rows else end
+        old = self.history.bars(coin, step, start, upto) if start < upto else []
+        if chunk and len(old) + len(rows) < 2:
+            # an older chunk with nothing in it (ChartDesk was closed for longer): the saved bars before that hole
+            t = self.history.newest_before(coin, start)
+            if t is not None:
+                old = self.history.bars(coin, step, t - step * 2000, t + step) + old
+        return old + rows, served
+
     def _day(self, coin, now):
         """Today's and the previous UTC day's candles (the session's open, previous close, high, low, volume)."""
+        return self._day_aged(coin, now)[0]
+
+    def _day_aged(self, coin, now):
         day0 = int(now // 86400) * 86400
-        rows, _ = self.candles(coin, "1d", day0 - 3 * 86400, now, TTL_LIVE)
+        rows, served = self.candles(coin, "1d", day0 - 3 * 86400, now, TTL_LIVE)
         mk = next((m for m in self.markets() if m["coin"] == coin), None)
-        return self.adjust(rows, mk, "1d") if mk else rows
+        return (self.adjust(rows, mk, "1d") if mk else rows), served.age
 
     # -- splits --
     def splits(self, mk):
@@ -177,12 +234,22 @@ class Hyperliquid:
             out = []
             for ts, ratio in self.yahoo_splits(mk["base"]) or []:
                 if ratio and abs(ratio - 1) > 1e-9:
-                    out.append([self._rebase(mk["coin"], ts, ratio), ratio])
+                    out.append([self._rebase_kept(mk["coin"], ts, ratio), ratio])
             return sorted(o for o in out if o[0] is not None)
         try:
             return [tuple(x) for x in self._cached(("splits", mk["coin"]), TTL_SPLITS, make)[0]]
         except UpstreamError:
             return []
+
+    def _rebase_kept(self, coin, ts, ratio):
+        """_rebase, remembered in the saved history (the hours around an old split are gone from Hyperliquid)."""
+        kept = self.history.split_at(coin, ts) if self.history is not None else None
+        if kept is not None:
+            return kept
+        at = self._rebase(coin, ts, ratio)
+        if at is not None and self.history is not None:
+            self.history.keep_split(coin, ts, at)
+        return at
 
     def _rebase(self, coin, ts, ratio):
         """The first 1h bar whose open sits at ~1/ratio of the previous close, within 3 days of `ts`."""
@@ -280,12 +347,15 @@ class Hyperliquid:
         else:
             start, end = p1, p2
             ttl = TTL_LIVE if p2 + IV_S[hiv] + 600 >= now else TTL_PAST
-        rows, served = self.candles(mk["coin"], hiv, start, end, ttl)
-        rows = [r for r in rows if start <= int(r["t"]) // 1000 < end] if rng is None else rows
-        rows = self.adjust(rows, mk, hiv)
-        days = self._day(mk["coin"], now)
-        meta = self._meta(sym, mk, now, days, self._hint(rows, mk),
-                          {"dataGranularity": iv, "range": rng or "", "validRanges": sorted(RANGE_S) + ["max", "ytd"]})
+        raw, served = self._window(mk["coin"], hiv, start, end, ttl, now, rng is None)
+        rows = weeks(self.adjust(raw, mk, "1d")) if hiv == "1w" else self.adjust(raw, mk, hiv)
+        if rng is None:          # (an older chunk may reach back past `start`: _window's hole)
+            rows = [r for r in rows if (hiv != "1w" or start <= int(r["t"]) // 1000) and int(r["t"]) // 1000 < end]
+        days, day_age = self._day_aged(mk["coin"], now)
+        # the moment the figures are of, not of this request: the page's live candles (js/hl-stream.js) are newer
+        meta = self._meta(sym, mk, now, days, self._hint(raw, mk),
+                          {"dataGranularity": iv, "range": rng or "", "validRanges": sorted(RANGE_S) + ["max", "ytd"],
+                           "regularMarketTime": int(now - max(served.age, day_age))})
         ts = [int(r["t"]) // 1000 for r in rows]
         q = {k: [_f(r[c]) for r in rows] for k, c in (("open", "o"), ("high", "h"), ("low", "l"), ("close", "c"), ("volume", "v"))}
         body = {"chart": {"result": [{"meta": meta, "timestamp": ts, "indicators": {"quote": [q]}}], "error": None}}
@@ -297,7 +367,7 @@ class Hyperliquid:
             mk = self.resolve(sym)
             if mk is None:
                 continue
-            days = self._day(mk["coin"], now)
+            days, age = self._day_aged(mk["coin"], now)
             m = self._meta(sym, mk, now, days, self._hint(days, mk))
             price, prev = m["regularMarketPrice"], m["previousClose"]
             ch = price - prev if price is not None and prev is not None else None
@@ -309,7 +379,7 @@ class Hyperliquid:
                         "regularMarketChange": ch, "regularMarketChangePercent": (100 * ch / prev) if ch is not None and prev else None,
                         "regularMarketDayHigh": m["regularMarketDayHigh"], "regularMarketDayLow": m["regularMarketDayLow"],
                         "regularMarketVolume": m["regularMarketVolume"], "regularMarketOpen": prev,
-                        "regularMarketTime": int(now), "hasPrePostMarketData": False, "tradeable": False})
+                        "regularMarketTime": int(now - age), "hasPrePostMarketData": False, "tradeable": False})
         return out
 
     def spark_rows(self, syms, rng, iv, now):

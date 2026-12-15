@@ -17,10 +17,12 @@ import { seamRatio, scaleFactors } from "./total-return.js";
 import { blankTimes, uncarryDay } from "./candles.js";   // final audit A10 fix round 1: keepAnswer
 
 /** The span a view of each interval opens with (plan item 18). */
-export const INITIAL_SPAN = Object.freeze({ "1m": "2d", "5m": "10d", "15m": "20d", "30m": "30d", "60m": "6mo", "1d": "2y", "1wk": "10y", "1mo": "max" });
+export const INITIAL_SPAN = Object.freeze({ "1m": "2d", "5m": "10d", "15m": "20d", "30m": "30d", "60m": "6mo",
+  "3m": "2d", "2h": "6mo", "4h": "1y", "12h": "2y", "1d": "2y", "1wk": "10y", "1mo": "max" });
 /** The spans a load may ask for, smallest first (each a Yahoo range string the server accepts, or "max"). */
 export const SPANS = Object.freeze({
   "1m": ["2d", "5d", "7d"], "5m": ["10d", "1mo", "60d"], "15m": ["20d", "60d"], "30m": ["30d", "60d"],
+  "3m": ["2d", "5d", "7d"], "2h": ["6mo", "1y", "2y"], "4h": ["1y", "2y"], "12h": ["2y"],   // local: server/intervals.py
   "60m": ["6mo", "1y", "2y"], "1d": ["2y", "5y", "10y", "max"], "1wk": ["10y", "max"], "1mo": ["max"],
 });
 /** Fix round 1: the earliest UTC second D/W/M ask for, 1900-01-01. Yahoo serves daily bars before 1970 with a
@@ -28,10 +30,16 @@ export const SPANS = Object.freeze({
     1962); period1=0 stopped every history at 1970-01-01 and called it the start. */
 export const EARLIEST_TS = -2208988800;
 /** How far back (calendar days from now) a period1/period2 request may reach; null: to EARLIEST_TS. */
-export const HISTORY_DAYS = Object.freeze({ "1m": 30, "5m": 60, "15m": 60, "30m": 60, "60m": 730, "1d": null, "1wk": null, "1mo": null });
+export const HISTORY_DAYS = Object.freeze({ "1m": 30, "5m": 60, "15m": 60, "30m": 60, "60m": 730,
+  "3m": 30, "2h": 729, "4h": 729, "12h": 729, "1d": null, "1wk": null, "1mo": null });
+/** Local: a Hyperliquid perp (SNDKUSDC.P): ChartDesk's server saves its minutes (server/hlhistory.py), so its intraday
+    bars have no limit of Yahoo's: they go back until an older chunk brings nothing. */
+export const isPerp = symbol => /^[A-Z0-9]{1,14}?(USDC|USDT|USDH|USDE|USD)\.P$/i.test(String(symbol ?? ""));
+export const historyDays = (interval, symbol) => isPerp(symbol) ? null : HISTORY_DAYS[interval];
 /** The days one backfill chunk asks for (null: everything before the first bar, from EARLIEST_TS). A 1m request may
     span 7 days at most (Yahoo); the others take what is left of their limit, D ten years at a time. */
-export const CHUNK_DAYS = Object.freeze({ "1m": 7, "5m": 60, "15m": 60, "30m": 60, "60m": 730, "1d": 3653, "1wk": null, "1mo": null });
+export const CHUNK_DAYS = Object.freeze({ "1m": 7, "5m": 60, "15m": 60, "30m": 60, "60m": 730,
+  "3m": 6, "2h": 729, "4h": 729, "12h": 729, "1d": 3653, "1wk": null, "1mo": null });
 /** A view wants older bars once fewer than this many are left of its left edge (plan: barsBefore < 50). */
 export const BACKFILL_BARS = 50;
 /** A range is shown on an interval only when its window holds at least this many of its bars (else the
@@ -206,6 +214,25 @@ export function rangeLogical(range, bars, interval, offset = 0){
   return { from: i0, to: n - 1 + offset };
 }
 
+/* ---- local: another symbol keeps the zoom (TradingView's way) ---- */
+/** The zoom on screen: logical range `r` over `bars` as {bars: its width, right: how far its right edge is past the last bar,
+    ts: the moment of the bar at that edge when the last bar is not in view, else null}; null without one. */
+export function zoomOf(r, bars){
+  const n = bars ? bars.length : 0;
+  if(!n || !r || !fin(r.from) || !fin(r.to) || !(r.to > r.from)) return null;
+  const right = r.to - (n - 1), i = Math.floor(r.to);
+  return { bars: r.to - r.from, right, ts: right < -0.5 && i >= 0 && fin(bars[i]?.ts) ? bars[i].ts : null };
+}
+/** The logical range of zoom `z` over another symbol's `bars`: as many bars, the right edge as far from the last one; a
+    window in the past stays at its date where the bars reach it (else it comes to the latest bar). */
+export function zoomLogical(z, bars, offset = 0){
+  const n = bars ? bars.length : 0;
+  if(!z || !n || !(z.bars > 0)) return null;
+  let to = n - 1 + (z.ts == null ? z.right : offset);
+  if(z.ts != null && z.ts >= bars[0].ts) to = Math.min(n - 1, firstTsAtOrAfter(bars, z.ts));
+  return { from: to - z.bars, to };
+}
+
 /* ---- an interval change keeps the dates in view ---- */
 /** The time window on screen ({fromTs, toTs (exclusive), atEnd, days}) of the visible logical range `r` over
     `bars` of `interval`, or null. `atEnd`: the last bar is in view (the new view keeps its right edge on it). */
@@ -244,8 +271,8 @@ export const windowBack = (win, nowS) => win ? Math.max(0, (nowS - win.fromTs) /
 
 /* ---- backfill ---- */
 /** The earliest UTC second a period1/period2 request of `interval` may ask for (EARLIEST_TS: no limit but 1900). */
-export function earliestTs(interval, nowS){
-  const d = HISTORY_DAYS[interval];
+export function earliestTs(interval, nowS, symbol = ""){
+  const d = historyDays(interval, symbol);
   return d == null ? EARLIEST_TS : Math.floor(nowS - d * DAY_S + LIMIT_SLACK_S);
 }
 /** The window of the next older chunk before the first bar on screen (UTC second `firstTs`), with one bar of
@@ -257,13 +284,13 @@ export function earliestTs(interval, nowS){
     EARLIEST_TS = the start): reach that far in this one request where Yahoo lets a request span it (all but 1m),
     always within the interval's limit. Null at the limit (nothing older can be asked).
     {period1, period2, limited (period1 is the limit: this chunk reaches the start)} */
-export function chunkWindow({ interval, firstTs, nowS, target = null }){
+export function chunkWindow({ symbol = "", interval, firstTs, nowS, target = null }){
   if(!fin(firstTs)) return null;
-  const limit = earliestTs(interval, nowS);
+  const limit = earliestTs(interval, nowS, symbol);
   if(firstTs <= limit) return null;
   const days = CHUNK_DAYS[interval];
   let p1 = days == null ? limit : firstTs - days * DAY_S;
-  if(fin(target) && interval !== "1m") p1 = Math.min(p1, target);
+  if(fin(target) && interval !== "1m" && interval !== "3m") p1 = Math.min(p1, target);
   p1 = Math.max(limit, Math.floor(p1));
   if(p1 >= firstTs) return null;
   const p2 = Math.floor(firstTs) + (interval === "1wk" || interval === "1mo" ? barSeconds(interval) : 1);
@@ -271,10 +298,10 @@ export function chunkWindow({ interval, firstTs, nowS, target = null }){
 }
 /** Is the first bar on screen (UTC second `firstTs`) the start of available data? D/W/M: within a bar of Yahoo's
     first trade date (meta.firstTradeDate); intraday: at the limit. */
-export function atDataStart({ interval, firstTs, nowS, firstTrade = null }){
+export function atDataStart({ symbol = "", interval, firstTs, nowS, firstTrade = null }){
   if(!fin(firstTs)) return false;
   if(isDaily(interval)) return fin(firstTrade) && firstTs <= firstTrade + barSeconds(interval);
-  return firstTs <= earliestTs(interval, nowS) + barSeconds(interval);
+  return firstTs <= earliestTs(interval, nowS, symbol) + barSeconds(interval);
 }
 /** Fix round 2: do the monthly bars start well after the symbol's first trade (meta.firstTradeDate)? Yahoo's M series
     goes back to 1985-01-01 at most, whatever period1 asks (checked 2026-11-26: ^GSPC and AAPL M 504 bars from

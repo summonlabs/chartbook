@@ -250,6 +250,7 @@ export function chooseInterval(iv, inst = null){
   for(const o of linked) chooseInterval(iv, o);
 }
 export const IV_WORDS = { "1m": "1 minute", "5m": "5 minutes", "15m": "15 minutes", "30m": "30 minutes", "60m": "1 hour",
+                   "3m": "3 minutes", "2h": "2 hours", "4h": "4 hours", "12h": "12 hours",
                    "1d": "1 day", "1wk": "1 week", "1mo": "1 month" };
 /** Item 43: the interval segmented control: the usual intervals as buttons (state.js IV_MAIN),
     the rest behind the "…" overflow menu (#ivMore), whose button shows the chosen interval in

@@ -131,7 +131,8 @@ export function bucketStart(day, interval){
 
 const DAILY_IVS = ["1d", "1wk", "1mo"];
 /** Bar length in seconds of each intraday interval Yahoo serves. */
-export const IV_SECONDS = { "1m": 60, "2m": 120, "5m": 300, "15m": 900, "30m": 1800, "60m": 3600, "90m": 5400, "1h": 3600 };
+export const IV_SECONDS = { "1m": 60, "2m": 120, "3m": 180, "5m": 300, "15m": 900, "30m": 1800, "60m": 3600, "90m": 5400, "1h": 3600,
+                             "2h": 7200, "4h": 14400, "12h": 43200 };   // local: 3m, 2h, 4h, 12h (server/intervals.py)
 
 /** "YYYY-MM-DD" -> epoch seconds of that day's midnight (UTC-read, i.e. exchange-local), or null. */
 export function dayToEpoch(day){

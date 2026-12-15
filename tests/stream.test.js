@@ -79,7 +79,7 @@ export default function(t){
     const mo = { time: "2026-11-01", ts: U(0, 0, 0, 1), open: 1, high: 1, low: 1, close: 1 };
     a.eq(tickSlot(mo, U(12, 0, 0, 30), "1mo", CRYPTO).same, true);
     a.eq(tickSlot(mo, Date.UTC(2026, 11, 1, 0, 0, 5) / 1000, "1mo", CRYPTO).time, "2026-12-01");
-    a.eq(tickSlot(null, U(15, 0), "5m", CRYPTO), null); a.eq(tickSlot(last, NaN, "5m", CRYPTO), null); a.eq(tickSlot(last, U(15, 1), "3m", CRYPTO), null, "an interval Yahoo does not serve");
+    a.eq(tickSlot(null, U(15, 0), "5m", CRYPTO), null); a.eq(tickSlot(last, NaN, "5m", CRYPTO), null); a.eq(tickSlot(last, U(15, 1), "7m", CRYPTO), null, "an interval Yahoo does not serve");
   });
 
   t.test("item 26: foldTicks + mergeLive: the forming bar widens and takes the last price with its open and Yahoo's volume kept; a trade past its end opens the next bar with no volume; older trades are dropped", a => {

@@ -2291,7 +2291,7 @@ export default function(t){
           now = dataNow = Date.UTC(2026, 10, 26, 17, 0) / 1000 + (moved ? 600 : 0);
           Lo.setSymbol("OTH"); await idle(); Lo.chartCache.clear();
           const n = env.requests.length, painted = Lo.diskStats.painted, tails = Lo.diskStats.tails;
-          Lo.setSymbol("PRT"); await shown("PRT");
+          state.symbol = "PRT"; Lo.loadChart(); await shown("PRT");      // (local: a symbol switch would keep the zoom; this is the range's own window)
           a.eq(Lo.switchStats.last.source, "disk"); a.eq(Lo.diskStats.painted, painted + 1);
           const paintedN = barCount();
           if(moved) mainView().placeWindow({ from: paintedN - 40, to: paintedN - 10 });   // a pan before the tail came
@@ -12013,7 +12013,7 @@ function item35(t){
         a.eq(reg.problems().join("; "), "");
         const at = (key, mods) => reg.find(kev(key, mods))?.id;
         const PLAN = [["chart.back", "ArrowLeft"], ["chart.forward", "ArrowRight"], ["chart.pageBack", "ArrowLeft", { ctrlKey: true }], ["chart.pageForward", "ArrowRight", { ctrlKey: true }],
-          ["chart.zoomIn", "ArrowUp"], ["chart.zoomOut", "ArrowDown"], ["chart.first", "Home"], ["chart.last", "End"], ["indicators.menu", "i", { altKey: true }], ["sidebar.toggle", "w", { altKey: true }],
+          ["chart.zoomIn", "ArrowUp", { ctrlKey: true }], ["chart.zoomOut", "ArrowDown", { ctrlKey: true }], ["watch.prev", "ArrowUp"], ["watch.next", "ArrowDown"], ["chart.goto", "g", { altKey: true }], ["indicators.menu", "/"], ["tool.vline.key", "v", { altKey: true }], ["chart.first", "Home"], ["chart.last", "End"], ["indicators.menu", "i", { altKey: true }], ["sidebar.toggle", "w", { altKey: true }],
           ["image.save", "s", { altKey: true }], ["alert.new", "a", { altKey: true }], ["risk.open", "p", { altKey: true }], ["toast.focus", "n", { altKey: true }], ["help.open", "?", { shiftKey: true }],
           ["palette.open", "k", { ctrlKey: true }], ["watch.prev", ","], ["watch.next", "."], ["tab.watch", "1", { altKey: true }], ["tab.calendar", "9", { altKey: true }], ["tab.notes", "0", { altKey: true }]];
         for(const [id, key, mods] of PLAN) a.eq(at(key, mods), id, `${JSON.stringify(mods || {})} ${key}`);
@@ -12026,7 +12026,7 @@ function item35(t){
         const part = id => { const p = env.dom.doc.createElement("div"), x = env.dom.doc.createElement("button"); p.id = id; p.append(x); env.dom.doc.body.append(p); return x; };
         const inDrawer = part("drawer"), inPanel = part("sidePanel"), inBar = part("topbar");
         for(const k of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]){
-          a.eq(at(k, { target: inDrawer }), undefined, "drawer " + k); a.ok(at(k, { target: inBar }), "top bar " + k); a.eq(!!at(k, { target: inPanel }), k === "ArrowLeft" || k === "ArrowRight", "panel " + k); }
+          a.eq(at(k, { target: inDrawer }), undefined, "drawer " + k); a.ok(at(k, { target: inBar }), "top bar " + k); a.eq(!!at(k, { target: inPanel }), /^Arrow/.test(k), "panel " + k)   /* local: up and down walk the watchlist from the panel too */; }
         a.eq(at("i", { altKey: true, target: inDrawer }), "indicators.menu", "the others work there");
         // the overlay: one row per key, code and gesture, and what it says is what the registry holds
         const HO = await import("../js/help-overlay.js"), opener = env.$("#trBtn"), doc = env.dom.doc;
@@ -12060,7 +12060,7 @@ function item35(t){
         const iv = doc.createElement("button"); iv.dataset.cmd = "interval.5m"; iv.dataset.tip = "5 minutes bars"; doc.body.append(iv);
         SH.paintKeyAttrs();
         a.eq([b, l, s, iv].map(x => TT.tipOf(x)).join(" | "), "Indicators (Alt+I) | Log (L) | Chart image (Alt+S: save it) | 5 minutes bars (5 then Enter)");
-        a.eq([b, l, s, iv].map(x => x.getAttribute("aria-keyshortcuts")).join(), "Alt+I,L,Alt+S,");
+        a.eq([b, l, s, iv].map(x => x.getAttribute("aria-keyshortcuts")).join(), "Alt+I /,L,Alt+S,");
         TT.setTip(b, "Indicators: 3 on"); a.eq(TT.tipOf(b), "Indicators: 3 on (Alt+I)", "whatever the tooltip says now");
         state.prefs = { ...state.prefs, letterKeys: false }; SH.shortcutPrefsChanged(["letterKeys"]);
         a.eq(TT.tipOf(l), "Log", "letters off: not promised"); a.eq(l.getAttribute("aria-keyshortcuts"), null); a.eq(TT.tipOf(b), "Indicators: 3 on (Alt+I)");
@@ -12132,7 +12132,7 @@ function item35(t){
         let zooms = 0; SH.registerCommand({ ...reg.get("chart.zoomIn"), run: () => { zooms++; } });
         SH.initShortcuts({ blocked: () => false, search(){} });
         doc.addEventListener("keydown", e => { if(!e.stopped) SH.onShortcutKey(e); });
-        const press = (key, mods) => keydown(env, env.dom.active, key, mods), alt = key => press(key, { altKey: true }), up = () => { const n = zooms; press("ArrowUp"); return zooms - n; };
+        const press = (key, mods) => keydown(env, env.dom.active, key, mods), alt = key => press(key, { altKey: true }), up = () => { const n = zooms; press("ArrowUp", { ctrlKey: true }); return zooms - n; };
         const at = () => env.dom.active.id, sees = () => `${SB.selectedTab()}${panel.hidden ? " hidden" : ""}`;
         // docked: hidden from a row of the list: the chart has the focus, and the arrows move it
         item.watch.focus(); alt("w"); a.eq(sees(), "watch hidden"); a.eq(at(), "chartCol"); a.eq(up(), 1, "zooms"); a.eq(sees(), "watch hidden", "and the sidebar stays hidden");
@@ -13275,6 +13275,39 @@ async function streamPage(fn){
   }
 }
 function item26(t){
+  t.test("local: a perp's candles come from Hyperliquid's feed, volume included, on one socket of its own; a candle past the bar opens the next one; one after a hole is left to the poll; an error puts the polling back; a symbol switch keeps the zoom and the socket", async a => {
+    const HL = await import("../js/hl-stream.js");
+    await streamPage(async ({ env, clock, socks, Lo, ST, W, F, header, lastBar, land, pillText }) => {
+      const hs = fakeSockets(), perp = sym => { const r = stAnswer(sym, stU(15, 0), stU(15, 1, 50)); r.chart.result[0].meta.hlCoin = sym.startsWith("SNDK") ? "xyz:SNDK" : "BTC"; return r; };
+      HL.setHlSocketFactory(hs.make);
+      env.chart = sp => sp.get("symbol").endsWith(".P") ? perp(sp.get("symbol")) : null;
+      state.symbol = "SNDKUSDC.P"; state.watch = ["SNDKUSDC.P", "BTCUSDC.P"]; W.renderWatchRows();
+      await Lo.loadChart(); await land();
+      a.eq(socks.all.length, 0, "Coinbase is not asked"); a.eq(hs.all.length, 1); a.eq(hs.all[0].url, "wss://api.hyperliquid.xyz/ws");
+      const s = hs.all[0], sub = (method, coin) => ({ method, subscription: { type: "candle", coin, interval: "5m" } });
+      s.open(); a.eq(JSON.stringify(s.sent), JSON.stringify([sub("subscribe", "xyz:SNDK")]));
+      const candle = (t, o, h, l, c, v, coin = "xyz:SNDK") => ({ channel: "candle", data: { t: t * 1000, T: t * 1000 + 299999, s: coin, i: "5m", o: String(o), h: String(h), l: String(l), c: String(c), v: String(v), n: 3 } });
+      s.msg(candle(stU(15, 0), 60010, 60200, 59990, 60150.5, 777));
+      a.eq(JSON.stringify([lastBar().open, lastBar().high, lastBar().low, lastBar().close, lastBar().volume]), "[60010,60200,59990,60150.5,777]", "the bar itself, volume too");
+      a.eq(header(), fmtPrice(60150.5, 2)); a.ok(ST.streamLive("SNDKUSDC.P")); a.eq(ST.streamTick("SNDKUSDC.P").price, 60150.5);
+      a.eq(pillText(), "LIVE · Hyperliquid stream"); a.eq(F.scheduleInfo().chart.period, 30000, "the poll slows down");
+      const n = state.candles.length;
+      await clock.advance(300); s.msg(candle(stU(15, 5), 60150, 60160, 60140, 60155, 12));
+      a.eq(state.candles.length, n + 1); a.eq(lastBar().volume, 12);
+      await clock.advance(300); s.msg(candle(stU(15, 20), 1, 1, 1, 1, 1));
+      a.eq(state.candles.length, n + 1, "a hole before it"); a.ok(!ST.streamLive("SNDKUSDC.P"), "polled until the bars are there");
+      await clock.advance(300); s.msg(candle(stU(15, 5), 60150, 60170, 60140, 60165, 15)); a.ok(ST.streamLive("SNDKUSDC.P"));
+      // another symbol: 30 bars with the last one 3 bars from the edge
+      const last = state.candles.length - 1;
+      mainView().placeWindow({ from: last + 3 - 30, to: last + 3 }); RAF.flush();
+      Lo.setSymbol("BTCUSDC.P"); await land();
+      const r = mainView().visibleLogicalRange(); a.eq(r.to - r.from, 30, "as many bars"); a.eq(r.to - (state.candles.length - 1), 3, "the same room on the right"); a.eq(state.interval, "5m");
+      a.eq(hs.all.length, 1, "the same socket"); a.eq(JSON.stringify(s.sent.filter(x => x.method !== "ping").slice(-2)), JSON.stringify([sub("unsubscribe", "xyz:SNDK"), sub("subscribe", "BTC")]));
+      s.msg(candle(stU(15, 0), 60010, 60200, 59990, 60100, 5, "BTC")); a.ok(ST.streamLive("BTCUSDC.P"));
+      s.drop(); a.ok(!ST.streamLive("BTCUSDC.P")); a.eq(F.scheduleInfo().chart.period, 10000, "polled again at once");
+      await clock.advance(3000); a.eq(hs.all.length, 2, "and a new socket after the backoff");
+    });
+  });
   t.test("item 26: through the real loader: one socket once BTC-USD's bars are on screen, its one subscribe message; ticks at most 4 a second move the last bar and the header with the watchlist row (the same text, both or neither); a trade past the bar opens the next one with no volume; Yahoo's poll keeps the newer trade; the pill; polling at 30 s, back to 10 s on an error", async a => {
     await streamPage(async ({ env, clock, socks, yahoo, quotes, Lo, ST, SM, W, F, N, header, row, lastBar, land, pillText }) => {
       await W.refreshWatchlist();

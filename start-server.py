@@ -60,6 +60,7 @@ from server.cache import TTLCache  # noqa: E402,F401
 from server.api import (  # noqa: E402,F401
     COOKIE_URL, EDITION_FILE, FRED_BASE, ROUTES, App, read_edition)
 from server.api import YAHOO_BASE as UPSTREAM  # noqa: E402,F401
+from server.hlhistory import Recorder  # noqa: E402
 from server.handler import ChartDeskServer, Handler, make_server  # noqa: E402,F401
 from server.access import CONSOLE_TICKET_TTL_S, TICKET_PREFIX  # noqa: E402
 from server.probe import EXIT_PORT_UNAVAILABLE, app_url, bind_failure_message, probe  # noqa: E402
@@ -135,6 +136,9 @@ def main(argv=None):
     if args.allow_test_dirs:
         print("TEST MODE: --allow-test-dirs; desktop shortcuts go only into the target_dir a "
               "request names", flush=True)
+    # local: the watchlists' perps' 1m candles are saved while the server runs (server/hlhistory.py)
+    if not test and not args.allow_test_dirs:
+        Recorder(httpd.app.hl, httpd.app.store.dir, log=httpd.app.vlog).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

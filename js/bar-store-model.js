@@ -212,7 +212,7 @@ export function tailPlan(bars, view, { nowS, forming = null } = {}){
   if(!fin(p1)) return null;
   const iv = view.interval, lim = HISTORY_DAYS[iv];
   if(lim != null && p1 < nowS - lim * DAY_S + 3600) return null;
-  if(iv === "1m" && nowS - p1 > 7 * DAY_S - 3600) return null;
+  if((iv === "1m" || iv === "3m") && nowS - p1 > 7 * DAY_S - 3600) return null;
   const span = view.span;
   if(span && span !== "max" && (nowS - p1) / DAY_S >= spanDays(span) * 0.8) return null;
   return { period1: Math.floor(p1), period2: TAIL_END, overlap, overlapTime: bars[overlap].time };

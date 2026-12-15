@@ -27,10 +27,10 @@ import { renderIntervalButtons, renderRangeButtons, renderTypeBtn } from "./tool
 import { compareFollow, compareTick } from "./compare.js";   // item 20
 import { parseCandles, liveRangeFor, mergeLive, sameLiveTick, liveMeta, liveTrade, fillBucket, fillFor, refill, uncarryDay, lackBucket } from "./candles.js";
 import { splitAfterTail, DISK_WAIT_MS } from "./bar-store-model.js";   // item 27: the tail after a disk paint
-import { loadSpan, spanWindow, rangeLogical, keptLogical, windowBack, keepShown, laterHeld, mergeEvents, prependBars, scaleDividends, addedEvents } from "./history-model.js";   // item 18
+import { loadSpan, spanWindow, rangeLogical, keptLogical, zoomOf, zoomLogical, windowBack, keepShown, laterHeld, mergeEvents, prependBars, scaleDividends, addedEvents } from "./history-model.js";   // item 18
 import { historyShown } from "./history.js";   // item 18: the backfill follows the bars on screen
 import { normPrefs } from "./prefs.js";
-import { dateStr, tradeDateRule } from "./time.js";
+import { dateStr, tradeDateRule, IV_SECONDS } from "./time.js";
 import { periodKey } from "./indicators.js";                 // final audit A6: the rows' newest trade date
 import { refDue, refRange, withoutEveningRow, RETRY_MS as REF_RETRY_MS, LACK_RETRY_MS } from "./period-ref.js";
 import { renderScaleButtons } from "./scale.js";
@@ -103,6 +103,7 @@ const LAYER = Symbol("loader");
 const my = inst => inst.layer(LAYER, () => ({
   lastFit: true,             // fit of the last ordinary load, replayed by a retry
   lastCarry: false,          // item 19 fix round 1: its carry (the EXT toggle), replayed with it
+  lastZoom: null,            // local: the zoom another symbol keeps (showSymbol), replayed with it
   lastKeep: null,            // item 18: its kept time window (an interval change), replayed with it
   shownView: null,           // the request whose answer is in the model's candles / meta
   shownEvents: null,         // item 50: that answer's dividends/splits (they go into the cache with it)
@@ -244,6 +245,7 @@ function placement(inst, place, view, cs){
     return r || rangeLogical(view.range, cs, view.interval, rightOffsetNow());
   }
   // item 18: an interval change keeps the dates in view where the new bars have them (place.keep, a time window)
+  if(place.zoom){ const r = zoomLogical(place.zoom, cs, rightOffsetNow()); if(r) return r; }   // local: another symbol, the same zoom
   if(place.keep){ const r = keptLogical(place.keep, cs, view.interval, rightOffsetNow()); if(r) return r; }
   // item 18: "fit" is the range's window over the bars (they may hold more: 1Y on D loads two years)
   return place.fit || place.keep ? rangeLogical(view.range, cs, view.interval, rightOffsetNow()) : null;
@@ -614,7 +616,7 @@ function paintCached(inst, entry, view, seq, place, t0, source, short = false){
   // this placement, which says when the library shows it and whether anything was placed since (the frame after the
   // paint read the new chart's own range, so a boot paint's revalidation took its own window for a move)
   const pl = range ? inst.view.placement() : null;
-  L.paintPlaced = { seq, range, byRange: !!place.fit && !place.carry && !place.keep, id: pl && pl.current ? pl.id : null };
+  L.paintPlaced = { seq, range, byRange: !!place.fit && !place.carry && !place.keep && !place.zoom, id: pl && pl.current ? pl.id : null };
   if(source === "disk") diskStats.painted++;
   noteSwitch(inst, t0, source, view);
   // the pill's age is the copy's; it reads "cached → live" once the revalidation is out (loadChart)
@@ -991,9 +993,9 @@ export async function loadChart(fit=true, opts={}){
   // server back): it shows the bar and "Checking…", where the scheduler's own retries show nothing
   const manual = retry && !!opts.manual;
   const t0 = Number.isFinite(opts.t0) ? opts.t0 : performance.now();
-  let carry = !!opts.carry && !quiet, keep = quiet ? null : opts.keep || null;
-  if(retry){ fit = L.lastFit; carry = L.lastCarry; keep = L.lastKeep; } else if(!quiet){ L.lastFit = fit; L.lastCarry = carry; L.lastKeep = keep; }
-  const place = { fit, carry, keep };
+  let carry = !!opts.carry && !quiet, keep = quiet ? null : opts.keep || null, zoom = quiet ? null : opts.zoom || null;
+  if(retry){ fit = L.lastFit; carry = L.lastCarry; keep = L.lastKeep; zoom = L.lastZoom; } else if(!quiet){ L.lastZoom = zoom; L.lastFit = fit; L.lastCarry = carry; L.lastKeep = keep; }
+  const place = { fit, carry, keep, zoom };
   dropHalfMade(inst);                                       // item 37 fix round 1: another symbol's points half placed, its measure
   rememberShown(inst);                                      // item 50: the view being left, as it is now
   // item 25: a FRED series has no intraday bars, whatever chose the view (the start view, Import, another symbol's)
@@ -1508,7 +1510,7 @@ function slowFollow(inst){
     (false: another view, a load in flight, a hidden page, every tick older than the forming bar). `placed(tick)`
     (stream.js) hears the trade put on the bars before anything is repainted (the alerts the row's repaint evaluates read it). */
 export function applyTicks(inst, sym, ticks, placed = null){
-  const L = my(inst), m = inst.model, active = isActive(inst);
+  const m = inst.model;
   if(document.hidden || !m.candles.length || !inst.view.hasChart() || !m.meta) return false;
   const key = viewKey(m), k = String(sym ?? "").toUpperCase();
   if(!liveMergeAllowed(m, key) || String(key.sym).toUpperCase() !== k || String(m.meta.symbol ?? "").toUpperCase() !== k) return false;
@@ -1518,11 +1520,17 @@ export function applyTicks(inst, sym, ticks, placed = null){
   // the header's price and its time (headerFigures: the newer of the meta's and the held quote's)
   m.meta.regularMarketPrice = last.price;
   m.meta.regularMarketTime = Math.floor(last.ts);
-  inst.view.tickBars(mergeLive(cs, bars));                  // update() on every series, indicator tails only
+  const putOn = mergeLive(cs, bars);
   // fix round 1: a bar the trades closed (the one before, and any they opened and closed in this batch) is not
   // Yahoo's own row of it yet: `live` until Yahoo's answer taken after its end replaced it (refreshLive,
   // stream-model.js settleClosed), so item 27's record never takes it for final meanwhile (bar-store-model.js formingFrom)
   for(let i = Math.max(0, n0 - 1); i < cs.length - 1; i++) if(!cs[i].live) cs[i] = { ...cs[i], live: true };
+  return ticked(inst, key, putOn, bars, last, placed, n0, t0);
+}
+/** The end of a stream's tick, Coinbase's or Hyperliquid's: the merged bars `putOn` drawn, the figures that follow. */
+function ticked(inst, key, putOn, bars, last, placed, n0, t0){
+  const L = my(inst), cs = inst.model.candles, active = isActive(inst);
+  inst.view.tickBars(putOn);                                // update() on every series, indicator tails only
   L.streamHeld = holdTicks(L.streamHeld, streamViewId(key), bars, last);
   if(typeof placed === "function") placed(last);
   renderLegend(inst, cs[cs.length - 1]);
@@ -1539,6 +1547,24 @@ export function applyTicks(inst, sym, ticks, placed = null){
   if(cs.length > n0 && (since >= LIVE_SAVE_MS || since < 0)) persistShown(inst);   // item 27, as a poll's new bars
   return true;
 }
+/** Local: Hyperliquid's candles `rows` ([{ts, open, high, low, close, volume}], ascending, the last one forming) of `sym` at
+    `interval` onto chart `inst` (js/hl-stream.js). They are the bars themselves, volume included, so they replace what
+    is on screen; on D / W / M only the trade `tick` is taken. False when they do not go on: another view, a load in flight,
+    or a hole before them (the poll brings what is missing). */
+export function applyHlBars(inst, sym, interval, rows, tick, placed = null){
+  const m = inst.model;
+  if(document.hidden || !m.candles.length || !inst.view.hasChart() || !m.meta) return false;
+  const key = viewKey(m), k = String(sym ?? "").toUpperCase();
+  if(key.iv !== interval) return false;
+  if(!isIntraday(m)) return applyTicks(inst, sym, [tick], placed);
+  if(!liveMergeAllowed(m, key) || String(key.sym).toUpperCase() !== k || String(m.meta.symbol ?? "").toUpperCase() !== k) return false;
+  const t0 = performance.now(), cs = m.candles, n0 = cs.length, lastBar = cs[n0 - 1];
+  const bars = rows.filter(r => r.ts >= lastBar.ts).map(r => ({ time: r.ts, ...r }));      // (a perp's clock is UTC: server/hyperliquid.py)
+  if(!bars.length || bars[0].ts > lastBar.ts + IV_SECONDS[interval]) return false;
+  m.meta.regularMarketPrice = tick.price;
+  m.meta.regularMarketTime = Math.floor(tick.ts);
+  return ticked(inst, key, mergeLive(cs, bars), bars, tick, placed, n0, t0);
+}
 /** What js/stream.js asks of the charts (registered here; a test puts it back with setStreamSink(streamSink)): the
     ticks of `sym` go onto every chart showing it (`placed` heard once, for the first); what the stream follows is the
     active chart's view. */
@@ -1548,9 +1574,15 @@ export const streamSink = {
     for(const inst of chartsShowing(sym)) if(applyTicks(inst, sym, ticks, ok ? null : placed)) ok = true;
     return ok;
   },
+  /** Local: js/hl-stream.js's candles, onto every chart showing that symbol at that interval. */
+  bars(sym, interval, rows, tick, placed = null){
+    let ok = false;
+    for(const inst of chartsShowing(sym)) if(inst.model.interval === interval && applyHlBars(inst, sym, interval, rows, tick, ok ? null : placed)) ok = true;
+    return ok;
+  },
   shown(){ const inst = activeChart(), m = inst?.model; return m ? { meta: m.meta, hasBars: m.candles.length > 0 && inst.view.hasChart() } : { meta: null, hasBars: false }; },
   /** Item 39 part 2: every chart on the page (the layout's cells: their pairs ride on the same socket). */
-  all(){ const act = activeChart(); return charts().map(c => ({ symbol: c.model.symbol, meta: c.model.meta, hasBars: c.model.candles.length > 0 && c.view.hasChart(), active: c === act })); },
+  all(){ const act = activeChart(); return charts().map(c => ({ symbol: c.model.symbol, interval: c.model.interval, meta: c.model.meta, hasBars: c.model.candles.length > 0 && c.view.hasChart(), active: c === act })); },
 };
 setStreamSink(streamSink);
 /** Tests: what the stream holds over a Yahoo answer on chart `inst` (default: the active chart). */
@@ -1609,10 +1641,19 @@ export function setSymbol(sym, opts = {}){
   showSymbol(inst, sym, opts);
   for(const c of linked) showSymbol(c, sym, opts);
 }
+/** Local: the zoom another symbol is to keep, TradingView's way: the bars on screen's, or, while their window is still to
+    be shown (the library takes it a frame later), the one placed. */
+function zoomNow(inst){
+  const L = my(inst), m = inst.model;
+  if(!m.candles.length || !L.shownView || L.shownView.interval !== m.interval || L.shownView.range !== m.range || !inst.view.hasChart()) return null;
+  const p = inst.view.placement?.(), pending = p && p.current && !p.at;
+  if(pending && p.range === "fit") return L.lastZoom;
+  return zoomOf(pending ? p.range : inst.view.askedRange(), m.candles);
+}
 function showSymbol(inst, sym, opts){
   const m = inst.model, active = isActive(inst);
   if(sym === m.symbol) return;
-  const was = m.symbol, base = nextBase(m);
+  const was = m.symbol, base = nextBase(m), iv = m.interval, zoom = zoomNow(inst);
   m.symbol = sym;
   if(active) streamFollow();           // item 26: the previous pair's Coinbase socket is closed at once
   fitSymbolView(inst, base, was);      // item 25: a FRED series has no intraday bars
@@ -1631,6 +1672,6 @@ function showSymbol(inst, sym, opts){
     resetLastShownPrice();
     markActiveRow(sym);
   }
-  loadChart(true, { t0: opts.t0, repeat: !!opts.repeat, chart: inst });
+  loadChart(true, { t0: opts.t0, repeat: !!opts.repeat, chart: inst, zoom: m.interval === iv && !isFred(sym) && !isFred(was) ? zoom : null });
   if(active) persistView();            // item 50: saved after the paint, never in front of it
 }

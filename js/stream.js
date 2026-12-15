@@ -36,6 +36,8 @@ import { setPref } from "./toolbar.js";
 import { COINBASE_WS, TICK_MIN_MS, STALL_MS, CONNECT_MS, HEALTHY_MS, OPEN_GAP_MS, SETTLE_MS, subscribeMessage, unsubscribeMessage, parseMessage, outOfOrder,
          createTickGate, reconnectDelay, streamWant, streamLine } from "./stream-model.js";
 
+import { hlFollow, hlLive, hlTick, hlView, resetHlForTests } from "./hl-stream.js";   // local: the perps' candles (Hyperliquid)
+
 const K = s => String(s ?? "").trim().toUpperCase();
 const pageHidden = () => typeof document !== "undefined" && !!document.hidden;
 /* The page's own WebSocket (window.WebSocket): none outside a browser page (Node's test pages have none, so a test never
@@ -102,6 +104,7 @@ function want(){
 /** Bring the socket in line with what the chart shows (cheap; called on every view change, every heartbeat of
     feed.js, on visibility and setting changes). */
 export function streamFollow(){
+  hlFollow(sink, changed);                                       // local: a perp on a chart: Hyperliquid's own socket
   const w = want(), p = w.product, sym = w.symbol;
   if(st.settled !== sym) st.settled = null;                      // another symbol on the chart: it settles anew
   // item 39 part 2: the pair made the primary is already on the socket (another cell's): the two swap roles
@@ -340,11 +343,12 @@ const extraOf = sym => { const k = K(sym); for(const x of st.extras.values()) if
 
 /** True while the stream delivers ticks for `sym` (feed.js: the chart's Yahoo poll slows to STREAM_POLL_MS). Item 39
     part 2: the primary pair's, or another cell's pair that has delivered on the socket. */
-export const streamLive = sym => (st.status === "live" && !!st.sock && st.symbol === K(sym))
+export const streamLive = sym => hlLive(sym) || (st.status === "live" && !!st.sock && st.symbol === K(sym))
   || (!!st.sock && st.status !== "waiting" && extraOf(sym)?.liveSince != null);
 /** The last tick handed to the chart for `sym` while the stream delivers ({price, ts: the trade's (s), at: when it
     came (ms)}), else null (alerts.js reads it as the chart symbol's newest price). */
 export const streamTick = sym => {
+  if(hlLive(sym)) return hlTick(sym);
   if(!streamLive(sym)) return null;
   const t = st.symbol === K(sym) ? st.lastTick : extraOf(sym)?.lastTick;
   return t ? { ...t } : null;
@@ -360,6 +364,8 @@ export function streamInfo(now = Date.now()){
 }
 /** What the feed pill shows of the stream: {live: "LIVE · Coinbase stream" applies, line: the tooltip's line}. */
 export function streamView(now = Date.now()){
+  const hl = hlView(chartSymbol(), now);
+  if(hl) return hl;
   const info = streamInfo(now);
   return { live: streamLive(chartSymbol()), line: streamLine(info, now) };
 }
@@ -372,8 +378,8 @@ let started = false;
 export function initStream(){
   if(started) return;
   started = true;
-  registerSetting({ section: "data", id: "cryptoStream", order: 35, label: "Real-time crypto (Coinbase)", kind: "toggle",
-    hint: "Crypto pairs Coinbase lists (BTC-USD, ETH-USD, SOL-USD…) move with every trade from Coinbase's public feed (no key). The volume stays Yahoo Finance's. Off: polled from Yahoo Finance like everything else",
+  registerSetting({ section: "data", id: "cryptoStream", order: 35, label: "Real-time crypto (Coinbase, Hyperliquid)", kind: "toggle",
+    hint: "Crypto pairs Coinbase lists (BTC-USD, ETH-USD, SOL-USD…) move with every trade from Coinbase's public feed (no key). The volume stays Yahoo Finance's. Perps (SNDKUSDC.P) move with Hyperliquid's own candles, volume included. Off: polled like everything else",
     get: () => prefs().cryptoStream !== false, set: v => setPref("cryptoStream", !!v), defaultValue: PREF_DEFAULTS.cryptoStream });
   if(typeof document !== "undefined" && typeof document.addEventListener === "function")
     document.addEventListener("visibilitychange", () => streamFollow());
@@ -381,6 +387,7 @@ export function initStream(){
 }
 /** Tests: forget everything (a fresh page: initStream may run again on it); the socket factory goes back to the page's. */
 export function resetStreamForTests(){
+  resetHlForTests();
   started = false;
   shutSocket();
   clearExtras();

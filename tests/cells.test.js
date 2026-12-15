@@ -52,7 +52,7 @@ export default function(t){
       u(1, ["interval", "symbol", "symbol", "time"], v(" LYR ", "5m", "5d", true), { interval: "  Yahoo said no  ", symbol: 7, time: "x" }),
       u(1, ["symbol"], v("DUP")),                                         // a second one for cell 1
       u(3, ["symbol"], v("PAST")),                                        // no such cell (3 shown: 0..2)
-      u(0, [], v("NOKIND")), u(0, ["symbol"], v("")), u(0, ["symbol"], v("X", "2h")), u(0, ["symbol"], v("X", "constructor")),
+      u(0, [], v("NOKIND")), u(0, ["symbol"], v("")), u(0, ["symbol"], v("X", "7h")), u(0, ["symbol"], v("X", "constructor")),
       u(0, ["symbol"], v("X", "1d", "1 year")), u(0, ["symbol"], { symbol: "X".repeat(41), interval: "1d", range: "1y" }), u(1.5, ["symbol"], v("X")),
       u(2, ["symbol"], v("LYS", "1d", "1y"), { symbol: "Z".repeat(400) }),
     ] });

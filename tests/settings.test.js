@@ -31,7 +31,7 @@ export default function(t){
     a.eq(normPrefs({ alertVolume: -3 }).alertVolume, 0);
     a.eq(normPrefs({ sound: "yes", alertNotify: 1, alertFlash: false }).sound, true, "not a boolean: the default");
     a.eq(normPrefs({ alertFlash: false }).alertFlash, false);
-    const odd = normPrefs({ watermark: "huge", grid: 3, candleWicks: "no", thousands: 0, openWith: "first", defaultInterval: "2h",
+    const odd = normPrefs({ watermark: "huge", grid: 3, candleWicks: "no", thousands: 0, openWith: "first", defaultInterval: "7h",
                             defaultRange: "forever", rightOffset: "abc", crosshair: "laser", scaleTop: -5, scaleBottom: 99, polling: "turbo" });
     a.eq(JSON.stringify(odd), JSON.stringify({ ...PREF_DEFAULTS, scaleTop: 0, scaleBottom: 40 }), "unknown values: defaults; numbers: clamped");
     a.eq(normPrefs({ rightOffset: "12" }).rightOffset, 12, "numeric text");

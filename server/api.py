@@ -21,6 +21,8 @@ import urllib.parse
 from . import VERSION, access
 from .cache import TTLCache, Served, error_body, is_failure
 from .hyperliquid import HL_INFO, Hyperliquid, handle as hl_handle
+from .hlhistory import History
+from .intervals import DERIVED, combine as derived
 from .upstream import TOOL_UA, ClockOffset, CrumbManager, CrumbUnavailable, UpstreamError
 
 YAHOO_BASE = "https://query1.finance.yahoo.com/"
@@ -402,7 +404,11 @@ def combine_spark(parts):
 def r_chart(qs, now):
     q = Query(qs, {"symbol", "interval", "range", "period1", "period2", "prepost"})
     sym = q.symbol()
-    iv = q.choice("interval", INTERVALS)
+    iv = want = q.choice("interval", INTERVALS | frozenset(DERIVED))
+    step = 0
+    if iv in DERIVED:          # local addition: 3m, 2h, 4h, 12h are joined from Yahoo's own bars (server/intervals.py)
+        iv, step = DERIVED[iv]
+    lo = hi = None
     prepost = q.flag("prepost")
     if q.has("range"):
         if q.has("period1") or q.has("period2"):
@@ -415,12 +421,16 @@ def r_chart(qs, now):
             raise BadRequest("range, or period1 and period2, is required")
         if p1 >= p2:
             raise BadRequest("period1 must be before period2")
+        if step:               # a bar more on both sides, so the first and the last bar kept are whole
+            lo, hi = p1, p2
+            p1, p2 = max(MIN_CHART_EPOCH, p1 - step), min(MAX_EPOCH, p2 + step)
         window = [("period1", p1), ("period2", p2)]
         # the window still holds the bar that is forming now (plus 10 min of clock slack)
         ttl = TTL_CHART_LIVE if p2 + IV_SECONDS[iv] + 600 >= now else TTL_CHART_PAST
     params = window + [("interval", iv), ("includePrePost", "true" if prepost else "false"),
                        ("events", "div,split")]
-    return Plan("chart", "yahoo", f"v8/finance/chart/{qsym(sym)}?" + urllib.parse.urlencode(params), ttl)
+    plan = Plan("chart", "yahoo", f"v8/finance/chart/{qsym(sym)}?" + urllib.parse.urlencode(params), ttl)
+    return Multi([plan], derived(want, lo, hi)) if step else plan
 
 
 def r_quote(qs, now):
@@ -712,7 +722,8 @@ class App:
         self.bases = {"yahoo": yahoo_base, "fred": fred_base}
         self.cache = cache if cache is not None else TTLCache()
         # local addition: Hyperliquid perpetuals (server/hyperliquid.py) in Yahoo's shapes
-        self.hl = Hyperliquid(client, self.cache, clock, base=hl_base, log=self.vlog, yahoo_splits=self._yahoo_splits)
+        self.hl = Hyperliquid(client, self.cache, clock, base=hl_base, log=self.vlog, yahoo_splits=self._yahoo_splits,
+                              history=History(userdata_dir) if userdata_dir else None)
         self.verbose = verbose
         self._print = log or (lambda line: print(line, flush=True))
         self.crumbs = CrumbManager(client, cookie_url, yahoo_base + "v1/test/getcrumb",

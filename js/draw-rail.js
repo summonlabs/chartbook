@@ -36,7 +36,7 @@ export const TOOLS = Object.freeze({
   ray: { name: "Ray", tip: "Ray: from a point through a second one, on to the edge (two clicks)", lbl: "Ray" },
   extended: { name: "Extended line", tip: "Extended line: through two points, both ways (two clicks)", lbl: "Extended line" },
   hray: { name: "Horizontal ray", tip: "Horizontal ray: from a bar's price to the right (one click)", lbl: "Horizontal ray" },
-  vline: { name: "Vertical line", tip: "Vertical line at a bar (one click)", lbl: "Vertical line" },
+  vline: { name: "Vertical line", tip: "Vertical line at a bar (one click)", cmd: "tool.vline.key", lbl: "Vertical line" },
   hline: { name: "Horizontal price line", tip: "Horizontal price line (one click on the chart)", lbl: "Price line", cmd: "tool.hline.key" },
   fib: { name: "Fibonacci retracement", tip: "Fibonacci retracement: click the move's start, then its end", lbl: "Fibonacci", cmd: "tool.fib.key" },
   channel: { name: "Parallel channel", tip: "Parallel channel: two clicks for its line, a third for its width", lbl: "Channel" },

@@ -324,7 +324,7 @@ function notesFor(cp, wp){
     const what = cp.period > CHART_MS.extended ? "checking for the official close" : "final bars";
     chart = `${cp.closedCurrent ? "" : "market closed, "}${what} · ${every(cp.period)}`;
   }
-  else if(cp.streamed) chart = `streamed from Coinbase · Yahoo Finance ${every(cp.period)}`;   // item 26
+  else if(cp.streamed) chart = `streamed from ${streamView(Date.now()).name ? "Hyperliquid · bars checked" : "Coinbase · Yahoo Finance"} ${every(cp.period)}`;   // item 26
   else chart = `${SESSION_WORDS[cp.session.state] || cp.session.state} · ${every(cp.period)}`;
   const watch = (!wp.open ? `no market in session · ${every(wp.period)}`
     : `${wp.open} of ${wp.total} in session · ${every(wp.period)}${wp.open < wp.total ? ", closed markets every 5m" : ""}`)

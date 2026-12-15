@@ -30,7 +30,7 @@ import { parseCandles } from "./candles.js";
 import { activeChart, forEachChart, channelOf } from "./chart-instance.js";
 import { viewShown, prependShown, rightOffsetNow, diskOlder, shortShown } from "./loader.js";
 import { chunkWindow, atDataStart, monthlyCut, wantsOlder, windowCovered, windowStartTs, rangeLogical, dateTarget, dateTargetTs, centreOn,
-         HISTORY_DAYS, EARLIEST_TS } from "./history-model.js";
+         historyDays, EARLIEST_TS } from "./history-model.js";
 import { hasExtendedPeriods, markExtended } from "./extended.js";
 import { offsetFnFor, dateStr } from "./time.js";
 import { isFred } from "./userdata.js";
@@ -40,7 +40,8 @@ import { modalOpened, modalClosed, trapTab } from "./modal.js";
 import { setTip } from "./tooltip.js";
 import { fmtDayKey } from "./format.js";
 
-const IV_WORDS = { "1m": "1-minute", "5m": "5-minute", "15m": "15-minute", "30m": "30-minute", "60m": "1-hour" };
+const IV_WORDS = { "1m": "1-minute", "5m": "5-minute", "15m": "15-minute", "30m": "30-minute", "60m": "1-hour",
+                   "3m": "3-minute", "2h": "2-hour", "4h": "4-hour", "12h": "12-hour" };
 /** How many requests one reach back may make (1m: a 7-day chunk at a time over 30 days). */
 const REACH_MAX = 6;
 /** After a failed chunk the next try waits this long (a pan does not hammer an outage). */
@@ -84,7 +85,7 @@ export function historyShown(inst){
 function startNow(inst, v){
   if(isFred(v.symbol) || v.span === "max") return true;
   const m = inst.model, b = m.candles[0];
-  return !!b && atDataStart({ interval: v.interval, firstTs: b.ts, nowS: nowS(), firstTrade: m.meta?.firstTradeDate });
+  return !!b && atDataStart({ symbol: v.symbol, interval: v.interval, firstTs: b.ts, nowS: nowS(), firstTrade: m.meta?.firstTradeDate });
 }
 /** Chart `inst`'s visible range changed (main.js rangeChange, once per frame): older bars when few are left of it.
     Item 27 fix round 2: not while the bars are a saved copy shorter than the view's span (loader.js shortShown: its
@@ -107,7 +108,7 @@ export async function loadOlder(inst, { target = null } = {}){
   if(!v || keyOf(v) !== cur.key || cur.start || cur.busy) return 0;
   const first = m.candles[0];
   if(startNow(inst, v)){ cur.start = true; paintNote(inst); return 0; }
-  const w = chunkWindow({ interval: v.interval, firstTs: first.ts, nowS: nowS(), target });
+  const w = chunkWindow({ symbol: v.symbol, interval: v.interval, firstTs: first.ts, nowS: nowS(), target });
   if(!w){ cur.start = true; paintNote(inst); return 0; }
   const seq = cur.seq;
   cur.busy = true; paintNote(inst);
@@ -241,7 +242,7 @@ export async function goToDate(inst, day){
   return { ok: true, note };
 }
 const dayWords = b => !b ? "" : fmtDayKey(typeof b.time === "string" ? b.time : dateStr(b.time), { weekday: false, year: true });
-const limitWords = iv => HISTORY_DAYS[iv] ? ` (${IV_WORDS[iv] || ivLabel(iv)} bars go back ${HISTORY_DAYS[iv]} days)` : "";
+const limitWords = (iv, sym) => historyDays(iv, sym) ? ` (${IV_WORDS[iv] || ivLabel(iv)} bars go back ${historyDays(iv, sym)} days)` : "";
 /** Fix round 2: the words for the first bar on screen as the start: "Start of available data" (with an intraday
     interval's limit), or, for M bars that start well after the symbol's first trade (Yahoo's monthly series reaches
     1985 at the earliest: history-model.js monthlyCut), "Start of monthly bars" and how far D and W go back. */
@@ -249,7 +250,7 @@ function startWords(inst, v){
   const b = inst.model.candles[0], ft = inst.model.meta?.firstTradeDate;
   if(b && monthlyCut({ interval: v.interval, firstTs: b.ts, firstTrade: ft }))
     return { lead: "Start of monthly bars", day: dayWords(b), tail: ` (daily and weekly bars go back to ${fmtDayKey(dateStr(ft), { weekday: false, year: true })})` };
-  return { lead: "Start of available data", day: dayWords(b), tail: limitWords(v.interval) };
+  return { lead: "Start of available data", day: dayWords(b), tail: limitWords(v.interval, v.symbol) };
 }
 
 /* ---- the note in a chart's main pane ---- */

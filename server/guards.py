@@ -53,9 +53,10 @@ MAX_SEGMENT = 32
 # which a CSP does not restrict, so they need nothing here.
 THUMB_ORIGIN = "https://s.yimg.com"
 STREAM_ORIGIN = "wss://ws-feed.exchange.coinbase.com"
+HL_STREAM_ORIGIN = "wss://api.hyperliquid.xyz"     # local addition: the perps' live candles (js/hl-stream.js)
 APP_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
            f"img-src 'self' data: blob: {THUMB_ORIGIN}; font-src 'self'; "
-           f"connect-src 'self' {STREAM_ORIGIN}; "
+           f"connect-src 'self' {STREAM_ORIGIN} {HL_STREAM_ORIGIN}; "
            "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
 # security pass: no page may put the app in a frame (clickjacking): frame-ancestors above plus
 # X-Frame-Options on every response; answers of the data routes are JSON and get DATA_CSP.

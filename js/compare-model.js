@@ -156,7 +156,7 @@ export function alignCloses(main, src, intraday){
 export function barSpan(interval){
   const m = /^(\d+)m$/.exec(interval || "");
   if(m) return +m[1] * 60;
-  return { "1h": 3600, "60m": 3600, "90m": 5400, "1d": 86400, "1wk": 7 * 86400, "1mo": 31 * 86400 }[interval] || 86400;
+  return { "1h": 3600, "60m": 3600, "90m": 5400, "2h": 7200, "4h": 14400, "12h": 43200, "1d": 86400, "1wk": 7 * 86400, "1mo": 31 * 86400 }[interval] || 86400;
 }
 /** Does a compare symbol's quote `last` ({price, ts}: its regularMarketTime, seconds) give the
     value at the main symbol's last bar `mainLast`? Only when it is newer than the compare's chart

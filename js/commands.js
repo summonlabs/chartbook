@@ -102,9 +102,11 @@ function toggleLog(){
   say(log ? "Regular price scale." : "Logarithmic price scale.");
 }
 const IV_NAMES = { "1m": "1-minute bars", "5m": "5-minute bars", "15m": "15-minute bars", "30m": "30-minute bars", "60m": "1-hour bars",
+                   "3m": "3-minute bars", "2h": "2-hour bars", "4h": "4-hour bars", "12h": "12-hour bars",
                    "1d": "Daily bars", "1wk": "Weekly bars", "1mo": "Monthly bars" };
 /** The codes typed for an interval, the one shown first. */
 const IV_CODES = { "1m": ["1", "1m"], "5m": ["5", "5m"], "15m": ["15", "15m"], "30m": ["30", "30m"], "60m": ["60", "60m", "1h"],
+                   "3m": ["3", "3m"], "2h": ["120", "2h"], "4h": ["240", "4h"], "12h": ["720", "12h"],   // local: TradingView's codes
                    "1d": ["D", "1D"], "1wk": ["W", "1W", "1wk"], "1mo": ["M", "1M", "1mo"] };
 
 /** The keys that move the chart: not from the drawer over it, and up, down, Home and End not from the sidebar's panel
@@ -119,6 +121,9 @@ function onChart(e){
   return !t.closest("#drawer") && !(/^(ArrowUp|ArrowDown|Home|End)$/.test(e.key) && t.closest("#sidePanel"));
 }
 
+/** Local: the arrows walk the watchlist wherever the focus is, as in TradingView, but the drawer's table keeps its own. */
+const offDrawer = e => !/^Arrow/.test(e?.key || "") || !e.target?.closest?.("#drawer");
+
 function registerKeys(){
   const C = registerCommand;
   /* Everywhere */
@@ -128,8 +133,8 @@ function registerKeys(){
   C({ id: "esc", label: "Close what is open; put the drawing tool down; give a drag up; put the selected drawing down", group: "Everywhere", keys: ["Escape"] });
   /* Symbol */
   C({ id: "search.type", label: "Symbol search (or click the symbol)", group: "Symbol", gesture: "Type any letter" });
-  C({ id: "watch.prev", label: "Previous symbol of the watchlist", group: "Symbol", keys: [","], repeat: true, run: c => step(-1, c) });
-  C({ id: "watch.next", label: "Next symbol of the watchlist", group: "Symbol", keys: ["."], repeat: true, run: c => step(1, c) });
+  C({ id: "watch.prev", label: "Previous symbol of the watchlist", group: "Symbol", keys: ["ArrowUp", ","], repeat: true, when: offDrawer, run: c => step(-1, c) });
+  C({ id: "watch.next", label: "Next symbol of the watchlist", group: "Symbol", keys: ["ArrowDown", "."], repeat: true, when: offDrawer, run: c => step(1, c) });
   /* Interval */
   INTERVALS.forEach(([label, iv]) => C({ id: "interval." + iv, label: IV_NAMES[iv] || `${label} bars`, group: "Interval", keywords: `interval ${label}`,
     typed: IV_CODES[iv] || [], checked: () => cm().interval === iv, run: () => { showChartView(); chooseInterval(iv); } }));
@@ -139,16 +144,16 @@ function registerKeys(){
   pan("chart.forward", "Pan one bar forward", ["ArrowRight"], 1);
   pan("chart.pageBack", "Pan a page back", ["Ctrl+ArrowLeft"], -1, { page: true });
   pan("chart.pageForward", "Pan a page forward", ["Ctrl+ArrowRight"], 1, { page: true });
-  C({ id: "chart.zoomIn", label: "Zoom in", group: "Chart", keys: ["ArrowUp"], repeat: true, when: onChart, run: () => { onActive(c => c.view.zoomBars(1)); } });
-  C({ id: "chart.zoomOut", label: "Zoom out", group: "Chart", keys: ["ArrowDown"], repeat: true, when: onChart, run: () => { onActive(c => c.view.zoomBars(-1)); } });
+  C({ id: "chart.zoomIn", label: "Zoom in", group: "Chart", keys: ["Ctrl+ArrowUp"], repeat: true, when: onChart, run: () => { onActive(c => c.view.zoomBars(1)); } });
+  C({ id: "chart.zoomOut", label: "Zoom out", group: "Chart", keys: ["Ctrl+ArrowDown"], repeat: true, when: onChart, run: () => { onActive(c => c.view.zoomBars(-1)); } });
   // item 18: Home goes to the start of available data (older bars asked first), not only of the bars loaded
   // local: TradingView's Alt+R: the default bar width, the latest bar at the right edge, every pane's price scale auto-fitted
   C({ id: "chart.reset", label: "Reset the chart view (time and price scales)", group: "Chart", keys: ["Alt+R"], keywords: "reset view fit auto scale zoom default",
       run: () => { onActive(c => { c.view.resetView?.(); }); } });
   C({ id: "chart.first", label: "Jump to the start of the data (earlier bars are loaded first)", group: "Chart", keys: ["Home"], keywords: "oldest start first bar history", when: onChart, run: () => { onActive(c => goToStart(c)); } });
   C({ id: "chart.last", label: "Jump to the last bar", group: "Chart", keys: ["End"], keywords: "latest newest now", when: onChart, run: () => { onActive(c => c.view.jumpTo("last")); } });
-  C({ id: "chart.goto", label: "Go to a date", group: "Chart", keys: ["G"], keywords: "date jump history centre", when: onChart, run: () => { showChartView(); openGoto(); } });   // item 18
-  C({ id: "indicators.menu", label: "Indicators", group: "Chart", keys: ["Alt+I"], keywords: "menu studies", run: () => press("#indBtn") });
+  C({ id: "chart.goto", label: "Go to a date", group: "Chart", keys: ["Alt+G", "G"], keywords: "date jump history centre", when: onChart, run: () => { showChartView(); openGoto(); } });   // item 18
+  C({ id: "indicators.menu", label: "Indicators", group: "Chart", keys: ["Alt+I", "/"], keywords: "menu studies", run: () => press("#indBtn") });
   C({ id: "alert.new", label: "Alert at the last price", group: "Chart", keys: ["Alt+A"], keywords: "new add alarm notification", run: () => openAlertDialog() });
   C({ id: "risk.open", label: "Position size calculator", group: "Chart", keys: ["Alt+P"], keywords: "risk stop target shares", run: () => openRiskDialog() });
   C({ id: "image.save", label: "Save the chart image", group: "Chart", keys: ["Alt+S"], keywords: "screenshot png picture download", run: () => { saveChartImage(); } });
@@ -213,6 +218,7 @@ function registerKeys(){
       run: () => { const s = sel(); if(s) duplicateDrawing(s.chart, s.id); } });
   C({ id: "tool.trend.key", label: "Trend line tool", group: "Drawings", keys: ["Alt+T"], palette: false, run: () => { showChartView(); setTool("trend"); } });
   C({ id: "tool.hline.key", label: "Horizontal line tool", group: "Drawings", keys: ["Alt+H"], palette: false, run: () => { showChartView(); setTool("hline"); } });
+  C({ id: "tool.vline.key", label: "Vertical line tool", group: "Drawings", keys: ["Alt+V"], palette: false, run: () => { showChartView(); setTool("vline"); } });   // local: as in TradingView
   C({ id: "tool.rect.key", label: "Rectangle tool", group: "Drawings", keys: ["Alt+Shift+R"], palette: false, run: () => { showChartView(); setTool("rect"); } });   // local: Alt+R resets the chart, as in TradingView
   C({ id: "tool.fib.key", label: "Fibonacci retracement tool", group: "Drawings", keys: ["Alt+B"], palette: false, run: () => { showChartView(); setTool("fib"); } });
   G("g.measure", "Shift+drag on the chart", "Measure: the price change, %, bars and days (no tool needed; the next click or Escape clears it)");

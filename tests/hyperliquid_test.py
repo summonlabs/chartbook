@@ -4,7 +4,9 @@
 """
 import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 import urllib.parse
 
@@ -12,6 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from server import api as sapi            # noqa: E402
+from server import hlhistory, intervals   # noqa: E402
 from server import hyperliquid as shl     # noqa: E402
 from server import upstream as sup        # noqa: E402
 
@@ -217,6 +220,103 @@ class Routes(unittest.TestCase):
         st, d = call(app, "chart", "symbol=BTCUSDC.P&interval=1d&range=1mo")
         self.assertGreaterEqual(st, 500)
         self.assertIn("error", d)
+
+    def test_weeks_run_monday_to_sunday(self):
+        app, _, _ = make()
+        st, d = call(app, "chart", "symbol=BTCUSDC.P&interval=1wk&range=3mo")
+        r = d["chart"]["result"][0]
+        self.assertEqual(st, 200)
+        self.assertTrue(all((t // 86400 + 3) % 7 == 0 for t in r["timestamp"]))
+        self.assertEqual(r["indicators"]["quote"][0]["volume"][1], 70.0)       # seven days of 10
+
+    def test_new_intervals(self):
+        app, _, _ = make()
+        for iv, s in (("3m", 180), ("2h", 7200), ("4h", 14400), ("12h", 43200)):
+            st, d = call(app, "chart", f"symbol=BTCUSDC.P&interval={iv}&range=5d")
+            ts = d["chart"]["result"][0]["timestamp"]
+            self.assertEqual((st, ts[1] - ts[0]), (200, s), iv)
+
+
+class SavedHistory(unittest.TestCase):
+    """server/hlhistory.py: the watchlists' perps' minutes, and the bars built from them."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.app, _, self.hl = make()
+        self.h = self.app.hl.history = hlhistory.History(self.dir)
+
+    def tearDown(self):
+        self.h.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def minutes(self, t0, n, p=100.0):
+        return [self.hl.candle(t0 + i * 60, p + i % 5, 1.0) for i in range(n)]
+
+    def test_recorder_saves_watched_perps_and_goes_on_from_the_last_minute(self):
+        with open(os.path.join(self.dir, "userdata.json"), "w", encoding="utf-8") as f:
+            json.dump({"watchlists": [{"sections": [{"symbols": ["SPY", "BTCUSDC.P"]}]}]}, f)
+        rec = hlhistory.Recorder(self.app.hl, self.dir)
+        self.assertEqual(rec.once(), 5000)                     # whole minutes only: the forming one is not kept
+        self.assertEqual(self.h.last("BTC"), NOW - 60)
+        rec.once()
+        ask = [q["req"] for q in self.hl.posts if q["type"] == "candleSnapshot"][-1]
+        self.assertEqual((ask["coin"], ask["interval"], ask["startTime"]), ("BTC", "1m", (NOW - 60) * 1000))
+
+    def test_bars_are_built_and_a_bar_cut_by_a_hole_is_left_out(self):
+        t0 = DAY0 - 30 * 86400
+        self.h.save("BTC", self.minutes(t0 + 120, 28), NOW)                    # starts inside the first 5m bar
+        self.h.save("BTC", self.minutes(t0 + 10 * 3600, 10), NOW)
+        got = self.h.bars("BTC", 300, t0, t0 + 86400)
+        self.assertEqual([b["t"] // 1000 - t0 for b in got], [300, 600, 900, 1200, 1500, 36000, 36300])
+        self.assertEqual((got[0]["o"], got[0]["h"], got[0]["l"], got[0]["c"], got[0]["v"]), (103.0, 105.0, 99.0, 102.0, 5.0))
+
+    def test_chart_reaches_before_hyperliquids_own_bars(self):
+        t0 = DAY0 - 30 * 86400                        # 30 days back: Hyperliquid's 1m starts 3.5 days ago
+        self.h.save("BTC", self.minutes(t0, 600), NOW)
+        st, d = call(self.app, "chart", f"symbol=BTCUSDC.P&interval=1m&period1={t0}&period2={t0 + 7 * 86400}")
+        self.assertEqual((st, len(d["chart"]["result"][0]["timestamp"])), (200, 600))
+        self.assertEqual([q for q in self.hl.posts if q["type"] == "candleSnapshot" and q["req"]["interval"] == "1m"], [])
+        a = t0 + 10 * 86400                           # a chunk that falls into a hole brings the saved bars before it
+        st, d = call(self.app, "chart", f"symbol=BTCUSDC.P&interval=1m&period1={a}&period2={a + 7 * 86400}")
+        self.assertEqual(d["chart"]["result"][0]["timestamp"][-1], t0 + 599 * 60)
+
+    def test_saved_bars_take_the_split(self):
+        t0 = SPLIT - 5 * 86400
+        self.h.save("xyz:SNDK", self.minutes(t0, 5, 800.0), NOW)
+        st, d = call(self.app, "chart", f"symbol=SNDKUSDC.P&interval=1m&period1={t0}&period2={t0 + 3600}")
+        self.assertEqual(d["chart"]["result"][0]["indicators"]["quote"][0]["open"][0], 100.0)
+        self.assertIsNotNone(self.h.split_at("xyz:SNDK", SPLIT + 48000))        # remembered
+
+
+class Derived(unittest.TestCase):
+    """server/intervals.py: 3m, 2h, 4h, 12h joined from Yahoo's rows."""
+
+    @staticmethod
+    def result(ts, periods, vol=10):
+        n = len(ts)
+        return {"meta": {"tradingPeriods": periods}, "timestamp": ts, "indicators": {"quote": [{
+            "open": [100 + i for i in range(n)], "high": [101 + i for i in range(n)], "low": [99 + i for i in range(n)],
+            "close": [100.5 + i for i in range(n)], "volume": [vol] * n}]}}
+
+    def test_stock_hours_count_from_the_open(self):
+        o = DAY0 + 52200                                                     # 14:30 UTC = 09:30 New York
+        ts = [o + i * 3600 for i in range(7)]
+        p = [[{"start": o, "end": o + 23400}]]
+        r = intervals.aggregate(self.result(ts, p), "4h")
+        self.assertEqual(r["timestamp"], [o, o + 14400])
+        q = r["indicators"]["quote"][0]
+        self.assertEqual((q["open"], q["high"], q["low"], q["close"], q["volume"]),
+                         ([100, 104], [104, 107], [99, 103], [103.5, 106.5], [40, 30]))
+        self.assertEqual(len(intervals.aggregate(self.result(ts, p), "2h")["timestamp"]), 4)
+        # the closing print stays in the last bar
+        self.assertEqual(intervals.aggregate(self.result(ts + [o + 23400], p), "2h")["timestamp"][-1], o + 21600)
+
+    def test_route_asks_yahoo_a_bar_more(self):
+        app, y, _ = make()
+        call(app, "chart", "symbol=SPY&interval=4h&range=1y")
+        self.assertIn("interval=60m", y.calls[-1])
+        call(app, "chart", f"symbol=SPY&interval=4h&period1={DAY0 - 864000}&period2={DAY0 - 86400}")
+        self.assertIn(f"period1={DAY0 - 864000 - 14400}&period2={DAY0 - 86400 + 14400}", y.calls[-1])
 
 
 if __name__ == "__main__":

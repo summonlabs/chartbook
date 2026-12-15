@@ -4,7 +4,7 @@
 import { INITIAL_SPAN, SPANS, HISTORY_DAYS, MIN_BARS, MAX_WINDOW, spanDays, rangeDays, barDays, canShow, rangeInterval, maxWindowDays,
          loadSpan, spanWindow, addMonths, windowStart, windowCovered, windowStartTs, rangeLogical, shownWindow, keepableWindow, keptLogical,
          windowBack, earliestTs, chunkWindow, atDataStart, monthlyCut, wantsOlder, prependBars, withHistory, mergeEvents, dateTarget, dateTargetTs, centreOn,
-         EARLIEST_TS, BACKFILL_BARS, priceRatio, scalePrices, scaleDividends, joinHistory, addedEvents }
+         EARLIEST_TS, BACKFILL_BARS, priceRatio, scalePrices, scaleDividends, joinHistory, addedEvents, zoomOf, zoomLogical }
   from "../js/history-model.js";
 import { parseCandles, fillBucket, refill, fillFor, firstWeekday } from "../js/candles.js";
 import { RANGES, IV_DEFAULT_RANGE } from "../js/state.js";
@@ -36,8 +36,19 @@ function fiveMin(days){
 }
 
 export default function(t){
+  t.test("local: zoomOf / zoomLogical: another symbol keeps the bar count and the room on the right; a window in the past stays at its date, or comes to the latest bar where the data starts later; perps have no intraday limit", a => {
+    const bars = (n, t0) => Array.from({ length: n }, (_, i) => ({ ts: t0 + i * 60, time: t0 + i * 60 }));
+    const A = bars(500, 0), B = bars(200, 18000), j = JSON.stringify;
+    a.eq(j(zoomLogical(zoomOf({ from: 403, to: 503 }, A), B, 4)), j({ from: 103, to: 203 }));
+    a.eq(j(zoomLogical(zoomOf({ from: 250, to: 350 }, A), B, 4)), j({ from: -50, to: 50 }), "the bar of minute 350");
+    a.eq(j(zoomLogical(zoomOf({ from: 0, to: 100 }, A), B, 4)), j({ from: 103, to: 203 }), "before B's data: the latest bar");
+    a.eq(zoomOf(null, A), null); a.eq(zoomLogical(null, B), null);
+    const now = 1797300000;
+    a.ok(atDataStart({ symbol: "SPY", interval: "1m", firstTs: now - 31 * DAY, nowS: now })); a.ok(!atDataStart({ symbol: "SNDKUSDC.P", interval: "1m", firstTs: now - 31 * DAY, nowS: now }));
+    a.eq(chunkWindow({ symbol: "SNDKUSDC.P", interval: "1m", firstTs: now - 40 * DAY, nowS: now }).period1, now - 47 * DAY);
+  });
   t.test("item 18: spans and ranges in calendar days; which interval can show which range (Yahoo's limits, at least ten bars)", a => {
-    a.eq(json(INITIAL_SPAN), json({ "1m": "2d", "5m": "10d", "15m": "20d", "30m": "30d", "60m": "6mo", "1d": "2y", "1wk": "10y", "1mo": "max" }), "the plan's initial loads");
+    a.eq(json(INITIAL_SPAN), json({ "1m": "2d", "5m": "10d", "15m": "20d", "30m": "30d", "60m": "6mo", "3m": "2d", "2h": "6mo", "4h": "1y", "12h": "2y", "1d": "2y", "1wk": "10y", "1mo": "max" }), "the plan's initial loads");
     for(const [iv, list] of Object.entries(SPANS)) a.ok(list.includes(INITIAL_SPAN[iv]), `${iv}: its initial span is one of its spans`);
     a.near(spanDays("10d"), 14, 1e-9, "Nd counts sessions: 10 sessions are two calendar weeks"); a.near(spanDays("1mo"), 30.44, 1e-9); a.near(spanDays("2y"), 730.5, 1e-9);
     a.eq(spanDays("max"), Infinity); a.eq(spanDays("bogus"), 0);
