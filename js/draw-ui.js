@@ -35,7 +35,6 @@ import { onDrawingsChange, selectedDrawing, selectDrawing, deselectDrawings, dra
 import { TOOL_ICONS } from "./draw-icons.js";
 import { pinnedNotes, setNoteHidden, unpinNote, showEntry, onPinsChange } from "./notes.js";   // item 37 part 2
 import { T } from "./chart.js";
-import { showRange } from "./history.js";
 import { openSettings } from "./settings.js";
 import { openAlertDialog } from "./alerts.js";
 import { showChartView } from "./layout.js";
@@ -395,8 +394,8 @@ function registerMenu(){
       run: ctx => { const t = fmtPrice(ctx.price, prec(ctx.chart, ctx.price)).replace(/,/g, "");
         const ok = navigator.clipboard?.writeText ? navigator.clipboard.writeText(t).then(() => true, () => false) : Promise.resolve(false);
         ok.then(done => toast(done ? `Copied ${t}` : "The clipboard is not available here")); } });
-  R({ id: "reset-view", order: 50, label: () => "Reset view", hint: () => "The range's window, every price scale fitted (Alt+R)",
-      run: ctx => { const inst = ctx.chart || activeChart(); if(!inst) return; showRange(inst, inst.model.range); (inst.view.fitAllPrices || inst.view.fitPrice)?.(); } });   // local: every pane, as Alt+R
+  R({ id: "reset-view", order: 50, label: () => "Reset view", hint: () => "Default bar width at the latest bar, every price scale fitted (Alt+R)",
+      run: ctx => { const inst = ctx.chart || activeChart(); if(!inst) return; inst.view.resetView?.(); } });   // local: as Alt+R
   R({ id: "chart-settings", order: 60, label: () => "Chart settings…", run: () => openSettings("chart") });
   // a drawing's own (ctx.drawing)
   const D = (id, order, label, run, more = {}) => R({ id: "dw-" + id, order, scope: "drawing", label: ctx => label(ctx, drawingById(ctx.chart, ctx.drawing)),

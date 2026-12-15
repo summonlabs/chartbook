@@ -4067,8 +4067,10 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     lastInView: () => !!main && !disposed && lastInView(),
     /** Item 38: fit the price scale to the bars in view; after a drag of the axis: the locked ratio. */
     fitPrice: () => fitPrice(),
-    /** Local (Alt+R): every pane's price scale back to auto-fit, the main one as fitPrice does. */
+    /** Local (Alt+R, TradingView's reset): the default bar width with the latest bar at the right edge (the library's
+        resetTimeScale), and every pane's price scale back to auto-fit, the main one as fitPrice does. */
     fitAllPrices: () => { if(!main || disposed) return; fitPrice(); autoScaleAll(); },
+    resetView: () => { if(!main || disposed) return; main.chart.timeScale().resetTimeScale(); fitPrice(); autoScaleAll(); },
     relock: inChange(() => relock()),
     /** Item 38: the bar i the main series draws when it is not the bar itself (Heikin-Ashi), or null. */
     drawnBar: i => drawn !== bars && drawn[i] ? drawn[i] : null,

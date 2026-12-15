@@ -41,7 +41,7 @@ import { clearCompares } from "./compare.js";
 import { registerSetting, openSettings, settingsRegistry, clearCachedHistory } from "./settings.js";
 import { openDesktopDialog, desktopOffered } from "./desktop.js";
 import { refreshNow } from "./feed.js";
-import { openGoto, goToStart, showRange } from "./history.js";    // item 18; local: showRange for Alt+R
+import { openGoto, goToStart } from "./history.js";    // item 18
 import { getDoc } from "./sync.js";
 import { announceSoon } from "./announce.js";
 import { stepCell, saveLayoutImage, layoutPaletteItems, cellsShown } from "./cells.js";   // item 39 part 2
@@ -142,9 +142,9 @@ function registerKeys(){
   C({ id: "chart.zoomIn", label: "Zoom in", group: "Chart", keys: ["ArrowUp"], repeat: true, when: onChart, run: () => { onActive(c => c.view.zoomBars(1)); } });
   C({ id: "chart.zoomOut", label: "Zoom out", group: "Chart", keys: ["ArrowDown"], repeat: true, when: onChart, run: () => { onActive(c => c.view.zoomBars(-1)); } });
   // item 18: Home goes to the start of available data (older bars asked first), not only of the bars loaded
-  // local: TradingView's Alt+R: the range's window again and every pane's price scale auto-fitted
+  // local: TradingView's Alt+R: the default bar width, the latest bar at the right edge, every pane's price scale auto-fitted
   C({ id: "chart.reset", label: "Reset the chart view (time and price scales)", group: "Chart", keys: ["Alt+R"], keywords: "reset view fit auto scale zoom default",
-      run: () => { onActive(c => { showRange(c, c.model.range); c.view.fitAllPrices?.(); }); } });
+      run: () => { onActive(c => { c.view.resetView?.(); }); } });
   C({ id: "chart.first", label: "Jump to the start of the data (earlier bars are loaded first)", group: "Chart", keys: ["Home"], keywords: "oldest start first bar history", when: onChart, run: () => { onActive(c => goToStart(c)); } });
   C({ id: "chart.last", label: "Jump to the last bar", group: "Chart", keys: ["End"], keywords: "latest newest now", when: onChart, run: () => { onActive(c => c.view.jumpTo("last")); } });
   C({ id: "chart.goto", label: "Go to a date", group: "Chart", keys: ["G"], keywords: "date jump history centre", when: onChart, run: () => { showChartView(); openGoto(); } });   // item 18

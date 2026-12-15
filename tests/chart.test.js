@@ -200,6 +200,7 @@ export function fakeLwc({ raf = frames(), priceModel = false } = {}){
       getVisibleLogicalRange: () => range && { ...range },
       setVisibleLogicalRange(r){ chart.rangeSets++; queued = { from: r.from, to: r.to }; touch(); },
       fitContent(){ chart.fits++; queued = "fit"; touch(); },
+      resetTimeScale(){ chart.timeResets = (chart.timeResets || 0) + 1; touch(); },   // local: Alt+R
       timeToCoordinate: t => t, coordinateToTime: x => x,
       // item 19: logical index -> x of the bar's centre (10 px per bar in the fake); as in 4.2.0, a
       // fractional index answers 0 (its indexToCoordinate checks t % 1 === 0), an empty chart null
