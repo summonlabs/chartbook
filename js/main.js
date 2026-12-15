@@ -77,7 +77,7 @@ import { initIndSettings, isIndSettingsOpen, cancelIndSettings } from "./ind-set
 import { initVolumeProfile } from "./volume-profile.js";                                       // item 36 part 2
 import { initAnchorTool } from "./avwap-tool.js";                                              // item 36 part 2
 import { captureInstallPrompt, initAppMode, initDesktop, isDesktopOpen, closeDesktopDialog,
-         registerOfflineWorker } from "./desktop.js";
+         registerOfflineWorker, initWindowPresence } from "./desktop.js";
 import { initStream } from "./stream.js";                                                    // item 26
 
 const VIEW_KEYS = ["symbol", "interval", "range", "type", "scaleLog", "scalePct", "scaleIdx", "scaleInvert", "scaleLock", "fredLog", "totalReturn", "prepost", "watchOpen", "legendCollapsed",
@@ -380,6 +380,7 @@ async function boot(){
   startFeed();                          // item 7: pill, stale banner, backoff scheduler, wake/visibility catch-up
   registerOfflineWorker();              // item 53: sw.js shows offline.html while the server is down
   initWelcome();                        // item 52: Settings > About's "Show the welcome again", and the welcome when it is due
+  initWindowPresence();                // local: close-with-app (ChartDesk.exe)
   initStop();                           // final audit STOP: Settings > About's "Stop ChartDesk", its command, the other windows' word
 }
 

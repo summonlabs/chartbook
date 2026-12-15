@@ -154,6 +154,8 @@ def parse_args(argv):
     p.add_argument("--dry-run", "--no-browser", dest="dry_run", action="store_true",
                    help='print "OPEN <url>" instead of opening the app (the server is still started)')
     p.add_argument("--server-only", action="store_true", help="start the server if needed, open nothing")
+    p.add_argument("--close-with-app", action="store_true",
+                   help="a server started here stops shortly after the last app window closes")
     p.add_argument("--console", action="store_true", help="run the server in this console")
     p.add_argument("--gui", action="store_true", help="also show errors in a message box")
     p.add_argument("--wait", type=float, default=DEFAULT_WAIT, metavar="SECONDS",
@@ -182,10 +184,12 @@ def server_python(console, executable=None, exists=os.path.isfile):
     return exe
 
 
-def server_command(python, port, userdata=None, script=SERVER_SCRIPT):
+def server_command(python, port, userdata=None, script=SERVER_SCRIPT, close_with_app=False):
     cmd = [python, script, "--port", str(port)]
     if userdata:
         cmd += ["--userdata", os.path.abspath(userdata)]
+    if close_with_app:
+        cmd += ["--close-with-app"]     # local: ChartDesk.exe; the server stops with the last window
     return cmd
 
 
@@ -581,7 +585,8 @@ def run(argv, rep):
         rep.error(port_taken_message(args.port, info))
         return EXIT_PORT_TAKEN
 
-    cmd = server_command(server_python(args.console), args.port, args.userdata)
+    cmd = server_command(server_python(args.console), args.port, args.userdata,
+                         close_with_app=args.close_with_app)
     env = dict(os.environ)
     log = start = None
     rep.info(f"Starting the ChartDesk server: {subprocess.list2cmdline(cmd)}")

@@ -1,3 +1,5 @@
 userdata/
 __pycache__/
 *.pyc
+/ChartDesk.exe
+/ChartDesk.exe.new

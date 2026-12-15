@@ -32,12 +32,19 @@ _ROUTE = re.compile(r"[a-z]{1,20}")
 LINGER_S = 2.0                         # a closing connection waits at most this long for the client's close
 LINGER_BYTES = 32 * 1024 * 1024        # and drops at most this much of what the client still sends
 SHUTDOWN_PATH = "/api/shutdown"        # final audit STOP: POST stops this server ("Stop ChartDesk" in the app)
+WINDOW_PATH = "/api/window"            # local: POST {id, state: open|close} from each app window (close-with-app)
+WINDOW_GRACE_S = 10.0                  # local: the last window closed this long ago, none reopened: stop
+WINDOW_MAX_BODY = 256
 CLOSE_WAIT_S = 2.0                     # server_close waits at most this long for the handler threads
 STOPPING_BODY = b'{"error": "stopping", "detail": "ChartDesk was stopped from the app"}'
 
 
 def is_shutdown_path(path):
     return path == SHUTDOWN_PATH
+
+
+def is_window_path(path):
+    return path == WINDOW_PATH
 
 
 def linger(sock, seconds=LINGER_S, max_bytes=LINGER_BYTES, clock=time.monotonic):
@@ -188,6 +195,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.desktop_request()
             if is_shutdown_path(urllib.parse.urlsplit(self.path).path):
                 return self.shutdown_request_route()    # guarded, then 405 (POST only)
+            if is_window_path(urllib.parse.urlsplit(self.path).path):
+                return self.window_request_route()      # guarded, then 405 (POST only)
             if access.is_access_path(urllib.parse.urlsplit(self.path).path):
                 return self.access_request()            # guarded, then 405 (POST only)
             return self.api_get()
@@ -207,6 +216,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.desktop_request()
         if self.is_api_path() and is_shutdown_path(urllib.parse.urlsplit(self.path).path):
             return self.shutdown_request_route()
+        if self.is_api_path() and is_window_path(urllib.parse.urlsplit(self.path).path):
+            return self.window_request_route()
         if self.is_api_path() and access.is_access_path(urllib.parse.urlsplit(self.path).path):
             return self.access_request()
         if self.is_data_path():
@@ -231,6 +242,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.desktop_request()
         if self.is_api_path() and is_shutdown_path(urllib.parse.urlsplit(self.path).path):
             return self.shutdown_request_route()
+        if self.is_api_path() and is_window_path(urllib.parse.urlsplit(self.path).path):
+            return self.window_request_route()
         if self.is_api_path() and access.is_access_path(urllib.parse.urlsplit(self.path).path):
             return self.access_request()
         return self.method_not_allowed()
@@ -353,6 +366,38 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             stop(self.connection)
         self.close_connection = True
         self.send_bytes(200, out, JSON_CT, {"Connection": "close", **no_store})
+
+    # ---- POST /api/window (local: close-with-app) -----------------------------------------------
+    def window_request_route(self):
+        """Each app window says {"id": "...", "state": "open"} when it loads and "close" when it goes
+        away. Started with --close-with-app, the server stops WINDOW_GRACE_S after the last window
+        closed (a reload reopens within it). The same guard as POST /api/shutdown."""
+        parts = urllib.parse.urlsplit(self.path)
+        no_store = {"Cache-Control": "no-store"}
+        if not state_change_allowed(self.headers, self.port):
+            self.drop_unread_body()
+            return self.send_json_error(403, "refused (header X-ChartDesk: 1, same origin)", no_store)
+        if self.locked():
+            return
+        if self.command != "POST":
+            self.drop_unread_body()
+            return self.send_json_error(405, "method not allowed", {"Allow": "POST", **no_store})
+        body = self.read_body(WINDOW_MAX_BODY, parts.path)
+        if body is None:
+            return
+        try:
+            msg = json.loads(body.decode("utf-8"))
+            wid, state = msg["id"], msg["state"]
+            if not (isinstance(wid, str) and 0 < len(wid) <= 64 and state in ("open", "close")):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+            return self.send_bytes(400, b'{"error": "bad_request", "detail": "send {id, state: open|close}"}',
+                                   JSON_CT, no_store)
+        seen = getattr(self.server, "window_seen", None)
+        if seen is not None:
+            seen(wid, state)
+        out = {"ok": True, "closeWithApp": bool(getattr(self.server, "close_with_app", False))}
+        self.send_bytes(200, json.dumps(out).encode("utf-8"), JSON_CT, no_store)
 
     def drop_unread_body(self):
         if self.headers.get("Content-Length", "0") != "0" or self.headers.get("Transfer-Encoding"):
@@ -569,7 +614,40 @@ class ChartDeskServer(http.server.ThreadingHTTPServer):
         self._open_lock = threading.Lock()
         self._close_lock = threading.Lock()
         self._closed = False
+        self.close_with_app = False        # local: --close-with-app (start-server.py)
+        self.stopped_with_windows = False
+        self._windows = set()              # local: ids of the open app windows
+        self._window_timer = None
+        self.window_grace_s = WINDOW_GRACE_S
         super().__init__(address, handler)
+
+    def window_seen(self, wid, state):
+        """Local (close-with-app): note an app window opening or closing; once none is open, stop
+        after window_grace_s unless one opens first."""
+        with self._open_lock:
+            if state == "open":
+                self._windows.add(wid)
+                if self._window_timer is not None:
+                    self._window_timer.cancel()
+                    self._window_timer = None
+                return
+            self._windows.discard(wid)
+            if self._windows or not self.close_with_app or self.stopping:
+                return
+            if self._window_timer is not None:
+                self._window_timer.cancel()
+            t = threading.Timer(self.window_grace_s, self._stop_when_no_window)
+            t.daemon = True
+            self._window_timer = t
+        t.start()
+
+    def _stop_when_no_window(self):
+        with self._open_lock:
+            if self._windows or self.stopping:
+                return
+            self.stopping = self.stopped_from_app = self.stopped_with_windows = True
+            self._window_timer = None
+        self._stop()
 
     def note_busy(self, conn, busy):
         """Handler: a request line arrived on `conn` (busy) / its answer is out (idle, waiting for the

@@ -3447,6 +3447,64 @@ class LiveAccess(unittest.TestCase):
         self.assertIn(r.status, (400, 413), b)
 
 
+
+class LiveWindowPresence(unittest.TestCase):
+    """Local (close-with-app): POST /api/window {id, state}. Guarded like /api/shutdown; without
+    --close-with-app the server only takes note; with it, it stops once the last window closed and
+    none reopened within the grace period, and a reopen within it keeps it running."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stub, cls.base = start_stub()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.stub.shutdown()
+        cls.stub.server_close()
+
+    def say(self, port, wid, state, headers=None):
+        body = json.dumps({"id": wid, "state": state}).encode()
+        return LiveShutdown.req(port, "POST", "/api/window",
+                                {"X-ChartDesk": "1", "Content-Type": "application/json"} if headers is None else headers,
+                                body=body)
+
+    def test_guard_and_bad_bodies(self):
+        httpd = start_app_server(ROOT, self.base)
+        port = httpd.server_address[1]
+        try:
+            r, _ = self.say(port, "a", "open", headers={})
+            self.assertEqual(r.status, 403)
+            r, _ = LiveShutdown.req(port, "GET", "/api/window", {"X-ChartDesk": "1"})
+            self.assertEqual(r.status, 405)
+            r, _ = LiveShutdown.req(port, "POST", "/api/window", {"X-ChartDesk": "1"}, body=b'{"id": "a", "state": "gone"}')
+            self.assertEqual(r.status, 400)
+            r, b = self.say(port, "a", "open")
+            self.assertEqual((r.status, json.loads(b)), (200, {"ok": True, "closeWithApp": False}))
+            r, _ = self.say(port, "a", "close")
+            self.assertEqual(r.status, 200)
+            time.sleep(0.3)
+            self.assertFalse(httpd.stopping)          # not started with --close-with-app
+        finally:
+            httpd.shutdown(); httpd.server_close()
+
+    def test_stops_after_the_last_window_and_a_reload_keeps_it(self):
+        httpd = start_app_server(ROOT, self.base)
+        httpd.close_with_app = True
+        httpd.window_grace_s = 0.5
+        port = httpd.server_address[1]
+        self.assertEqual(self.say(port, "a", "open")[0].status, 200)
+        self.assertEqual(self.say(port, "b", "open")[0].status, 200)
+        self.say(port, "a", "close")
+        time.sleep(0.8)
+        self.assertFalse(httpd.stopping)              # "b" is still open
+        self.say(port, "b", "close")
+        self.say(port, "b2", "open")                  # a reload: closed and reopened within the grace
+        time.sleep(0.8)
+        self.assertFalse(httpd.stopping)
+        self.say(port, "b2", "close")
+        self.assertTrue(LiveShutdown.port_free_within(port, 3.0))
+        self.assertTrue(httpd.stopping)
+
 if __name__ == "__main__":
     print(f"upstream client for the live tests: {sup.make_client(HTTP_KIND).name}", flush=True)
     result = unittest.main(exit=False, verbosity=1).result

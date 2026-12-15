@@ -90,6 +90,8 @@ def main(argv=None):
                     help="print one line per upstream call (route, status, ms, cache result)")
     ap.add_argument("--http", choices=("auto", "requests", "urllib"), default=None,
                     help="upstream HTTP client (default: env CHARTDESK_HTTP, else auto)")
+    ap.add_argument("--close-with-app", action="store_true",
+                    help="stop the server shortly after the last ChartDesk app window closes")
     ap.add_argument("--allow-test-dirs", action="store_true",
                     help="TESTS ONLY: the desktop-shortcut routes write only into a target_dir folder "
                          "each request names (and refuse requests without one), never the real "
@@ -113,6 +115,7 @@ def main(argv=None):
         text, unavailable = bind_failure_message(args.port, e, probe(args.port, connect_timeout=1.0))
         print(text, file=sys.stderr, flush=True)
         sys.exit(EXIT_PORT_UNAVAILABLE if unavailable else 1)
+    httpd.close_with_app = args.close_with_app
     print(f"ChartDesk running at {app_url(args.port)}  "
           f"(server {VERSION}, edition {httpd.app.edition}, HTTP client {httpd.app.client.name})",
           flush=True)
@@ -138,7 +141,10 @@ def main(argv=None):
         pass
     finally:
         httpd.server_close()
-    if httpd.stopped_from_app:          # final audit STOP: POST /api/shutdown; the process ends with 0
+    if httpd.stopped_from_app and httpd.stopped_with_windows:    # local: close-with-app
+        print(f"ChartDesk stopped: its last app window closed, at {time.strftime('%Y-%m-%d %H:%M:%S')}.",
+              flush=True)
+    elif httpd.stopped_from_app:          # final audit STOP: POST /api/shutdown; the process ends with 0
         print(f"ChartDesk stopped from the app (Stop ChartDesk) at {time.strftime('%Y-%m-%d %H:%M:%S')}.",
               flush=True)
 

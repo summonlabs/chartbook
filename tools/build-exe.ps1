@@ -1,0 +1,16 @@
+# Builds ChartDesk.exe (local fork) in the repo root from launch\ChartDesk.cs, with
+# icons\chartdesk.ico, using the C# compiler that ships with Windows (.NET Framework 4).
+# Run by hand:  powershell -NoProfile -File tools\build-exe.ps1
+# The git post-commit hook (.git\hooks\post-commit) runs it after every commit.
+$ErrorActionPreference = 'Stop'
+$env:LIB = $null      # a stale LIB entry only makes csc warn
+$root = Split-Path -Parent $PSScriptRoot
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
+$out = Join-Path $root 'ChartDesk.exe'
+$tmp = Join-Path $root 'ChartDesk.exe.new'
+& $csc /nologo /target:winexe /optimize+ "/out:$tmp" "/win32icon:$(Join-Path $root 'icons\chartdesk.ico')" `
+    /r:System.Windows.Forms.dll /r:System.Core.dll (Join-Path $root 'launch\ChartDesk.cs')
+if ($LASTEXITCODE -ne 0) { if (Test-Path $tmp) { Remove-Item $tmp }; throw "csc failed ($LASTEXITCODE)" }
+Move-Item -Force $tmp $out
+Write-Output "Built $out"

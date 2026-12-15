@@ -25,7 +25,7 @@
    onDesktopWords), take their words from the same place. */
 import { $, toast } from "./dom.js";
 import { setTip } from "./tooltip.js";
-import { storeApi } from "./sync.js";
+import { storeApi, STORE_HEADERS } from "./sync.js";
 import { modalOpened, modalClosed, trapTab } from "./modal.js";
 import { appWindowState, APP_SESSION_KEY, detectBrowser, detectOs, installHelp, createdText,
          removedText, existingText, hasShortcut, madeAlready, shortcutError, shortcutCopy, pythonNote,
@@ -108,6 +108,25 @@ function initWindowMemory(fresh){
     setInterval(save, 2000);           // moving a window fires no event
     window.addEventListener("pagehide", save);
   }, 1500);
+}
+
+/* ---------------- local: close-with-app ----------------
+   Every ChartDesk page tells the server when it opens and when it goes away (POST /api/window).
+   A server started by ChartDesk.exe (--close-with-app) stops a few seconds after the last one
+   closed; any other server only takes note. Called from main.js once the page is unlocked. */
+const WINDOW_ROUTE = "/api/window";
+export function initWindowPresence(){
+  const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  const say = state => {
+    try{
+      fetch(WINDOW_ROUTE, { method: "POST", keepalive: true, cache: "no-store",
+        headers: { ...STORE_HEADERS, "Content-Type": "application/json" },
+        body: JSON.stringify({ id, state }) }).catch(() => {});
+    }catch{}
+  };
+  say("open");
+  window.addEventListener("pagehide", () => say("close"));
+  window.addEventListener("pageshow", e => { if(e.persisted) say("open"); });
 }
 
 function setMode(st){
