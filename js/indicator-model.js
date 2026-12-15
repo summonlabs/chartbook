@@ -28,7 +28,7 @@
    own in settings.indTemplates). Favourites: kind ids pinned at the top of the Indicators dialog (settings.indFavs). */
 
 /** The Indicators dialog's groups, in order. */
-export const GROUPS = Object.freeze([["trend", "Trend"], ["momentum", "Momentum"], ["volatility", "Volatility"], ["volume", "Volume"]]);
+export const GROUPS = Object.freeze([["trend", "Trend"], ["momentum", "Momentum"], ["volatility", "Volatility"], ["volume", "Volume"], ["custom", "My indicators"]]);
 /** "Show on" in the settings dialog: interval groups (an instance with tf = a subset is drawn only on those). */
 export const TF_GROUPS = Object.freeze([["min", "Minutes"], ["hour", "Hours"], ["day", "Days"], ["week", "Weeks"], ["month", "Months"]]);
 const TF_IDS = TF_GROUPS.map(g => g[0]);

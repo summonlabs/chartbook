@@ -1,0 +1,410 @@
+# Local addition: Hyperliquid perpetuals (free public API, no key) served in Yahoo's shapes.
+#
+# Yahoo has no perpetual futures. A symbol in TradingView's perp form, <BASE>USDC.P (also USDT.P, USDH.P,
+# USD.P: the quote is Hyperliquid's collateral either way), is looked up among every Hyperliquid perp dex:
+# the main dex (BTC, ETH, ...) and the HIP-3 dexes (xyz:SNDK, xyz:NVDA, ...). A base listed on several dexes
+# is the main dex's, else the one with the most 24 h notional volume (SNDKUSDC.P -> xyz:SNDK).
+#
+# /api/chart, /api/quote and /api/spark answer such symbols from POST https://api.hyperliquid.xyz/info
+# (candleSnapshot, metaAndAssetCtxs, perpDexs) in the bodies Yahoo gives for a crypto pair
+# (instrumentType CRYPTOCURRENCY, UTC, always open), so the page treats a perp as it treats BTC-USD: polled
+# every 10 s on intraday bars, sessions from 00:00 UTC, no Coinbase stream (stream-model.js wants BASE-QUOTE).
+# A list mixing perps and Yahoo symbols is split: the Yahoo part goes the usual way and the answers merge.
+# /api/search adds the perps whose base starts with the text typed.
+#
+# Splits: Hyperliquid rebases a stock perp at a split (xyz:SNDK, 8:1, 2026-11-20 00:00 UTC) and never
+# adjusts the older candles. For a HIP-3 perp, Yahoo's split list of the same ticker gives each split's ratio;
+# the rebase moment is the hour around the split date where the previous close over the open is nearest that
+# ratio. Bars before it are divided by the ratio (volume multiplied), as Yahoo's own stock bars are.
+#
+# Limits that come from Hyperliquid: only the latest 5000 candles of each interval exist (5m reaches back
+# about 17 days); intervals 2m, 90m, 5d and 3mo do not exist (400). Volume is in the base asset (contracts).
+import calendar
+import json
+import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from .cache import Served, error_body, is_failure
+from .upstream import UpstreamError
+
+HL_INFO = "https://api.hyperliquid.xyz/info"
+PERP_RE = re.compile(r"^([A-Za-z0-9]{1,14}?)(USDC|USDT|USDH|USDE|USD)\.P$", re.IGNORECASE)
+TTL_MARKETS = 3600
+TTL_LIVE = 4          # as Yahoo's chart / quote
+TTL_PAST = 600
+TTL_SPARK = 60
+TTL_CTX = 5
+TTL_SPLITS = 6 * 3600
+MAX_CANDLES = 5000
+HL_IV = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "60m": "1h", "1h": "1h",
+         "1d": "1d", "1wk": "1w", "1mo": "1M"}
+IV_S = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "1d": 86400, "1w": 604800, "1M": 2678400}
+RANGE_S = {"1d": 86400, "2d": 2 * 86400, "5d": 5 * 86400, "7d": 7 * 86400, "10d": 10 * 86400, "20d": 20 * 86400,
+           "30d": 30 * 86400, "60d": 60 * 86400, "1mo": 31 * 86400, "3mo": 92 * 86400, "6mo": 183 * 86400,
+           "1y": 366 * 86400, "2y": 731 * 86400, "5y": 1827 * 86400, "10y": 3653 * 86400}
+
+
+def is_perp(sym):
+    return bool(PERP_RE.match(sym or ""))
+
+
+def _f(x):
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if v == v and v not in (float("inf"), float("-inf")) else None
+
+
+def _decimals(text):
+    t = str(text or "")
+    return len(t.split(".", 1)[1].rstrip("0")) if "." in t else 0
+
+
+class Hyperliquid:
+    def __init__(self, client, cache, clock=time.time, base=HL_INFO, log=None, yahoo_splits=None):
+        """yahoo_splits(ticker) -> [(ts, ratio), ...] from Yahoo (None: no split adjustment)."""
+        self.client, self.cache, self.clock, self.base = client, cache, clock, base
+        self.yahoo_splits = yahoo_splits
+        self.log = log or (lambda line: None)
+        self._lock = threading.Lock()
+
+    # -- upstream --
+    def _post(self, payload):
+        r = self.client.post(self.base, json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+        if not 200 <= r.status < 300:
+            raise UpstreamError(f"Hyperliquid answered HTTP {r.status}")
+        try:
+            return json.loads(r.body)
+        except ValueError:
+            raise UpstreamError("Hyperliquid sent a body ChartDesk cannot read") from None
+
+    def _cached(self, key, ttl, make):
+        """make() -> python value; cached as JSON in the shared TTL cache (stale served on failure)."""
+        def load():
+            return 200, json.dumps(make(), separators=(",", ":")).encode("utf-8")
+        s = self.cache.fetch(("hl",) + key, ttl, load)
+        if not 200 <= s.status < 300:
+            raise UpstreamError(json.loads(s.body).get("detail") or "Hyperliquid unavailable")
+        return json.loads(s.body), s
+
+    # -- markets --
+    def _dex_ctx(self, dex):
+        payload = {"type": "metaAndAssetCtxs"}
+        if dex:
+            payload["dex"] = dex
+        meta, ctxs = self._post(payload)
+        out = []
+        for u, c in zip(meta.get("universe") or [], ctxs or []):
+            if u.get("isDelisted"):
+                continue
+            name = u.get("name") or ""
+            out.append({"coin": name, "dex": dex, "base": name.split(":", 1)[-1].upper(),
+                        "vol": _f(c.get("dayNtlVlm")) or 0.0, "mark": c.get("markPx"), "prev": c.get("prevDayPx")})
+        return out
+
+    def markets(self):
+        def make():
+            dexes = [""] + [d["name"] for d in self._post({"type": "perpDexs"}) if isinstance(d, dict) and d.get("name")]
+            with ThreadPoolExecutor(max_workers=4) as ex:
+                parts = list(ex.map(self._safe_dex, dexes))
+            if not parts[0]:
+                raise UpstreamError("Hyperliquid's main dex did not answer")
+            return [m for p in parts for m in p]
+        return self._cached(("markets",), TTL_MARKETS, make)[0]
+
+    def _safe_dex(self, dex):
+        try:
+            return self._dex_ctx(dex)
+        except (UpstreamError, ValueError, TypeError, AttributeError):
+            self.log(f"[hyperliquid] dex {dex or 'main'} unavailable")
+            return []
+
+    def resolve(self, sym):
+        m = PERP_RE.match(sym or "")
+        if not m:
+            return None
+        base = m.group(1).upper()
+        hits = [x for x in self.markets() if x["base"] == base]
+        if not hits:
+            return None
+        main = [x for x in hits if not x["dex"]]
+        return main[0] if main else max(hits, key=lambda x: x["vol"])
+
+    def search(self, text, n=10):
+        t = re.sub(r"(USDC|USDT|USDH|USD)?(\.P)?$", "", (text or "").strip().upper())
+        if not t or not re.match(r"^[A-Z0-9]{1,14}$", t):
+            return []
+        best = {}
+        for x in self.markets():
+            if x["base"].startswith(t):
+                cur = best.get(x["base"])
+                if cur is None or (cur["dex"] and (not x["dex"] or x["vol"] > cur["vol"])):
+                    best[x["base"]] = x
+        rows = sorted(best.values(), key=lambda x: (x["base"] != t, -x["vol"]))[:n]
+        return [{"symbol": f"{x['base']}USDC.P", "shortname": self.name_of(x), "longname": self.name_of(x),
+                 "exchange": "HL", "exchDisp": "Hyperliquid", "quoteType": "CRYPTOCURRENCY",
+                 "typeDisp": "Perpetual", "isYahooFinance": False} for x in rows]
+
+    @staticmethod
+    def name_of(mk):
+        return f"{mk['base']} perpetual (Hyperliquid{' ' + mk['dex'] if mk['dex'] else ''})"
+
+    # -- candles --
+    def candles(self, coin, iv, start_s, end_s, ttl):
+        def make():
+            return self._post({"type": "candleSnapshot", "req": {"coin": coin, "interval": iv,
+                                                                  "startTime": int(start_s * 1000), "endTime": int(end_s * 1000)}})
+        start_s = int(start_s) // 60 * 60            # a live window moves every second: one key per minute / TTL
+        rows, served = self._cached(("candles", coin, iv, start_s, int(end_s) // max(1, ttl)), ttl, make)
+        return [r for r in rows if isinstance(r, dict)], served
+
+    def _day(self, coin, now):
+        """Today's and the previous UTC day's candles (the session's open, previous close, high, low, volume)."""
+        day0 = int(now // 86400) * 86400
+        rows, _ = self.candles(coin, "1d", day0 - 3 * 86400, now, TTL_LIVE)
+        mk = next((m for m in self.markets() if m["coin"] == coin), None)
+        return self.adjust(rows, mk, "1d") if mk else rows
+
+    # -- splits --
+    def splits(self, mk):
+        """[(rebase_s, ratio), ...] oldest first, for a HIP-3 stock perp; [] for the main dex or no split."""
+        if not mk["dex"] or self.yahoo_splits is None:
+            return []
+        def make():
+            out = []
+            for ts, ratio in self.yahoo_splits(mk["base"]) or []:
+                if ratio and abs(ratio - 1) > 1e-9:
+                    out.append([self._rebase(mk["coin"], ts, ratio), ratio])
+            return sorted(o for o in out if o[0] is not None)
+        try:
+            return [tuple(x) for x in self._cached(("splits", mk["coin"]), TTL_SPLITS, make)[0]]
+        except UpstreamError:
+            return []
+
+    def _rebase(self, coin, ts, ratio):
+        """The first 1h bar whose open sits at ~1/ratio of the previous close, within 3 days of `ts`."""
+        rows = self._post({"type": "candleSnapshot", "req": {"coin": coin, "interval": "1h",
+                                                              "startTime": int((ts - 3 * 86400) * 1000),
+                                                              "endTime": int((ts + 2 * 86400) * 1000)}})
+        best = None
+        for a, b in zip(rows, rows[1:]):
+            c, o = _f(a.get("c")), _f(b.get("o"))
+            if not c or not o:
+                continue
+            err = abs((c / o) / ratio - 1)
+            if err < 0.25 and (best is None or err < best[0]):
+                best = (err, int(b["t"]) // 1000)
+        return best[1] if best else None
+
+    def adjust(self, rows, mk, iv):
+        """Split-adjust raw candle dicts in place order (returns new dicts)."""
+        sp = self.splits(mk)
+        if not sp or not rows:
+            return rows
+        span = IV_S.get(iv, 86400)
+        out = []
+        for r in rows:
+            t = int(r["t"]) // 1000
+            f = 1.0
+            for at, ratio in sp:
+                if t + span <= at:
+                    f *= ratio
+                elif t < at:          # a bar that holds the rebase: rebuild it from adjusted hourly bars
+                    r = self._straddle(mk, r, t, span) or r
+            if f != 1.0:
+                r = dict(r, o=_f(r["o"]) / f, h=_f(r["h"]) / f, l=_f(r["l"]) / f, c=_f(r["c"]) / f, v=_f(r["v"]) * f)
+            out.append(r)
+        return out
+
+    def _straddle(self, mk, r, t, span):
+        try:
+            hrs, _ = self.candles(mk["coin"], "1h", t, t + span, TTL_PAST)
+        except UpstreamError:
+            return None
+        hrs = self.adjust([h for h in hrs if t <= int(h["t"]) // 1000 < t + span], mk, "1h")
+        if not hrs:
+            return None
+        return dict(r, o=_f(hrs[0]["o"]), h=max(_f(h["h"]) for h in hrs), l=min(_f(h["l"]) for h in hrs),
+                    c=_f(r["c"]), v=sum(_f(h["v"]) or 0 for h in hrs))
+
+    # -- Yahoo-shaped answers --
+    def _meta(self, sym, mk, now, days, price_hint, extra=None):
+        day0 = int(now // 86400) * 86400
+        today = next((r for r in days if int(r["t"]) // 1000 == day0), None)
+        prior = [r for r in days if int(r["t"]) // 1000 < day0]
+        prev = _f(prior[-1]["c"]) if prior else (_f(today["o"]) if today else None)
+        price = _f(today["c"]) if today else (_f(days[-1]["c"]) if days else None)
+        name = self.name_of(mk)
+        period = {"timezone": "UTC", "start": day0, "end": day0 + 86340, "gmtoffset": 0}
+        meta = {"currency": "USD", "symbol": sym, "exchangeName": "HL", "fullExchangeName": "Hyperliquid",
+                "instrumentType": "CRYPTOCURRENCY", "firstTradeDate": None, "regularMarketTime": int(now),
+                "hasPrePostMarketData": False, "gmtoffset": 0, "timezone": "UTC", "exchangeTimezoneName": "UTC",
+                "regularMarketPrice": price, "chartPreviousClose": prev, "previousClose": prev,
+                "regularMarketDayHigh": _f(today["h"]) if today else None,
+                "regularMarketDayLow": _f(today["l"]) if today else None,
+                "regularMarketVolume": _f(today["v"]) if today else None,
+                "longName": name, "shortName": name, "priceHint": price_hint, "scale": 3,
+                "currentTradingPeriod": {"pre": dict(period, end=day0), "regular": period,
+                                         "post": dict(period, start=day0 + 86340)},
+                "hlCoin": mk["coin"]}
+        if extra:
+            meta.update(extra)
+        return meta
+
+    @staticmethod
+    def _hint(rows, mk):
+        # Hyperliquid's own strings only: a split-adjusted float has as many decimals as it likes
+        d = max([_decimals(mk.get("mark"))] + [_decimals(r.get("c")) for r in rows[-50:] if isinstance(r.get("c"), str)])
+        return max(2, min(6, d))
+
+    def chart(self, sym, iv, rng, p1, p2, now):
+        mk = self.resolve(sym)
+        if mk is None:
+            return Served(404, error_body("not_found", f"{sym}: no Hyperliquid perpetual"), "miss", 0.0)
+        hiv = HL_IV.get(iv)
+        if hiv is None:
+            return Served(400, error_body("bad_request", f"interval {iv}: Hyperliquid has no such candles"), "miss", 0.0)
+        if rng is not None:
+            if rng == "max":
+                start = now - IV_S[hiv] * MAX_CANDLES
+            elif rng == "ytd":
+                start = calendar.timegm((time.gmtime(now).tm_year, 1, 1, 0, 0, 0))
+            else:
+                start = now - RANGE_S.get(rng, 86400)
+                if rng == "1d" and IV_S[hiv] < 86400:
+                    start = int(now // 86400) * 86400
+            end, ttl = now, TTL_LIVE
+        else:
+            start, end = p1, p2
+            ttl = TTL_LIVE if p2 + IV_S[hiv] + 600 >= now else TTL_PAST
+        rows, served = self.candles(mk["coin"], hiv, start, end, ttl)
+        rows = [r for r in rows if start <= int(r["t"]) // 1000 < end] if rng is None else rows
+        rows = self.adjust(rows, mk, hiv)
+        days = self._day(mk["coin"], now)
+        meta = self._meta(sym, mk, now, days, self._hint(rows, mk),
+                          {"dataGranularity": iv, "range": rng or "", "validRanges": sorted(RANGE_S) + ["max", "ytd"]})
+        ts = [int(r["t"]) // 1000 for r in rows]
+        q = {k: [_f(r[c]) for r in rows] for k, c in (("open", "o"), ("high", "h"), ("low", "l"), ("close", "c"), ("volume", "v"))}
+        body = {"chart": {"result": [{"meta": meta, "timestamp": ts, "indicators": {"quote": [q]}}], "error": None}}
+        return Served(200, json.dumps(body).encode("utf-8"), served.cache, served.age)
+
+    def quote_rows(self, syms, now):
+        out = []
+        for sym in syms:
+            mk = self.resolve(sym)
+            if mk is None:
+                continue
+            days = self._day(mk["coin"], now)
+            m = self._meta(sym, mk, now, days, self._hint(days, mk))
+            price, prev = m["regularMarketPrice"], m["previousClose"]
+            ch = price - prev if price is not None and prev is not None else None
+            out.append({"symbol": sym, "quoteType": "CRYPTOCURRENCY", "typeDisp": "Perpetual", "currency": "USD",
+                        "marketState": "REGULAR", "exchange": "HL", "fullExchangeName": "Hyperliquid",
+                        "exchangeTimezoneName": "UTC", "exchangeTimezoneShortName": "UTC", "gmtOffSetMilliseconds": 0,
+                        "shortName": m["shortName"], "longName": m["longName"], "priceHint": m["priceHint"],
+                        "regularMarketPrice": price, "regularMarketPreviousClose": prev,
+                        "regularMarketChange": ch, "regularMarketChangePercent": (100 * ch / prev) if ch is not None and prev else None,
+                        "regularMarketDayHigh": m["regularMarketDayHigh"], "regularMarketDayLow": m["regularMarketDayLow"],
+                        "regularMarketVolume": m["regularMarketVolume"], "regularMarketOpen": prev,
+                        "regularMarketTime": int(now), "hasPrePostMarketData": False, "tradeable": False})
+        return out
+
+    def spark_rows(self, syms, rng, iv, now):
+        out = {}
+        hiv = HL_IV.get(iv, "5m")
+        for sym in syms:
+            mk = self.resolve(sym)
+            if mk is None:
+                continue
+            start = int(now // 86400) * 86400 if rng == "1d" else now - RANGE_S.get(rng, 86400)
+            rows, _ = self.candles(mk["coin"], hiv, start, now, TTL_SPARK)
+            rows = self.adjust(rows, mk, hiv)
+            days = self._day(mk["coin"], now)
+            m = self._meta(sym, mk, now, days, 2)
+            out[sym] = {"timestamp": [int(r["t"]) // 1000 for r in rows], "symbol": sym, "start": int(start),
+                        "end": int(start) + 86340, "dataGranularity": IV_S[hiv],
+                        "previousClose": m["previousClose"], "chartPreviousClose": m["previousClose"],
+                        "close": [_f(r["c"]) for r in rows]}
+        return out
+
+
+# ---- the /api hook (server/api.py App.handle calls this first) ----
+
+def _split(raw):
+    return [p.strip() for p in (raw or "").split(",") if p.strip()]
+
+
+def handle(app, route, qs, yahoo):
+    """-> (status, body, headers) when this request involves a perp, else None (Yahoo as before).
+    `yahoo(qs)` answers a query string the usual way (for the Yahoo part of a mixed list)."""
+    import urllib.parse
+    if route not in ("chart", "quote", "spark", "search"):
+        return None
+    try:
+        pairs = urllib.parse.parse_qsl(qs or "", keep_blank_values=True, max_num_fields=32)
+    except ValueError:
+        return None
+    q = dict(pairs)
+    now = app.clock()
+    hl = app.hl
+    try:
+        if route == "chart":
+            sym = q.get("symbol", "").strip()
+            if not is_perp(sym):
+                return None
+            iv, rng = q.get("interval", ""), q.get("range")
+            p1 = int(q["period1"]) if "period1" in q else None
+            p2 = int(q["period2"]) if "period2" in q else None
+            if rng is None and (p1 is None or p2 is None or p1 >= p2):
+                return 400, error_body("bad_request", "range, or period1 and period2, is required"), {}
+            s = hl.chart(sym, iv, rng, p1, p2, now)
+            return s.status, s.body, {"X-CD-Cache": s.cache, "X-CD-Age": str(int(s.age))}
+        if route == "search":
+            text = q.get("q", "")
+            try:            # Hyperliquid not answering never stands in the way of Yahoo's search
+                rows = hl.search(text, int(q.get("count") or 10)) if re.match(r"^[A-Za-z0-9.]{1,20}$", text.strip() or "-") else []
+            except Exception:
+                rows = []
+            if not rows:
+                return None
+            st, body, headers = yahoo(qs)
+            try:
+                d = json.loads(body) if 200 <= st < 300 else {"quotes": []}
+            except ValueError:
+                d = {"quotes": []}
+            d["quotes"] = rows + [x for x in (d.get("quotes") or []) if x.get("symbol") not in {r["symbol"] for r in rows}]
+            d["count"] = len(d["quotes"])
+            return 200, json.dumps(d).encode("utf-8"), headers if 200 <= st < 300 else {}
+        key = "symbols"
+        syms = _split(q.get(key))
+        perps = [s for s in syms if is_perp(s)]
+        if not perps:
+            return None
+        rest = [s for s in syms if not is_perp(s)]
+        if route == "quote":
+            mine = hl.quote_rows(perps, now)
+        else:
+            mine = hl.spark_rows(perps, q.get("range", "1d"), q.get("interval", "5m"), now)
+        st, body, headers = 200, None, {"X-CD-Cache": "miss", "X-CD-Age": "0"}
+        theirs = None
+        if rest:
+            q2 = urllib.parse.urlencode([(k, ",".join(rest) if k == key else v) for k, v in pairs])
+            st, body, headers = yahoo(q2)
+            if 200 <= st < 300:
+                theirs = json.loads(body)
+            elif is_failure(st):
+                return st, body, headers      # Yahoo is down: the feed health must see it
+        if route == "quote":
+            res = (theirs or {}).get("quoteResponse", {}).get("result") or []
+            d = {"quoteResponse": {"result": res + mine, "error": None}}
+        else:
+            d = dict(theirs or {})
+            d.update(mine)
+        return 200, json.dumps(d).encode("utf-8"), headers
+    except UpstreamError as e:
+        return e.status, error_body(e.code, str(e) or None), {}
+    except (ValueError, KeyError, TypeError) as e:
+        return 502, error_body("upstream_error", f"Hyperliquid: {e}"[:200]), {}

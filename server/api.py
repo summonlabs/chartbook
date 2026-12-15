@@ -20,6 +20,7 @@ import urllib.parse
 
 from . import VERSION, access
 from .cache import TTLCache, Served, error_body, is_failure
+from .hyperliquid import HL_INFO, Hyperliquid, handle as hl_handle
 from .upstream import TOOL_UA, ClockOffset, CrumbManager, CrumbUnavailable, UpstreamError
 
 YAHOO_BASE = "https://query1.finance.yahoo.com/"
@@ -689,7 +690,7 @@ class App:
     def __init__(self, client, root=None, yahoo_base=YAHOO_BASE, cookie_url=COOKIE_URL,
                  fred_base=FRED_BASE, test_crumb=None, verbose=False, log=None, cache=None,
                  clock=time.time, warm_crumb=True, userdata_dir=None, allow_test_dirs=False,
-                 **key_bases):
+                 hl_base=HL_INFO, **key_bases):
         """userdata_dir: the data folder (userdata.json, backups/, keys.json); None = no storage
         routes (they answer 503). key_bases: telegram_base / fred_api_base for the key tests.
         allow_test_dirs: item 53's test switch (--allow-test-dirs): the desktop-shortcut routes
@@ -710,6 +711,8 @@ class App:
                                  test_dirs=allow_test_dirs)
         self.bases = {"yahoo": yahoo_base, "fred": fred_base}
         self.cache = cache if cache is not None else TTLCache()
+        # local addition: Hyperliquid perpetuals (server/hyperliquid.py) in Yahoo's shapes
+        self.hl = Hyperliquid(client, self.cache, clock, base=hl_base, log=self.vlog, yahoo_splits=self._yahoo_splits)
         self.verbose = verbose
         self._print = log or (lambda line: print(line, flush=True))
         self.crumbs = CrumbManager(client, cookie_url, yahoo_base + "v1/test/getcrumb",
@@ -724,6 +727,19 @@ class App:
         self._count_lock = threading.Lock()
         # Across all local tabs, at most one extra worker for batched sparklines.
         self._spark_worker = threading.BoundedSemaphore(1)
+
+    def _yahoo_splits(self, ticker):
+        """Local addition: Yahoo's split list for a ticker -> [(ts, ratio)] (server/hyperliquid.py)."""
+        if not SYMBOL_RE.match(ticker or ""):
+            return []
+        st, body, _ = self.handle("chart", urllib.parse.urlencode([("symbol", ticker), ("interval", "1mo"),
+                                                                   ("range", "5y")]), perps=False)
+        if not 200 <= st < 300:
+            return []
+        res = (json.loads(body).get("chart") or {}).get("result") or []
+        sp = ((res[0].get("events") or {}).get("splits") or {}) if res else {}
+        return [(int(v["date"]), float(v["numerator"]) / float(v["denominator"]))
+                for v in sp.values() if v.get("denominator")]
 
     def vlog(self, line):
         if self.verbose:
@@ -898,10 +914,14 @@ class App:
         return public, "csv-fallback"
 
     # -- HTTP entry points --
-    def handle(self, route, qs, *, allow_fred_key=False):
+    def handle(self, route, qs, *, allow_fred_key=False, perps=True):
         """GET /api/<route>?<qs> -> (status, body bytes, extra headers)."""
         if route == "health":
             return 200, json.dumps(self.health(qs)).encode("utf-8"), {}
+        if perps:      # local addition: a perp (SNDKUSDC.P) in the request: server/hyperliquid.py answers it
+            r = hl_handle(self, route, qs, lambda q2: self.handle(route, q2, perps=False))
+            if r is not None:
+                return r
         fn = ROUTES.get(route)
         if fn is None:
             return 404, error_body("unknown_route", f"/api/{route[:40]}"), {}

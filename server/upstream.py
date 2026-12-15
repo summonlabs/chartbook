@@ -118,6 +118,19 @@ class RequestsClient:
             raise UpstreamError(describe(e)) from None
         return Response(r.status_code, body, {k.lower(): v for k, v in r.headers.items()})
 
+    def post(self, url, body, accept="application/json", timeout=None, ua=None):
+        """Local addition (Hyperliquid's /info): a JSON POST; same Response / UpstreamError rules as get()."""
+        headers = {"Accept": accept, "Content-Type": "application/json"}
+        if ua:
+            headers["User-Agent"] = ua
+        try:
+            r = self.session.post(url, data=body, headers=headers, timeout=(CONNECT_TIMEOUT, timeout or self.timeout),
+                                  allow_redirects=False)
+            content = r.content
+        except self._exc as e:
+            raise UpstreamError(describe(e)) from None
+        return Response(r.status_code, content, {k.lower(): v for k, v in r.headers.items()})
+
     def cookie_count(self):
         return len(self.session.cookies)
 
@@ -162,6 +175,27 @@ class UrllibClient:
                 EOFError, zlib.error) as e:
             raise UpstreamError(describe(e)) from None
         return Response(status, body, {k.lower(): v for k, v in headers.items()})
+
+    def post(self, url, body, accept="application/json", timeout=None, ua=None):
+        """Local addition (Hyperliquid's /info): a JSON POST; same Response / UpstreamError rules as get()."""
+        req = urllib.request.Request(url, data=body, method="POST", headers={
+            "User-Agent": ua or UA, "Accept": accept, "Content-Type": "application/json", "Accept-Encoding": "gzip"})
+        try:
+            try:
+                with self.opener.open(req, timeout=timeout or self.timeout) as r:
+                    status, headers, data = r.status, r.headers, r.read()
+            except urllib.error.HTTPError as e:
+                status, headers = e.code, e.headers
+                try:
+                    data = e.read()
+                finally:
+                    e.close()
+            if (headers.get("Content-Encoding") or "").strip().lower() == "gzip":
+                data = gzip.decompress(data)
+        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError,
+                EOFError, zlib.error) as e:
+            raise UpstreamError(describe(e)) from None
+        return Response(status, data, {k.lower(): v for k, v in headers.items()})
 
     def cookie_count(self):
         return len(self.jar)

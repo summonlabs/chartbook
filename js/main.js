@@ -7,6 +7,7 @@
    ================================================================ */
 import { carryResult } from "./carry-boot.js";   // keep FIRST: runs before anything reads storage
 import "./access.js";                             // security pass: trade the launcher's ticket for the access token, early
+import "./custom-indicators.js";                  // local: the user's own indicators, before any layout is restored
 import { canRunApp } from "./boot-gate.js";
 import { $ } from "./dom.js";
 import { state, persist, extOn } from "./state.js";

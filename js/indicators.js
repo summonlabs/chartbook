@@ -678,6 +678,11 @@ const DEFAULTS = { sma: { n: 20 }, ema: { n: 9 }, bb: { n: 20, mult: 2 }, vwap: 
                    hv: { n: 20, ann: 1 }, dd: {} };
 /** Indicator kinds a tracker exists for. */
 export const TRACKED = Object.keys(KINDS);
+/** Local addition: a tracker of the user's own (js/custom-indicators.js registers them at startup). */
+export function registerTracker(kind, C, defaults = {}){
+  KINDS[kind] = C; DEFAULTS[kind] = defaults;
+}
+export { Arr, hiOf, loOf, smaAt, rmaAt, trueRange };
 
 /** Write the output point(s) for `time` (replace the last point or push a new one). Item 36 part 2: a part without a
     value at this bar (a Supertrend's other direction, a span not started yet) is a whitespace point {time}. */

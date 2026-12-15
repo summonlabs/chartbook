@@ -201,7 +201,7 @@ export function plotLineOptions(inst, plot, t, lw, pane = false){
   if(!pane) o.crosshairMarkerVisible = false;
   // item 36 part 2: dots only (Parabolic SAR: a marker per bar, its size from the width), a step line (levels that hold
   // for a period: no slope between one day's level and the next), a volume pane's own axis labels (1.2M)
-  if(plot.dots){ o.lineVisible = false; o.pointMarkersVisible = true; o.pointMarkersRadius = dotRadius(plotWidth(inst)); }
+  if(plot.dots){ o.lineVisible = false; o.pointMarkersVisible = true; o.pointMarkersRadius = plot.r || dotRadius(plotWidth(inst)); }   // local: plot.r, a dot size of its own
   // final audit A6: a level line's series draws nothing itself (the instance's primitive draws each period's segment
   // apart, drawSteps); it stays for the price scale's fit, the legend's values and the double click's hit test
   if(plot.step) o.lineVisible = false;
@@ -2165,7 +2165,9 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
   function restyle(entry, inst, pane){
     const t = palette(), lw = lib();
     entry.inst = inst; entry.lsig = lookSig(inst);
-    if(pane){ for(const p of entry.lines) entry.series[p.part]?.applyOptions(plotLineOptions(inst, p, t, lw, true)); entry.shade?.update(); }
+    if(pane){ for(const p of entry.lines) entry.series[p.part]?.applyOptions(plotLineOptions(inst, p, t, lw, true));
+              for(const p of entry.plots) if(p.paint === "slot") entry.series[p.part]?.applyOptions({ color: plotColor(inst, p, t.ind) || t.line });
+              entry.shade?.update(); }
     else { entry.plots.forEach((p, i) => entry.series[i].applyOptions(plotLineOptions(inst, p, t, lw))); entry.prim?.update(); }
   }
   function setLines(){
@@ -2322,7 +2324,8 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     e.kind = "ind"; e.inst = inst; e.plots = plots; e.lines = linePlots(inst); e.series = {};
     e.dsig = dataSig(inst); e.lsig = lookSig(inst); e.psig = plotSig(inst); e.fmtPrec = null;
     for(const p of plots){
-      e.series[p.part] = (p.type || "line") === "hist" ? paneSeries1(e, "Histogram", {lastValueVisible:false, priceLineVisible:false, ...(p.fmt === "vol" ? { priceFormat: { type: "volume" } } : {})})
+      e.series[p.part] = (p.type || "line") === "hist" ? paneSeries1(e, "Histogram", {lastValueVisible:false, priceLineVisible:false, ...(p.fmt === "vol" ? { priceFormat: { type: "volume" } } : {}),
+                                                        ...(p.paint === "slot" ? { color: plotColor(inst, p, t.ind) || t.line } : {})})
                                                       : paneSeries1(e, "Line", plotLineOptions(inst, p, t, lw, true));
     }
     const first = e.series[e.lines[0].part];
@@ -2370,6 +2373,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
       const v = tr?.vals || {}, hi = p.inst.params?.hi ?? 2;
       return cs.map((b, i) => volPanePoint(b, i, v, hi, t));
     }
+    if(pl.paint === "slot") return paneData(cs, partOf(out, pl.part) || []);     // local: drawn in its slot's colour (series option)
     return histData(paneData(cs, partOf(out, pl.part) || []), t);
   }
   const volPanePoint = (b, i, v, hi, t) => ({ time: b.time, value: v.vol?.[i] ?? (b.volume || 0), color: volPaneColor(b, v.rv?.[i], hi, t) });
@@ -2810,7 +2814,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
           const s = p.series[pl.part], hist = (pl.type || "line") === "hist";
           // item 36 part 2: a volume pane's bar in its direction's colour, solid at a high relative volume
           const pt = r.point && hist && pl.paint === "volume" ? { time: b.time, value: r.point.vol.value ?? (b.volume || 0), color: volPaneColor(b, r.point.rv.value, p.inst.params?.hi ?? 2, t) }
-                   : r.point ? (hist ? histPoint(partOf(r.point, pl.part), t) : partOf(r.point, pl.part))
+                   : r.point ? (hist && pl.paint !== "slot" ? histPoint(partOf(r.point, pl.part), t) : partOf(r.point, pl.part))
                    : isNew ? (pl === first && cold[key] ? hold : gap) : null;
           if(pt) s.update(libPoint(pt));                         // item 41 part 3 fix: the tracker's point stays in indCache
         }
@@ -3404,7 +3408,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
             const v = trackers[key]?.vals || {}, hi = p.inst.params?.hi ?? 2;
             for(let i = from; i < n; i++) s.update(volPanePoint(bars[i], i, v, hi, t), true);
             stats.revisedPoints += n - from;
-          } else revisePoints(s, histData(paneData(bars, partOf(old, pl.part) || []), t), histPoints(p, pl, bars, t, out, trackers[key]));
+          } else revisePoints(s, histPoints(p, pl, bars, t, old, null), histPoints(p, pl, bars, t, out, trackers[key]));
         } else if(!(pl === p.lines[0] && wasCold)) revisePoints(s, paneData(bars, partOf(old, pl.part) || []), paneData(bars, partOf(out, pl.part) || []));
       }
       p.shade?.update();
@@ -3469,6 +3473,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     for(const p of paneEntries()){
       if(p.kind !== "ind") continue;
       for(const pl of p.lines) p.series[pl.part].applyOptions({ color: plotColor(p.inst, pl, t.ind) || t.line });
+      for(const pl of p.plots) if(pl.paint === "slot") p.series[pl.part].applyOptions({ color: plotColor(p.inst, pl, t.ind) || t.line });
       const h = p.plots.find(pl => pl.type === "hist");
       if(h && p.histColors !== histKey(t) && indCache[p.key]) setHist(p, h, bars, t);
       p.shade?.update();                                 // item 36 part 2: its shaded levels read the palette when drawn
