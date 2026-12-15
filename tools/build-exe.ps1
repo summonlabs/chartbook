@@ -12,5 +12,13 @@ $tmp = Join-Path $root 'ChartDesk.exe.new'
 & $csc /nologo /target:winexe /optimize+ "/out:$tmp" "/win32icon:$(Join-Path $root 'icons\chartdesk.ico')" `
     /r:System.Windows.Forms.dll /r:System.Core.dll (Join-Path $root 'launch\ChartDesk.cs')
 if ($LASTEXITCODE -ne 0) { if (Test-Path $tmp) { Remove-Item $tmp }; throw "csc failed ($LASTEXITCODE)" }
-Move-Item -Force $tmp $out
+# ChartDesk.exe runs as long as its window is open: a running exe cannot be overwritten, but it can be renamed
+$old = "$out.old"
+if (Test-Path $old) { Remove-Item -Force $old -ErrorAction SilentlyContinue }
+if (Test-Path $out) {
+    if (Test-Path $old) { $old = "$out.$([DateTime]::Now.Ticks).old" }
+    Move-Item $out $old
+}
+Move-Item $tmp $out
+Get-ChildItem "$out*.old" | Remove-Item -Force -ErrorAction SilentlyContinue
 Write-Output "Built $out"
