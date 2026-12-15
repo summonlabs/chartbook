@@ -4217,6 +4217,12 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     /** Item 36: the keys of the sub-panes in stacking order (instance ids, "rs"). */
     paneKeys: () => paneOrder.slice(),
     visibleLogicalRange: () => main ? main.chart.timeScale().getVisibleLogicalRange() : null,
+    /** Local: the zoom resetView gives, as history-model.js zoomOf says one (for bars still to come), or null. */
+    resetZoom: () => {
+      if(!main || disposed) return null;
+      const ts = main.chart.timeScale(), o = ts.options?.() || {}, w = ts.width?.() || 0, right = (lookShown || lookNow()).rightOffset;
+      return w > 0 && o.barSpacing > 0 ? { bars: w / o.barSpacing - 1, right, ts: null } : null;
+    },
     /** Local: the range asked for by a key and not drawn yet, else the one on screen (the zoom another symbol keeps). */
     askedRange: () => keyRange || (main ? main.chart.timeScale().getVisibleLogicalRange() : null),
     /** Item 18: show logical range `r` ("fit": every bar) on every chart now (a range button, a date gone to, the

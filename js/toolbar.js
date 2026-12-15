@@ -22,7 +22,7 @@ import { normPrefs, changedPrefs } from "./prefs.js";
 import { pollingChanged } from "./feed.js";
 import { renderLegend } from "./legend.js";
 import { loadChart, viewShown, noteRangeShown } from "./loader.js";
-import { canShow, rangeInterval as ivForRange, shownWindow, keepableWindow } from "./history-model.js";   // item 18
+import { canShow, rangeInterval as ivForRange } from "./history-model.js";   // item 18
 import { showRange } from "./history.js";
 import { dateStr } from "./time.js";
 import { announceSoon } from "./announce.js";
@@ -238,13 +238,12 @@ export function chooseInterval(iv, inst = null){
   // (final audit A4: spreadTo tells js/cells.js first: this choice supersedes the last one's failures)
   const linked = inst ? [] : spreadTo("interval", c);
   if(iv !== m.interval){
-    const shown = c ? viewShown(c) : null, today = todayNow();
-    const win = shown && shown.symbol === m.symbol
-      ? keepableWindow(shownWindow(m.candles, c.view.visibleLogicalRange(), shown.interval), iv, Date.now() / 1000, today) : null;
+    const today = todayNow(), zoom = c?.view.resetZoom?.() || null;       // local: every interval opens as Alt+R shows it
     m.interval = iv;
     if(!canShow(iv, m.range, today)) m.range = IV_DEFAULT_RANGE[iv];
     if(!c || c === chart()){ renderIntervalButtons(); renderRangeButtons(); }
-    loadChart(true, { keep: win, chart: c || undefined });
+    loadChart(true, { zoom, chart: c || undefined });
+    c?.view.fitAllPrices?.();
     persistView();                       // item 45: after the load started (as toggleExtended)
   }
   for(const o of linked) chooseInterval(iv, o);

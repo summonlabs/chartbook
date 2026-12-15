@@ -6,7 +6,11 @@
 // Taskbar: the app window belongs to Edge (or Chrome), so Windows would show and pin it as the
 // browser. ChartDesk.exe waits for the new ChartDesk window and gives it ChartDesk's identity:
 // its own AppUserModelID (its own taskbar button), ChartDesk's icon, and a relaunch command that
-// points back here, so "Pin to taskbar" pins ChartDesk.exe with ChartDesk's icon. It stays running,
+// points back here, so "Pin to taskbar" pins ChartDesk.exe with ChartDesk's icon.
+//
+// Place: the browser opens every app window at its own default size (half of a wide screen). ChartDesk.exe keeps where the window was
+// (class Place; 1920 x 1080 in the middle at first) and puts the new one there as it appears. --window-placed tells the page (js/desktop.js) to
+// leave its size alone. It stays running,
 // with no window, until that window closes (it keeps the icon alive and puts it back if the
 // browser replaces it), then exits.
 using System;
@@ -16,7 +20,6 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
 using System.Windows.Forms;
 
 static class ChartDeskLauncher
@@ -27,6 +30,7 @@ static class ChartDeskLauncher
     [STAThread]
     static int Main(string[] args)
     {
+        try { SetProcessDpiAwarenessContext((IntPtr)(-4)); } catch { }       // real pixels on every monitor
         string here = AppDomain.CurrentDomain.BaseDirectory;
         string vbs = Path.Combine(here, "Start ChartDesk (Windows).vbs");
         if (!File.Exists(vbs))
@@ -38,12 +42,28 @@ static class ChartDeskLauncher
         // The exe's own taskbar identity too, should Windows ever show it.
         try { SetCurrentProcessExplicitAppUserModelID(AppId); } catch { }
 
-        var before = new HashSet<IntPtr>(ChartDeskWindows());
+        before = new HashSet<IntPtr>(ChartDeskWindows());
+        exe = Process.GetCurrentProcess().MainModule.FileName;
+        string ico = Path.Combine(here, "icons", "chartdesk.ico");
+        big = LoadImage(IntPtr.Zero, ico, 1 /*IMAGE_ICON*/, 256, 256, 0x10 /*LR_LOADFROMFILE*/);
+        small = LoadImage(IntPtr.Zero, ico, 1, 16, 16, 0x10);
+
+        string data = Path.Combine(here, "userdata");
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--userdata") data = Path.GetFullPath(args[i + 1]);
+        placeFile = Path.Combine(data, "window.txt");
+        saved = Place.Read(placeFile);
+        if (saved == null || !saved.OnScreen()) saved = Place.Usual();      // a first start, or its monitor is gone
+
+        // heard from its first moment: the window is there some 50 ms before it is shown
+        hook = OnWindowEvent;
+        foreach (uint e in new uint[] { EVENT_SHOW, EVENT_NAME }) SetWinEventHook(e, e, IntPtr.Zero, hook, 0, 0, 0);
+
         string extra = string.Join(" ", args.Select(Quote));
         var psi = new ProcessStartInfo
         {
             FileName = Path.Combine(Environment.SystemDirectory, "wscript.exe"),
-            Arguments = "//nologo " + Quote(vbs) + " --close-with-app" + (extra.Length > 0 ? " " + extra : ""),
+            Arguments = "//nologo " + Quote(vbs) + " --close-with-app" + (saved != null ? " --window-placed" : "")
+                        + (extra.Length > 0 ? " " + extra : ""),
             WorkingDirectory = here,
             UseShellExecute = false,
         };
@@ -54,49 +74,155 @@ static class ChartDeskLauncher
                             MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
             return 1;
         }
-
-        string exe = Process.GetCurrentProcess().MainModule.FileName;
-        string ico = Path.Combine(here, "icons", "chartdesk.ico");
-        IntPtr big = LoadImage(IntPtr.Zero, ico, 1 /*IMAGE_ICON*/, 256, 256, 0x10 /*LR_LOADFROMFILE*/);
-        IntPtr small = LoadImage(IntPtr.Zero, ico, 1, 16, 16, 0x10);
-
-        // the new ChartDesk window (a second window of a running ChartDesk is new too)
-        IntPtr hwnd = IntPtr.Zero;
-        var deadline = DateTime.UtcNow.AddSeconds(FindSeconds);
-        while (hwnd == IntPtr.Zero && DateTime.UtcNow < deadline)
-        {
-            Thread.Sleep(250);
-            hwnd = ChartDeskWindows().FirstOrDefault(h => !before.Contains(h));
-        }
-        if (hwnd == IntPtr.Zero) return 0;
-
-        Tag(hwnd, exe);
-        while (IsWindow(hwnd))
-        {
-            if (big != IntPtr.Zero && SendMessage(hwnd, WM_GETICON, (IntPtr)1, IntPtr.Zero) != big)
-            {
-                SendMessage(hwnd, WM_SETICON, (IntPtr)1 /*ICON_BIG*/, big);
-                if (small != IntPtr.Zero) SendMessage(hwnd, WM_SETICON, (IntPtr)0 /*ICON_SMALL*/, small);
-            }
-            Thread.Sleep(1000);
-        }
+        deadline = DateTime.UtcNow.AddSeconds(FindSeconds);
+        var timer = new System.Windows.Forms.Timer { Interval = 500 };
+        timer.Tick += (o, e) => Tick();
+        timer.Start();
+        Application.Run();
+        GC.KeepAlive(hook);
         return 0;
+    }
+
+    static HashSet<IntPtr> before;
+    static string exe, placeFile;
+    static IntPtr big, small, hwnd = IntPtr.Zero;
+    static DateTime deadline;
+    static Place saved, last;
+    static bool shown;
+    static WinEventProc hook;
+
+    /// The new app window, from its creation on: named "127.0.0.1_/" (the browser's name for an app window of this
+    /// address) until its page has a title. Put in its place while still hidden; maximised as it is shown.
+    static void OnWindowEvent(IntPtr hk, uint ev, IntPtr h, int obj, int child, uint thread, uint time)
+    {
+        if (obj != 0 || (hwnd != IntPtr.Zero && h != hwnd)) return;
+        if (hwnd == IntPtr.Zero)
+        {
+            if (before.Contains(h) || ClassOf(h) != "Chrome_WidgetWin_1" || !TitleOf(h).StartsWith("127.0.0.1_/")) return;
+            hwnd = h;
+            if (saved != null) saved.Move(h);       // first: the browser answers once the window is up, a blink later
+            Tag(h, exe);
+            SetIcons();
+        }
+        if (ev == EVENT_SHOW && !shown)
+        {
+            shown = true;
+            if (saved != null) saved.Finish(h);
+        }
+    }
+
+    static void Tick()
+    {
+        if (hwnd == IntPtr.Zero)
+        {
+            // a browser that names its windows otherwise: found by the page's title
+            hwnd = ChartDeskWindows().FirstOrDefault(h => !before.Contains(h));
+            if (hwnd == IntPtr.Zero) { if (DateTime.UtcNow > deadline) Application.Exit(); return; }
+            Tag(hwnd, exe);
+            shown = true;
+            if (saved != null) { saved.Move(hwnd); saved.Finish(hwnd); }
+        }
+        if (!IsWindow(hwnd)) { Application.Exit(); return; }
+        SetIcons();
+        if (!shown) return;
+        var p = Place.Of(hwnd);
+        if (p != null && (last == null || p.ToString() != last.ToString())) { last = p; p.Write(placeFile); }
+    }
+
+    static void SetIcons()
+    {
+        if (big == IntPtr.Zero || SendMessage(hwnd, WM_GETICON, (IntPtr)1, IntPtr.Zero) == big) return;
+        SendMessage(hwnd, WM_SETICON, (IntPtr)1 /*ICON_BIG*/, big);
+        if (small != IntPtr.Zero) SendMessage(hwnd, WM_SETICON, (IntPtr)0 /*ICON_SMALL*/, small);
+    }
+
+    // ---- where the window was: <data folder>\window.txt, "max|normal L T W H  nL nT nW nH" in screen pixels (the place on
+    // screen, or for a maximised window its monitor's work area, and the place it restores to)
+    class Place
+    {
+        bool max; int[] r, n;
+
+        public static Place Of(IntPtr h)
+        {
+            if (IsIconic(h) || !IsWindowVisible(h)) return null;
+            RECT w; var wp = new WINDOWPLACEMENT { length = Marshal.SizeOf(typeof(WINDOWPLACEMENT)) };
+            var mi = new MONITORINFO { size = Marshal.SizeOf(typeof(MONITORINFO)) };
+            if (!GetWindowRect(h, out w) || !GetWindowPlacement(h, ref wp) || !GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return null;
+            if (w.L == mi.monitor.L && w.T == mi.monitor.T && w.R == mi.monitor.R && w.B == mi.monitor.B) return null;   // full screen
+            bool z = IsZoomed(h);
+            return new Place { max = z, r = Box(z ? mi.work : w), n = Box(z ? wp.normal : w) };
+        }
+        /// 1920 x 1080 (at the monitor's scale) in the middle of the main monitor, or what of it fits there.
+        public static Place Usual()
+        {
+            var at = new RECT { L = 0, T = 0, R = 1, B = 1 };
+            var mi = new MONITORINFO { size = Marshal.SizeOf(typeof(MONITORINFO)) };
+            IntPtr m = MonitorFromRect(ref at, 1 /*the main one*/);
+            uint dx = 96, dy = 96;
+            if (!GetMonitorInfo(m, ref mi)) return null;
+            try { GetDpiForMonitor(m, 0, out dx, out dy); } catch { }
+            int W = mi.work.R - mi.work.L, H = mi.work.B - mi.work.T;
+            int w = Math.Min(W, (int)(1920 * dx / 96)), h = Math.Min(H, (int)(1080 * dx / 96));
+            var b = new[] { mi.work.L + (W - w) / 2, mi.work.T + (H - h) / 2, w, h };
+            return new Place { max = false, r = b, n = b };
+        }
+        static int[] Box(RECT x) { return new[] { x.L, x.T, x.R - x.L, x.B - x.T }; }
+        public override string ToString() { return (max ? "max" : "normal") + " " + string.Join(" ", r) + " " + string.Join(" ", n); }
+        public void Write(string file)
+        {
+            try { Directory.CreateDirectory(Path.GetDirectoryName(file)); File.WriteAllText(file, ToString()); } catch { }
+        }
+        public static Place Read(string file)
+        {
+            try
+            {
+                var p = File.ReadAllText(file).Trim().Split(' ');
+                var v = p.Skip(1).Select(int.Parse).ToArray();
+                if (v.Length != 8 || v[2] < 300 || v[3] < 200) return null;
+                return new Place { max = p[0] == "max", r = v.Take(4).ToArray(), n = v.Skip(4).ToArray() };
+            }
+            catch { return null; }
+        }
+        /// Enough of it (its title bar's middle) on a monitor there is.
+        public bool OnScreen()
+        {
+            int x = r[0] + r[2] / 2, y = r[1] + 20;
+            var t = new RECT { L = x - 50, T = y - 10, R = x + 50, B = y + 10 };
+            return MonitorFromRect(ref t, 0) != IntPtr.Zero;
+        }
+        public void Move(IntPtr h)
+        {
+            // twice: on a monitor of another scale the browser answers the first move with a size of its own
+            for (int i = 0; i < 3; i++)
+            {
+                SetWindowPos(h, IntPtr.Zero, r[0], r[1], r[2], r[3], 0x14 /*no z-order, no activation*/);
+                RECT w;
+                if (GetWindowRect(h, out w) && Box(w).SequenceEqual(r)) return;
+            }
+        }
+        public void Finish(IntPtr h)
+        {
+            if (!max) { Move(h); return; }
+            ShowWindow(h, 3 /*SW_MAXIMIZE*/);
+            var wp = new WINDOWPLACEMENT { length = Marshal.SizeOf(typeof(WINDOWPLACEMENT)) };
+            if (!GetWindowPlacement(h, ref wp)) return;
+            wp.normal = new RECT { L = n[0], T = n[1], R = n[0] + n[2], B = n[1] + n[3] };
+            wp.showCmd = 3;
+            SetWindowPlacement(h, ref wp);
+        }
     }
 
     // ---- the ChartDesk app windows: visible top-level browser windows whose title ends in
     // "ChartDesk" (the page's title) and is not a browser tab's ("... - Microsoft Edge")
+    static string ClassOf(IntPtr h) { var s = new StringBuilder(64); GetClassName(h, s, s.Capacity); return s.ToString(); }
+    static string TitleOf(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, s.Capacity); return s.ToString(); }
     static List<IntPtr> ChartDeskWindows()
     {
         var found = new List<IntPtr>();
         EnumWindows((h, l) =>
         {
-            if (!IsWindowVisible(h)) return true;
-            var cls = new StringBuilder(64);
-            GetClassName(h, cls, cls.Capacity);
-            if (cls.ToString() != "Chrome_WidgetWin_1") return true;
-            var sb = new StringBuilder(512);
-            GetWindowText(h, sb, sb.Capacity);
-            string t = sb.ToString();
+            if (!IsWindowVisible(h) || ClassOf(h) != "Chrome_WidgetWin_1") return true;
+            string t = TitleOf(h);
             if (t.EndsWith("ChartDesk") && !t.Contains("Microsoft") && !t.Contains("Google Chrome"))
                 found.Add(h);
             return true;
@@ -143,6 +269,24 @@ static class ChartDeskLauncher
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    const uint EVENT_SHOW = 0x8002, EVENT_NAME = 0x800C;
+    delegate void WinEventProc(IntPtr hk, uint ev, IntPtr h, int obj, int child, uint thread, uint time);
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc f, uint pid, uint tid, uint flags);
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
+    [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT p);
+    [DllImport("user32.dll")] static extern bool SetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT p);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromRect(ref RECT r, uint flags);
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")] static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO mi);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr m, int type, out uint x, out uint y);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int size; public RECT monitor, work; public int flags; }
+    [StructLayout(LayoutKind.Sequential)] struct WINDOWPLACEMENT { public int length, flags, showCmd, minX, minY, maxX, maxY; public RECT normal; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);

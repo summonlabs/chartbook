@@ -56,13 +56,14 @@ export function initAppMode(){
   const ss = session();
   let flag = false;
   try{ flag = !!ss && ss.getItem(APP_SESSION_KEY) === "1"; }catch{}
+  const placed = new URLSearchParams(location.search).getAll("app").includes("placed");      // local: by ChartDesk.exe, before it was shown
   const st = appWindowState({ search: location.search, sessionFlag: flag, standalone: standaloneNow() });
   if(st.remember){ try{ ss && ss.setItem(APP_SESSION_KEY, "1"); }catch{} }
   if(st.cleanSearch !== null){
     try{ history.replaceState(history.state, "", location.pathname + st.cleanSearch + location.hash); }catch{}
   }
   setMode(st);
-  if(mode.inApp) initWindowMemory(st.remember);
+  if(mode.inApp) initWindowMemory(st.remember, placed);
   try{
     for(const q of STANDALONE_QUERIES){
       const m = window.matchMedia && window.matchMedia(q);
@@ -79,12 +80,12 @@ const RESTORED_KEY = "cd.appWindowRestored";
 function local(){
   try{ return window.localStorage; }catch{ return null; }
 }
-function initWindowMemory(fresh){
+function initWindowMemory(fresh, placed = false){
   const ls = local(), ss = session();
   if(!ls) return;
   let first = fresh;
   try{ if(!first && ss && ss.getItem(RESTORED_KEY) !== "1") first = mode.via === "standalone"; }catch{}
-  if(first){
+  if(first && !placed){
     const b = fitBounds(parseBounds(ls.getItem(WINDOW_BOUNDS_KEY)), window.screen);
     if(b){
       try{ window.resizeTo(b.w, b.h); window.moveTo(b.x, b.y); }catch{}

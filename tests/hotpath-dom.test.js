@@ -1808,7 +1808,7 @@ export default function(t){
       a.eq(state.symbol, "TEST", "the view went back to the bars on screen"); a.eq(S.getDoc().view.symbol, "TEST", "OTHER never saved");
       otherOk = true;
       click(env.$("#toasts").children.at(-1).querySelector(".toast-btn")); await settled(Lo);
-      a.eq(state.symbol, "OTHER"); a.eq(barCount(), 218, "OTHER's extended bars"); a.eq(mainRange(), json({ from: 0, to: 221 }), "fitted, not carried from TEST");
+      a.eq(state.symbol, "OTHER"); a.eq(barCount(), 218, "OTHER's extended bars"); a.eq(mainRange(), json({ from: 193, to: 219 }), "local: another symbol keeps the zoom, the Retry too");
     });
   });
 
@@ -2628,7 +2628,7 @@ export default function(t){
     });
   });
 
-  t.test("item 18 fix round 2: an interval change that fails keeps its time window for the toast's Retry: W then shows the dates that were in view on D, not the range's last year", async a => {
+  t.test("item 18 fix round 2 (local: an interval opens as Alt+R shows it): an interval change that fails keeps its zoom for the toast's Retry: the usual bar width, the latest bar at the right edge, whatever was in view on D", async a => {
     await withPage({}, async env => {
       await startSync();
       addLoadUi(env);
@@ -2652,7 +2652,7 @@ export default function(t){
       await Lo.loadChart(); await settled(Lo);
       a.eq(barCount(), 504);
       mainView().placeWindow({ from: 100, to: 200 }); RAF.flush();      // panned back: a window well before the last year
-      const from = state.candles[100].time;
+      const view0 = mainView(), zoom0 = view0.resetZoom; view0.resetZoom = () => ({ bars: 50, right: 4, ts: null });      // (the fake library has no widths)
       T.chooseInterval("1wk"); await settled(Lo);
       a.eq(state.interval, "1d", "the failed W went back to D");
       const toast = env.$("#toasts").children.at(-1);
@@ -2660,9 +2660,9 @@ export default function(t){
       weekly = true;
       click(toast.querySelector(".toast-btn")); await settled(Lo);
       a.eq(state.interval, "1wk"); a.eq(barCount(), wts.length);
-      const r = JSON.parse(mainRange()), w0 = state.candles[Math.ceil(r.from)].time;
-      const days = (Date.parse(from) - Date.parse(w0)) / 864e5;
-      a.ok(days >= 0 && days < 7, `the W window starts at the week of D's first bar in view (${from}): ${w0} (was: the last year's)`);
+      const r = JSON.parse(mainRange());
+      a.eq(r.to - r.from, 50); a.eq(r.to, barCount() - 1 + 4, "the latest bar, not the dates of D's window");
+      view0.resetZoom = zoom0;
     });
   });
 

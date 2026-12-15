@@ -1347,7 +1347,7 @@ function retryFailedView(inst, view, place){
   }
   resetSource();
   // item 18 fix round 2: with the time window an interval change was keeping (as loadChart's own retry replays it)
-  loadChart(place.fit, { carry: place.carry, keep: place.keep, chart: inst });
+  loadChart(place.fit, { carry: place.carry, keep: place.keep, zoom: place.zoom, chart: inst });
 }
 /** Item 45: the full pane's Retry (and its health check finding the server back): the failed
     view's load again on chart `inst` (default: the active chart), as the scheduler's retry runs it, but with the
