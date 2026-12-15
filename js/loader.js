@@ -947,7 +947,11 @@ function forgetOtherDelay(){
 }
 function refreshDelay(force, bookOnly = false){
   const sym = am().symbol, now = Date.now();
-  if(delayFor === sym || isQuoteless(sym)) return;          // item 25: no quote to ask for
+  if(isQuoteless(sym)) return;                              // item 25: no quote to ask for
+  // local: what the newest quote says, not the first one's word for as long as the symbol is on the chart
+  const said = delayFor === sym && sessions.hasQuote(sym) ? sessions.info(sym)?.delayMin ?? 0 : null;
+  if(said != null && feedHealth.stream("chart").delayMin !== said) noteFeedMeta("chart", { delayMin: said });
+  if(delayFor === sym) return;
   // item 50: a symbol whose quote the session book already holds needs no request
   if(sessions.hasQuote(sym)){
     delayFor = sym;

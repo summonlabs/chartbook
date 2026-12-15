@@ -1003,7 +1003,7 @@ export function initCells({ handlers } = {}){
   if(act !== activeChart()) setActiveChart(act); else activeChanged(act);
   restoreUnmet(L.unmet);                                     // fix round 2: what a cell could not take, read back with it
   // (a microtask: after main.js's load of the active chart, so its request goes first)
-  Promise.resolve().then(() => { for(const c of charts()) if(c !== activeChart() && !c.model.candles.length) loadChart(true, { chart: c }); });
+  Promise.resolve().then(() => { for(const c of charts()) if(c !== activeChart() && !c.model.candles.length) loadChart(false, { chart: c }); });   // local: as the active chart opens
 }
 function wireMenu(){
   const btn = $("#layoutBtn"), menu = $("#layoutMenu");

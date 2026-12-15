@@ -378,7 +378,7 @@ async function boot(){
   renderTypeBtn();
   applyScaleMode(activeChart());        // log / % buttons (the chart takes the mode when it is built)
   renderWatchRows();
-  loadChart();
+  loadChart(false);                     // local: opens as Alt+R shows it (the library's own bar width, the latest bar), not the whole range
   refreshWatchlist();
   startFeed();                          // item 7: pill, stale banner, backoff scheduler, wake/visibility catch-up
   registerOfflineWorker();              // item 53: sw.js shows offline.html while the server is down

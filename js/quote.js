@@ -64,7 +64,9 @@ export function renderQuote(){
   chg.className = "num chg-pill " + (abs == null ? "none" : cls);
   renderMarketState();
   renderAsOf();
-  document.title = `${fmtPrice(price,prec)} ${{ up: "▲ ", down: "▼ ", flat: "" }[cls]}${state.symbol} · ChartDesk`;
+  // local: the percent too, as the pill shows it ("82.86 ▼ -3.88% SNDK"; a rate of FRED's has none)
+  const pct = cut > 0 ? txt.slice(cut + 2).replace(/\)$/, "") + " " : "";
+  document.title = `${fmtPrice(price,prec)} ${{ up: "▲ ", down: "▼ ", flat: "" }[cls]}${pct}${state.symbol} · ChartDesk`;
 }
 /** Item 39 part 2 fix round 2: the active chart has none of its own view's bars on screen (a layout cell whose load
     failed, or one whose load is still out, just made the active one): the header shows nothing of another chart's

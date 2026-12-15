@@ -96,10 +96,14 @@ export function pickQuote(d, sym){
     exchangeDataDelayedBy, except that a quote whose quoteSourceName says it is real time is not
     delayed. Seen live 2026-11-14: AAPL reports exchangeDataDelayedBy 15 with quoteSourceName
     "Nasdaq Real Time Price" (and its chart is real time), GC=F 10 with "Delayed Quote".
-    null when there is no quote (unknown: no pill change). */
-export function delayMinutes(q){
+    null when there is no quote (unknown: no pill change).
+    Local: nor is one whose last trade is younger than the delay it declares. Seen live 2026-12-15: Yahoo tags a quote of
+    a real-time stock "Delayed Quote" now and then (META once in six answers, its trade that very second). `nowS`: the clock. */
+export function delayMinutes(q, nowS = Date.now() / 1000){
   if(!q || typeof q !== "object") return null;
   if(/real[\s-]*time/i.test(q.quoteSourceName || "")) return 0;
   const d = q.exchangeDataDelayedBy;
-  return typeof d === "number" && Number.isFinite(d) && d > 0 ? d : 0;
+  if(!(typeof d === "number" && Number.isFinite(d) && d > 0)) return 0;
+  const last = Math.max(...[q.regularMarketTime, q.preMarketTime, q.postMarketTime].map(t => Number.isFinite(t) ? t : -Infinity)), age = nowS - last;
+  return age > -60 && age < (d - 1) * 60 ? 0 : d;
 }

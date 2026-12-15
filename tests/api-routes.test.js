@@ -42,5 +42,8 @@ export default function(t){
     a.eq(delayMinutes(pickQuote(d, "BTC-USD")), 0);
     a.eq(delayMinutes({ symbol: "X" }), 0, "field missing: real time");
     a.eq(delayMinutes(null), null, "no quote: unknown");
+    const D = { quoteSourceName: "Delayed Quote", exchangeDataDelayedBy: 15, regularMarketTime: 100000 };
+    a.eq(delayMinutes(D, 100002), 0, "local: tagged delayed, traded two seconds ago"); a.eq(delayMinutes(D, 100000 + 15 * 60), 15, "a real delay"); a.eq(delayMinutes(D, 160000), 15, "closed: as declared");
+    a.eq(delayMinutes({ ...D, preMarketTime: 159990 }, 160000), 0, "pre-market");
   });
 }
