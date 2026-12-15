@@ -86,11 +86,11 @@ const prefs = () => normPrefs(state.prefs);
     socket opens for (`symbol` the symbol of the primary). */
 function want(){
   const v = sink && typeof sink.shown === "function" ? sink.shown() : null, p = prefs();
-  const base = { hidden: pageHidden(), enabled: p.cryptoStream !== false, manual: p.polling === "manual", unlisted: st.unlisted };
+  const base = { hidden: false, enabled: p.cryptoStream !== false, manual: p.polling === "manual", unlisted: st.unlisted };
   const w = { ...streamWant({ symbol: chartSymbol(), meta: v?.meta || null, hasBars: !!v?.hasBars, ...base }), symbol: K(chartSymbol()) };
   const extras = [];
   for(const c of typeof sink?.all === "function" ? sink.all() || [] : []){
-    if(c.active) continue;
+    if(c.active || pageHidden()) continue;                       // local: a background tab: the active chart only (the tab's title)
     const x = streamWant({ symbol: c.symbol, meta: c.meta || null, hasBars: !!c.hasBars, ...base });
     if(x.product && x.product !== w.product && !extras.some(e => e.product === x.product)) extras.push({ product: x.product, symbol: K(c.symbol) });
   }
@@ -287,10 +287,9 @@ function onMessage(data){
   }
 }
 function scheduleFlush(now){
-  if(st.flushTimer) return;
   const w = st.gate.wait(now);
-  if(w <= 0) flush();
-  else if(Number.isFinite(w)) st.flushTimer = setTimeout(() => { st.flushTimer = null; flush(); }, w);
+  if(w <= 0){ clear("flushTimer"); flush(); }                    // (a timer a background tab holds back waits for nothing)
+  else if(!st.flushTimer && Number.isFinite(w)) st.flushTimer = setTimeout(() => { st.flushTimer = null; flush(); }, w);
 }
 /** Hand the buffered ticks to the loader (at most every TICK_MIN_MS). */
 function flush(){

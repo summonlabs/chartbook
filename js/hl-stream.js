@@ -1,6 +1,6 @@
 /* ---------------- local: the perps' live candles from Hyperliquid's public feed ----------------
    One WebSocket to wss://api.hyperliquid.xyz/ws (no key, no account) while a chart on the page shows a Hyperliquid perp
-   (its meta names the coin: hlCoin, server/hyperliquid.py), the page is seen, Settings > Data > "Real-time crypto" is on
+   (its meta names the coin: hlCoin, server/hyperliquid.py; in a background tab the active chart only), Settings > Data > "Real-time crypto" is on
    and polling is not manual. It subscribes to the `candle` channel of that coin at the chart's own interval: every trade
    brings the forming bar whole (open, high, low, close AND volume), so nothing is estimated. D, W and M take the 1m
    candle's close as a trade (their bars are UTC days and Monday weeks made by the server).
@@ -42,7 +42,7 @@ let makeSocket = defaultSocket;
 /** Tests: the socket constructor (null: the page's). */
 export function setHlSocketFactory(fn){ makeSocket = typeof fn === "function" ? fn : defaultSocket; st.unsupported = false; }
 
-const st = { sock: null, ready: false, subs: new Map(), failures: 0, why: "", retryAt: null, openedAt: 0, lastMsgAt: 0, unsupported: false,
+const st = { sock: null, ready: false, subs: new Map(), failures: 0, why: "", retryAt: null, openedAt: 0, lastMsgAt: 0, pingAt: 0, unsupported: false,
              settle: null, retry: null, ping: null, connect: null, idle: null, sink: null, changed: () => {} };
 const clear = k => { if(st[k] != null){ clearTimeout(st[k]); st[k] = null; } };
 const send = msg => { if(st.sock && st.ready){ try{ st.sock.send(JSON.stringify(msg)); }catch(e){ /* its own error ends it */ } } };
@@ -52,8 +52,10 @@ const subMsg = (method, s) => ({ method, subscription: { type: "candle", coin: s
 function want(){
   const out = new Map(), p = normPrefs(state.prefs);
   if(!st.sink || typeof st.sink.all !== "function" || typeof st.sink.bars !== "function") return out;
-  if(p.cryptoStream === false || p.polling === "manual" || (typeof document !== "undefined" && document.hidden)) return out;
+  if(p.cryptoStream === false || p.polling === "manual") return out;
+  const hidden = typeof document !== "undefined" && document.hidden;       // a background tab: the active chart only (the tab's title)
   for(const c of st.sink.all() || []){
+    if(hidden && !c.active) continue;
     const coin = c.meta && K(c.meta.symbol) === K(c.symbol) ? c.meta.hlCoin : null;
     if(!coin || !c.hasBars) continue;
     const iv = hlInterval(c.interval), key = coin + "|" + iv, e = out.get(key) || { coin, iv, views: new Map() };
@@ -79,6 +81,7 @@ export function hlFollow(sink, changed){
     return;
   }
   clear("idle");
+  if(st.ready && Date.now() - st.pingAt > PING_MS + 2000) ping();                  // a background tab's own timers come late (js/beat-worker.js)
   if(st.unsupported || st.settle != null || ![...w.keys()].some(k => !st.subs.has(k))) { if(!st.sock && st.subs.size && st.retry == null && !st.unsupported) open(); return; }
   st.settle = setTimeout(() => { st.settle = null; subscribe(); }, SETTLE_MS);
 }
@@ -105,12 +108,13 @@ function open(){
 /* a ping every PING_MS keeps the connection; nothing at all for SILENT_MS (not even its pong): taken for dead */
 function beat(){
   clear("ping");
-  st.ping = setTimeout(() => {
-    st.ping = null;
-    if(!st.sock) return;
-    if(Date.now() - st.lastMsgAt > SILENT_MS){ fail("no data"); return; }
-    send({ method: "ping" }); beat();
-  }, PING_MS);
+  st.pingAt = Date.now();
+  st.ping = setTimeout(() => { st.ping = null; ping(); }, PING_MS);
+}
+function ping(){
+  if(!st.sock) return;
+  if(Date.now() - st.lastMsgAt > SILENT_MS){ fail("no data"); return; }
+  send({ method: "ping" }); beat();
 }
 function drop(){
   for(const k of ["ping", "connect", "idle"]) clear(k);
@@ -138,9 +142,9 @@ function onMessage(data){
   const c = parseCandle(data), s = c && st.subs.get(c.key);
   if(!s) return;
   s.pending.set(c.row.ts, c.row);
-  if(s.timer != null) return;
   const wait = Math.min(TICK_MIN_MS, Math.max(0, s.flushedAt + TICK_MIN_MS - Date.now()));
-  if(wait <= 0) flush(s); else s.timer = setTimeout(() => { s.timer = null; flush(s); }, wait);
+  if(wait <= 0){ clearTimeout(s.timer); s.timer = null; flush(s); }          // (a timer a background tab holds back waits for nothing)
+  else if(s.timer == null) s.timer = setTimeout(() => { s.timer = null; flush(s); }, wait);
 }
 function flush(s){
   const now = Date.now(), rows = [...s.pending.values()].sort((a, b) => a.ts - b.ts);

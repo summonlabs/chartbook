@@ -150,12 +150,11 @@ const thresholdPeriod = name => sched[name].log.maxSince(feedHealth.dataAt(name)
     the data is too old for a live refresh to fill (or a closed market's data is not current as of
     the close), else the live refresh. */
 async function chartTick(){
-  if(document.hidden) return;
   const plan = chartPlan(Date.now()), inst = activeChart();
   if(!inst) return;
   // item 39 part 2: every chart showing the active chart's view takes the same tick (one request: identical requests
   // in flight are shared, requests.js createDeduper)
-  const group = groupOf(inst);
+  const group = document.hidden ? [inst] : groupOf(inst);
   await Promise.all(group.map(c => tickChart(c, plan)));
 }
 /** One chart's tick of the plan of its view (staleness.js chartAction: a retry, a quiet reload or the live refresh). */
@@ -299,11 +298,26 @@ function beat(){
   render(now, cp, wp);
   renderMarketState(now);              // the header's session label moves at an open/close without a tick
   streamFollow();                      // item 26: the Coinbase socket follows the chart (cheap when nothing changed)
-  if(document.hidden) return;
+  if(document.hidden){                 // local: a background tab: the active chart's price only (the tab's title)
+    if(woke || now >= dueAt("chart", cp)) run("chart");
+    return;
+  }
   if(woke){ catchUp(); return; }
   if(now >= dueAt("chart", cp)) run("chart");
   if(watchActive() && now >= dueAt("watch", wp)) run("watch");
   if(charts().length > 1) cellsBeat(now);   // item 39 part 2: the layout's other views
+}
+
+/* Local: the browser slows a background tab's timers to one a minute, a worker's not: while the page is hidden the beat
+   is js/beat-worker.js's (no worker: the page's own, slowed). */
+let pacer = null;
+function pace(on){
+  if(!on){ pacer?.terminate(); pacer = null; return; }
+  if(pacer || typeof Worker !== "function") return;
+  try{
+    pacer = new Worker("js/beat-worker.js");
+    pacer.onmessage = () => { if(document.hidden && Date.now() - (lastBeat || 0) >= BEAT_MS * 0.8) beat(); };
+  }catch(e){ pacer = null; }
 }
 
 const NOTE_FMT = { weekday: "short", hour: "numeric", minute: "2-digit" };
@@ -403,7 +417,8 @@ export function startFeed(){
     // one stream got through while another is backing off: the server is back, retry it now
     if(!document.hidden) for(const name of recoveredElsewhere(feedHealth)) run(name);
   });
-  document.addEventListener("visibilitychange", () => { if(!document.hidden){ lastBeat = Date.now(); render(); catchUp(); } });
+  pace(document.hidden);
+  document.addEventListener("visibilitychange", () => { pace(document.hidden); if(!document.hidden){ lastBeat = Date.now(); render(); catchUp(); } });
   window.addEventListener("online", () => { render(); catchUp(); });
   window.addEventListener("offline", () => render());
   $("#feedRetry").addEventListener("click", retryNow);
@@ -412,7 +427,7 @@ export function startFeed(){
   lastBeat = now;
   const beatTimer = setInterval(beat, BEAT_MS);
   render();
-  return () => { offFeed(); offStream(); clearInterval(beatTimer); };
+  return () => { pace(false); offFeed(); offStream(); clearInterval(beatTimer); };
 }
 /** Test hook (item 7 Accept: "simulate a 7-day-old lastOkAt"): pretend the chart's last
     success was `ms` ago, then catch up as a wake or visibility change would. */

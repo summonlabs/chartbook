@@ -1387,7 +1387,7 @@ function noteTick(t0, same){
 export async function refreshLive(inst = activeChart()){
   if(!inst) return;
   const L = my(inst), m = inst.model, active = isActive(inst);
-  if(document.hidden || !m.candles.length || !inst.view.hasChart()) return;
+  if(!m.candles.length || !inst.view.hasChart()) return;
   // A load in flight (or one that failed) leaves the previous view's bars in the model's candles:
   // merging the new symbol's tick into them would corrupt the last candle. The load brings fresh data.
   const key = viewKey(m);
@@ -1511,11 +1511,11 @@ function slowFollow(inst){
   if(isActive(inst)) riskTick();                            // item 35: an open position calculator's price
 }
 /** Fold `ticks` ([{price, ts (s), at (ms)}]) of `sym` onto the bars on chart `inst`'s screen. -> true when they went on
-    (false: another view, a load in flight, a hidden page, every tick older than the forming bar). `placed(tick)`
+    (false: another view, a load in flight, every tick older than the forming bar). `placed(tick)`
     (stream.js) hears the trade put on the bars before anything is repainted (the alerts the row's repaint evaluates read it). */
 export function applyTicks(inst, sym, ticks, placed = null){
   const m = inst.model;
-  if(document.hidden || !m.candles.length || !inst.view.hasChart() || !m.meta) return false;
+  if(!m.candles.length || !inst.view.hasChart() || !m.meta) return false;
   const key = viewKey(m), k = String(sym ?? "").toUpperCase();
   if(!liveMergeAllowed(m, key) || String(key.sym).toUpperCase() !== k || String(m.meta.symbol ?? "").toUpperCase() !== k) return false;
   const t0 = performance.now(), cs = m.candles, n0 = cs.length;
@@ -1557,7 +1557,7 @@ function ticked(inst, key, putOn, bars, last, placed, n0, t0){
     or a hole before them (the poll brings what is missing). */
 export function applyHlBars(inst, sym, interval, rows, tick, placed = null){
   const m = inst.model;
-  if(document.hidden || !m.candles.length || !inst.view.hasChart() || !m.meta) return false;
+  if(!m.candles.length || !inst.view.hasChart() || !m.meta) return false;
   const key = viewKey(m), k = String(sym ?? "").toUpperCase();
   if(key.iv !== interval) return false;
   if(!isIntraday(m)) return applyTicks(inst, sym, [tick], placed);

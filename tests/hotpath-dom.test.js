@@ -13444,41 +13444,41 @@ function item26(t){
     });
   });
 
-  t.test("item 26: the socket closes when the page is hidden (no reconnect meanwhile) and opens again when it is seen; a symbol change closes it at once and the next pair's opens once its bars are shown; a pair Coinbase does not list is never asked again; the setting and manual polling close it", async a => {
+  t.test("item 26: the socket goes on in a background tab, the tab's title with it (local; was: closed while hidden); a symbol change closes it at once and the next pair's opens once its bars are shown; a pair Coinbase does not list is never asked again; the setting and manual polling close it", async a => {
     await streamPage(async ({ clock, socks, Lo, ST, T, header, row, land, pillText, hide, env }) => {
       await Lo.loadChart(); await land();
       const s1 = socks.last(); s1.open(); s1.msg(socks.subs("BTC-USD")); s1.msg(socks.tick("BTC-USD", 60111, stU(15, 2, 3)));
       a.eq(ST.streamInfo().status, "live");
       await hide(true);
-      a.eq(s1.closedWith, 1000, "hidden: closed"); a.eq(ST.streamInfo().why, "hidden"); a.eq(ST.streamInfo().retryIn, null, "no reconnect timer");
-      await clock.advance(120000); a.eq(socks.all.length, 1, "nothing while hidden");
+      a.eq(s1.closedWith, null, "hidden: open"); await clock.advance(1000); s1.msg(socks.tick("BTC-USD", 60333, stU(15, 2, 9))); await clock.advance(300);
+      a.eq(header(), fmtPrice(60333, 2)); a.ok(env.dom.doc.title.startsWith(fmtPrice(60333, 2)), "the title: " + env.dom.doc.title);
       await hide(false);
-      a.eq(socks.all.length, 2, "seen again: a new socket"); a.eq(socks.open().length, 1);
-      const s2 = socks.last(); s2.open(); s2.msg(socks.subs("BTC-USD")); s2.msg(socks.tick("BTC-USD", 60222, stU(15, 4, 3)));
+      a.eq(socks.all.length, 1, "seen again: the same socket");
+      const s2 = s1; s2.msg(socks.tick("BTC-USD", 60222, stU(15, 4, 3)));
       // another symbol: closed at once, before its bars come; a late message of the old socket is nobody's
       const p = Lo.setSymbol("ETH-USD");
       a.eq(s2.closedWith, 1000, "the symbol changed: closed at once"); a.eq(socks.open().length, 0);
       s2.msg(socks.tick("BTC-USD", 99999, stU(15, 4, 4)));
       await p; await land();
       a.eq(state.symbol, "ETH-USD"); a.ok(!header().includes("99,999"), "the old socket's message is not shown");
-      a.eq(socks.all.length, 3, "ETH-USD's socket once its bars are shown"); const s3 = socks.last(); s3.open();
+      a.eq(socks.all.length, 2, "ETH-USD's socket once its bars are shown"); const s3 = socks.last(); s3.open();
       a.eq(JSON.stringify(s3.sent[0].product_ids), '["ETH-USD"]');
       s3.msg(socks.subs("ETH-USD")); s3.msg(socks.tick("BTC-USD", 61000, stU(15, 4, 5))); await clock.advance(300);
       a.eq(ST.streamInfo().status, "connecting", "another product's trade is not this chart's");
       s3.msg(socks.tick("ETH-USD", 3010.25, stU(15, 4, 6))); a.eq(header(), fmtPrice(3010.25, 2)); a.eq(ST.streamInfo().status, "live");
       // a pair Coinbase does not list: its answer, then never again in this page; the chart is polled as before
       await Lo.setSymbol("UNI7083-USD"); await land();
-      const s4 = socks.last(); a.eq(socks.all.length, 4); s4.open();
+      const s4 = socks.last(); a.eq(socks.all.length, 3); s4.open();
       s4.msg('{"type":"error","message":"Failed to subscribe","reason":"UNI7083-USD is not a valid product"}');
       a.eq(s4.closedWith, 1000); a.eq(ST.streamInfo().status, "unlisted");
       pillText(); a.ok(env.$("#srcPill").dataset.tip.includes("Coinbase does not list UNI7083-USD; polled from Yahoo Finance"), env.$("#srcPill").dataset.tip);
       for(let i = 0; i < 5; i++){ ST.streamFollow(); await clock.advance(30000); }
-      a.eq(socks.all.length, 4, "not asked again");
+      a.eq(socks.all.length, 3, "not asked again");
       // back to BTC-USD (the memory cache paints it at once): a socket again; then the setting off and on, manual polling
-      await Lo.setSymbol("BTC-USD"); await land(); a.eq(socks.all.length, 5); const s5 = socks.last(); s5.open(); s5.msg(socks.subs("BTC-USD"));
+      await Lo.setSymbol("BTC-USD"); await land(); a.eq(socks.all.length, 4); const s5 = socks.last(); s5.open(); s5.msg(socks.subs("BTC-USD"));
       T.setPref("cryptoStream", false); a.eq(s5.closedWith, 1000, "the setting off: closed"); a.eq(ST.streamInfo().why, "off");
-      ST.streamFollow(); await clock.advance(5000); a.eq(socks.all.length, 5, "and stays closed");
-      T.setPref("cryptoStream", true); a.eq(socks.all.length, 6, "on again: opened"); a.eq(socks.open().length, 1);
+      ST.streamFollow(); await clock.advance(5000); a.eq(socks.all.length, 4, "and stays closed");
+      T.setPref("cryptoStream", true); a.eq(socks.all.length, 5, "on again: opened"); a.eq(socks.open().length, 1);
       // (fix round 1: that socket is still connecting: closed the moment it connects, nothing sent on it)
       T.setPref("polling", "manual"); a.eq(socks.last().closedWith, null, "not closed under its handshake"); a.eq(ST.streamInfo().leaving, true);
       socks.last().open(); a.eq(socks.last().closedWith, 1000); a.eq(socks.last().sent.length, 0, "nothing subscribed on it");
