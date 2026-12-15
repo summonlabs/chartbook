@@ -154,6 +154,8 @@ def parse_args(argv):
     p.add_argument("--dry-run", "--no-browser", dest="dry_run", action="store_true",
                    help='print "OPEN <url>" instead of opening the app (the server is still started)')
     p.add_argument("--server-only", action="store_true", help="start the server if needed, open nothing")
+    p.add_argument("--open-tab", action="store_true", help="open ChartDesk in the default browser, unlocked")
+    p.add_argument("--stop", action="store_true", help="stop the running server")
     p.add_argument("--window-placed", action="store_true",
                    help="ChartDesk.exe puts the window in its place: the page leaves its size alone")
     p.add_argument("--close-with-app", action="store_true",
@@ -552,6 +554,8 @@ def finish(args, url, rep, data=None):
     if args.server_only:
         rep.info("Not opening the app (--server-only).")
         return EXIT_OK
+    if args.open_tab:       # the tray's "Open in a browser tab"; the one-time ticket unlocks a browser new to it
+        return EXIT_OK if default_browser_open(url + (cdaccess.TICKET_PREFIX + ticket if ticket else "")) else EXIT_NO_BROWSER
     if open_app(url + ("?app=1&app=placed" if args.window_placed else ""), args.dry_run, rep, ticket=ticket):
         return EXIT_OK
     rep.error(f"ChartDesk is running, but the browser could not be opened. Open {url} yourself.")
@@ -578,6 +582,11 @@ def run(argv, rep):
         return EXIT_USAGE
 
     state, info = port_state(args.port)
+    if args.stop:
+        if state == "chartdesk" and not cdprobe.request_stop(args.port, cdaccess.read_token(data)):
+            rep.error(not_this_copy_message(args.port))
+            return EXIT_PORT_TAKEN
+        return EXIT_OK
     if state == "chartdesk":
         rep.info(f"ChartDesk is already running at {url}")
         if args.console:

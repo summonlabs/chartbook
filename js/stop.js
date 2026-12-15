@@ -13,6 +13,9 @@
      never 200, so it is not taken for one that is back.
    An installed app window reloaded while the server is down gets sw.js's offline page (item 53), as before. */
 import { $ } from "./dom.js";
+import { state } from "./state.js";
+import { normPrefs, PREF_DEFAULTS } from "./prefs.js";
+import { setPref } from "./toolbar.js";
 import { serverInfo, serverAnswers } from "./api.js";
 import { flush, syncStatus, STORE_HEADERS } from "./sync.js";
 import { registerSetting } from "./settings.js";
@@ -148,6 +151,12 @@ export function initStop(){
   wired = true;
   flow = createStopFlow({ known: serverInfo, health: readHealth, flush, dirty: () => !!syncStatus().dirty, post: postStop,
                           send, paint, checker: backgroundCheckerKnown, nav: browserNav() });
+  // local: read by ChartDesk.exe (launch/ChartDesk.cs) and the server (handler.py) from the data folder
+  registerSetting({ section: "about", id: "closeToTray", order: 28, label: "Close to the tray", kind: "toggle",
+    hint: "Closing the window keeps ChartDesk running, with an icon next to the clock: double-click it to open the window again, right-click it for a browser tab or to quit. For windows opened with ChartDesk.exe",
+    get: () => normPrefs(state.prefs).closeToTray, set: v => setPref("closeToTray", !!v), defaultValue: PREF_DEFAULTS.closeToTray });
+  registerCommand({ id: "app.tray", group: "View", order: 200, label: "Close to the tray (keep running when the window closes)", keywords: "minimize background taskbar",
+    checked: () => normPrefs(state.prefs).closeToTray, run: () => setPref("closeToTray", !normPrefs(state.prefs).closeToTray) });
   registerSetting({ section: "about", id: "stop", order: 30, label: STOP_LABEL, kind: "action", action: STOP_LABEL,
     hint: "Shut down ChartDesk's local server on this computer (your data is saved; it asks first and says how to start it again)",
     run: () => { openStopDialog(); } });

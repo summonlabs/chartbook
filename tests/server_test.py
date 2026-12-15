@@ -3504,6 +3504,21 @@ class LiveWindowPresence(unittest.TestCase):
         self.say(port, "b2", "close")
         self.assertTrue(LiveShutdown.port_free_within(port, 3.0))
         self.assertTrue(httpd.stopping)
+    def test_close_to_the_tray_keeps_the_server(self):
+        folder = scratch_dir()
+        with open(os.path.join(folder, "userdata.json"), "w", encoding="utf-8") as f:
+            json.dump({"settings": {"closeToTray": True}}, f)
+        httpd = start_app_server(ROOT, self.base, userdata=folder)
+        httpd.close_with_app, httpd.window_grace_s = True, 0.2
+        port = httpd.server_address[1]
+        try:
+            self.say(port, "a", "open")
+            self.say(port, "a", "close")
+            time.sleep(0.6)
+            self.assertFalse(httpd.stopping)
+        finally:
+            httpd.shutdown(); httpd.server_close()
+
 
 if __name__ == "__main__":
     print(f"upstream client for the live tests: {sup.make_client(HTTP_KIND).name}", flush=True)

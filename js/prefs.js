@@ -82,6 +82,7 @@
                     trade from Coinbase's public WebSocket feed (js/stream.js); off: polled from Yahoo
      drawMagnet     true | false                           item 37: a drawing's points snap to the open, high, low or
                     close of the bar under the pointer (Ctrl inverts it for a press; js/drawings.js)
+     closeToTray    true | false                           local: closing the app window leaves ChartDesk.exe in the tray and the server up
      drawStay       true | false                           item 37: a drawing tool stays armed after each drawing
    They are saved as keys of the schema-2 `settings` section (one merge unit each, item 10),
    read with normPrefs (unknown or broken values fall back to the default) and held in
@@ -114,7 +115,7 @@ export const PREF_DEFAULTS = Object.freeze({
   optMove: false,                                                                                  // item 24
   macroRange: "5y",                                                                                // item 25
   cryptoStream: true,                                                                              // item 26
-  drawMagnet: false, drawStay: false,                                                              // item 37
+  closeToTray: false, drawMagnet: false, drawStay: false,                                                              // item 37
 });
 export const PREF_KEYS = Object.keys(PREF_DEFAULTS);
 /** Item 14: a benchmark symbol (the server's /api symbol rule, = userdata.js SYMBOL_RE; a test
@@ -258,6 +259,7 @@ export function normPrefs(s){
     optMove: bool(src.optMove, D.optMove),                                               // item 24
     macroRange: MACRO_RANGE_IDS.includes(src.macroRange) ? src.macroRange : D.macroRange,   // item 25
     cryptoStream: bool(src.cryptoStream, D.cryptoStream),                                // item 26
+    closeToTray: bool(src.closeToTray, D.closeToTray),
     drawMagnet: bool(src.drawMagnet, D.drawMagnet),                                      // item 37
     drawStay: bool(src.drawStay, D.drawStay),
   };

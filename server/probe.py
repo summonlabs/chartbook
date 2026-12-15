@@ -141,6 +141,14 @@ def request_ticket(port, token, timeout=2.0):
     return t if isinstance(t, str) and t else None
 
 
+def request_stop(port, token, timeout=3.0):
+    """Stop the server on the port when it holds this data folder's token. True once it said it stops."""
+    if not verify(port, token):
+        return False
+    status, d = _ask(port, "POST", "/api/shutdown", {"X-ChartDesk": "1", access.HEADER: token, "Content-Length": "0"}, timeout)
+    return status == 200 and bool(d and d.get("stopping"))
+
+
 def _code(err):
     return getattr(err, "winerror", None) or getattr(err, "errno", None)
 

@@ -25,6 +25,7 @@ from .guards import (APP_CSP, DATA_CSP, FRAME_OPTIONS, canonical_url, classify_h
                      static_path_allowed, wants_move_page, yahoo_path_allowed)
 from .store_routes import body_limit, is_store_path
 from .desktop import MAX_BODY as DESKTOP_MAX_BODY, is_desktop_path
+from .storage import read_json_file
 from .offline import OFFLINE_PATH, offline_csp
 
 JSON_CT = "application/json; charset=utf-8"
@@ -641,7 +642,18 @@ class ChartDeskServer(http.server.ThreadingHTTPServer):
             self._window_timer = t
         t.start()
 
+    def _kept_in_tray(self):
+        """Settings > About > "Close to the tray": ChartDesk.exe is in the tray and stops the server itself."""
+        folder = getattr(getattr(self.app, "store", None), "dir", None)
+        try:
+            doc = read_json_file(os.path.join(folder, "userdata.json")) if folder else {}
+            return doc["settings"].get("closeToTray") is True
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return False
+
     def _stop_when_no_window(self):
+        if self._kept_in_tray():
+            return
         with self._open_lock:
             if self._windows or self.stopping:
                 return

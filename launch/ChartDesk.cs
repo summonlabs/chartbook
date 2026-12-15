@@ -20,6 +20,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 
 static class ChartDeskLauncher
@@ -31,8 +32,8 @@ static class ChartDeskLauncher
     static int Main(string[] args)
     {
         try { SetProcessDpiAwarenessContext((IntPtr)(-4)); } catch { }       // real pixels on every monitor
-        string here = AppDomain.CurrentDomain.BaseDirectory;
-        string vbs = Path.Combine(here, "Start ChartDesk (Windows).vbs");
+        here = AppDomain.CurrentDomain.BaseDirectory;
+        vbs = Path.Combine(here, "Start ChartDesk (Windows).vbs");
         if (!File.Exists(vbs))
         {
             MessageBox.Show("ChartDesk's launcher is missing: " + vbs, "ChartDesk",
@@ -42,7 +43,6 @@ static class ChartDeskLauncher
         // The exe's own taskbar identity too, should Windows ever show it.
         try { SetCurrentProcessExplicitAppUserModelID(AppId); } catch { }
 
-        before = new HashSet<IntPtr>(ChartDeskWindows());
         exe = Process.GetCurrentProcess().MainModule.FileName;
         string ico = Path.Combine(here, "icons", "chartdesk.ico");
         big = LoadImage(IntPtr.Zero, ico, 1 /*IMAGE_ICON*/, 256, 256, 0x10 /*LR_LOADFROMFILE*/);
@@ -51,36 +51,109 @@ static class ChartDeskLauncher
         string data = Path.Combine(here, "userdata");
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--userdata") data = Path.GetFullPath(args[i + 1]);
         placeFile = Path.Combine(data, "window.txt");
-        saved = Place.Read(placeFile);
-        if (saved == null || !saved.OnScreen()) saved = Place.Usual();      // a first start, or its monitor is gone
+        dataFile = Path.Combine(data, "userdata.json");
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--port") int.TryParse(args[i + 1], out port);
+        extra = string.Join(" ", args.Select(Quote));
+        // in the tray already: that one opens the window
+        openName = "Local\\ChartDesk.open." + port + "." + data.ToLowerInvariant().Replace('\\', '/');
+        EventWaitHandle there;
+        if (EventWaitHandle.TryOpenExisting(openName, out there)) { there.Set(); there.Dispose(); return 0; }
 
         // heard from its first moment: the window is there some 50 ms before it is shown
         hook = OnWindowEvent;
         foreach (uint e in new uint[] { EVENT_SHOW, EVENT_NAME }) SetWinEventHook(e, e, IntPtr.Zero, hook, 0, 0, 0);
 
-        string extra = string.Join(" ", args.Select(Quote));
-        var psi = new ProcessStartInfo
-        {
-            FileName = Path.Combine(Environment.SystemDirectory, "wscript.exe"),
-            Arguments = "//nologo " + Quote(vbs) + " --close-with-app" + (saved != null ? " --window-placed" : "")
-                        + (extra.Length > 0 ? " " + extra : ""),
-            WorkingDirectory = here,
-            UseShellExecute = false,
-        };
-        try { Process.Start(psi); }
-        catch (Exception e)
-        {
-            MessageBox.Show("ChartDesk could not start: " + e.Message, "ChartDesk",
-                            MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
-            return 1;
-        }
-        deadline = DateTime.UtcNow.AddSeconds(FindSeconds);
+        if (!OpenWindow()) return 1;
         var timer = new System.Windows.Forms.Timer { Interval = 500 };
         timer.Tick += (o, e) => Tick();
         timer.Start();
         Application.Run();
         GC.KeepAlive(hook);
+        if (tray != null) tray.Dispose();
+        if (asked != null) asked.Dispose();
         return 0;
+    }
+
+    /// Run the launcher (launch\\launch.py) with `options` before the arguments this exe was given.
+    static bool Launcher(string options)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = Path.Combine(Environment.SystemDirectory, "wscript.exe"),
+            Arguments = "//nologo " + Quote(vbs) + " " + options + (extra.Length > 0 ? " " + extra : ""),
+            WorkingDirectory = here,
+            UseShellExecute = false,
+        };
+        try { Process.Start(psi); return true; }
+        catch (Exception e)
+        {
+            MessageBox.Show("ChartDesk could not start: " + e.Message, "ChartDesk",
+                            MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+            return false;
+        }
+    }
+
+    /// Open the app window (and start the server when it is not running).
+    static bool OpenWindow()
+    {
+        before = new HashSet<IntPtr>(ChartDeskWindows());
+        hwnd = IntPtr.Zero; shown = false; last = null; opening = true;
+        saved = Place.Read(placeFile);
+        if (saved == null || !saved.OnScreen()) saved = Place.Usual();      // a first start, or its monitor is gone
+        deadline = DateTime.UtcNow.AddSeconds(FindSeconds);
+        return Launcher("--close-with-app" + (saved != null ? " --window-placed" : ""));
+    }
+
+    // ---- the tray (Settings > About > "Close to the tray"): the window closed, the server goes on, and this icon opens
+    // the window again, opens a browser tab, or quits
+    static string here, vbs, extra, dataFile, openName;
+    static int port = 8086, looks;
+    static bool opening;
+    static NotifyIcon tray;
+    static EventWaitHandle asked;       // another ChartDesk.exe started meanwhile asks for the window
+
+    static bool TrayWanted()
+    {
+        try { return System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(dataFile), "\"closeToTray\"\\s*:\\s*true"); }
+        catch { return false; }
+    }
+    static bool ServerUp()
+    {
+        try
+        {
+            using (var c = new System.Net.Sockets.TcpClient())
+            {
+                var w = c.BeginConnect("127.0.0.1", port, null, null);
+                return w.AsyncWaitHandle.WaitOne(1000) && c.Connected;
+            }
+        }
+        catch { return false; }
+    }
+    static void EnterTray()
+    {
+        hwnd = IntPtr.Zero; opening = false; looks = 0;
+        bool first = tray == null;
+        if (first)
+        {
+            var menu = new ContextMenuStrip();
+            var open = menu.Items.Add("Open ChartDesk", null, (o, e) => Reopen());
+            open.Font = new System.Drawing.Font(open.Font, System.Drawing.FontStyle.Bold);
+            menu.Items.Add("Open in a browser tab", null, (o, e) => Launcher("--close-with-app --open-tab"));
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Quit", null, (o, e) => { Launcher("--stop"); Application.Exit(); });
+            tray = new NotifyIcon { Text = "ChartDesk", ContextMenuStrip = menu,
+                                    Icon = new System.Drawing.Icon(Path.Combine(here, "icons", "chartdesk.ico"), SystemInformation.SmallIconSize) };
+            tray.DoubleClick += (o, e) => Reopen();
+        }
+        tray.Visible = true;
+        if (asked == null) asked = new EventWaitHandle(false, EventResetMode.AutoReset, openName);
+        if (first) tray.ShowBalloonTip(4000, "ChartDesk is still running", "Double-click this icon to open it again.", ToolTipIcon.None);
+    }
+    static void Reopen() { if (!opening) OpenWindow(); }
+    static void LeaveTray()
+    {
+        if (tray != null) tray.Visible = false;
+        if (asked != null) { asked.Dispose(); asked = null; }
     }
 
     static HashSet<IntPtr> before;
@@ -95,7 +168,7 @@ static class ChartDeskLauncher
     /// address) until its page has a title. Put in its place while still hidden; maximised as it is shown.
     static void OnWindowEvent(IntPtr hk, uint ev, IntPtr h, int obj, int child, uint thread, uint time)
     {
-        if (obj != 0 || (hwnd != IntPtr.Zero && h != hwnd)) return;
+        if (obj != 0 || !opening || (hwnd != IntPtr.Zero && h != hwnd)) return;
         if (hwnd == IntPtr.Zero)
         {
             if (before.Contains(h) || ClassOf(h) != "Chrome_WidgetWin_1" || !TitleOf(h).StartsWith("127.0.0.1_/")) return;
@@ -107,22 +180,30 @@ static class ChartDeskLauncher
         if (ev == EVENT_SHOW && !shown)
         {
             shown = true;
+            LeaveTray();
             if (saved != null) saved.Finish(h);
         }
     }
 
     static void Tick()
     {
+        if (hwnd == IntPtr.Zero && !opening)
+        {
+            if (asked != null && asked.WaitOne(0)) { Reopen(); return; }
+            if (++looks % 10 == 0 && !ServerUp()) Application.Exit();       // stopped from a browser tab
+            return;
+        }
         if (hwnd == IntPtr.Zero)
         {
             // a browser that names its windows otherwise: found by the page's title
             hwnd = ChartDeskWindows().FirstOrDefault(h => !before.Contains(h));
-            if (hwnd == IntPtr.Zero) { if (DateTime.UtcNow > deadline) Application.Exit(); return; }
+            if (hwnd == IntPtr.Zero) { if (DateTime.UtcNow > deadline) { if (tray != null) EnterTray(); else Application.Exit(); } return; }
             Tag(hwnd, exe);
             shown = true;
+            LeaveTray();
             if (saved != null) { saved.Move(hwnd); saved.Finish(hwnd); }
         }
-        if (!IsWindow(hwnd)) { Application.Exit(); return; }
+        if (!IsWindow(hwnd)) { if (TrayWanted() && ServerUp()) EnterTray(); else Application.Exit(); return; }
         SetIcons();
         if (!shown) return;
         var p = Place.Of(hwnd);
