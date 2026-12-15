@@ -16,6 +16,9 @@
 #      use, short lived (Tickets), and opens the app at ...#cd-ticket=<ticket>.
 #   3. the page (js/access.js) trades the ticket at POST /api/access/unlock for the token and
 #      keeps it in this browser's storage for 127.0.0.1:<port>; later visits need no ticket.
+# Local: a browser the address was typed into is locked. Its page asks POST /api/access/ask, and the server opens
+#      ...#cd-ticket=<ticket>  in this user's default browser: the asker is told nothing but "opened", so another
+#      program that asks gets no ticket, only a ChartDesk tab on the user's screen (at most one every ASK_GAP_S).
 # start-server.py run by hand prints such an address itself (a longer-lived ticket, on a
 # terminal only, never into a log file).
 #
@@ -33,6 +36,8 @@ HEADER = "X-ChartDesk-Token"
 TICKET_PREFIX = "#cd-ticket="
 TICKET_PATH = "/api/access/ticket"
 UNLOCK_PATH = "/api/access/unlock"
+ASK_PATH = "/api/access/ask"     # local: a locked page asks; the answer goes to the default browser, never to the asker
+ASK_GAP_S = 20
 MAX_BODY = 256
 TICKET_TTL_S = 120              # a launcher's ticket: the browser uses it within moments
 CONSOLE_TICKET_TTL_S = 600      # the one start-server.py prints on a terminal
@@ -45,7 +50,7 @@ LOCKED_DETAIL = ("this browser is not unlocked for this copy of ChartDesk yet. C
 
 
 def is_access_path(path):
-    return path in (TICKET_PATH, UNLOCK_PATH)
+    return path in (TICKET_PATH, UNLOCK_PATH, ASK_PATH)
 
 
 def token_path(directory):

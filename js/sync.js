@@ -30,7 +30,7 @@ import { normalizeDoc, migrateLocal, reconcile, unitsOf, contentHash, defaultDoc
          LS_PEER, MAX_DOC_BYTES, SCHEMA } from "./userdata.js";
 import { pageModel, setPersistHook, persistWriters } from "./state.js";
 import { toast } from "./dom.js";
-import { storeHeaders, accessReady, isLocked, LOCKED_TEXT } from "./access.js";   // security pass: the access token
+import { storeHeaders, accessReady, isLocked, LOCKED_TEXT, askUnlock, TAB_VIEW } from "./access.js";   // security pass: the access token
 
 const API = "/api/userdata";
 /* X-ChartDesk: 1 plus, once access.js knows it, the data folder's access token (one shared object). */
@@ -57,6 +57,39 @@ let chan = null;
 let bootEmpty = null;      // item 52: the data folder answered the boot read with no file (or there is none)
 let fresh = false;         // item 52: this start found no saved data anywhere (the first-run welcome)
 const remoteFns = new Set(), statusFns = new Set();
+
+/* Local: a browser tab follows the desktop app (main.js setFollower, before initUserData): where both changed the same
+   thing the data folder's version stands, and the tab's own place (its symbol, interval, pane sizes, layout) stays the
+   tab's: kept for the tab's reloads (TAB_VIEW), never saved over the desktop's. */
+let follower = false;
+const TAB_KEYS = ["symbol", "interval", "range", "fredFrom", "paneHeights", "paneFolded", "sidebarWidth", "sidebarOpen", "drawerHeight", "layout"];
+const pick = (o, keys) => Object.fromEntries(keys.filter(k => o && k in o).map(k => [k, o[k]]));
+export function setFollower(on){ follower = !!on; }
+/** The document as this tab opens it: the saved one with the tab's own symbol, interval and range. */
+export function tabDoc(d){
+  if(!follower) return d;
+  try{ const v = JSON.parse(window.sessionStorage.getItem(TAB_VIEW) || "null"); return v && typeof v === "object" ? { ...d, view: { ...d.view, ...pick(v, ["symbol", "interval", "range", "fredFrom"]) } } : d; }
+  catch{ return d; }
+}
+/** Run `write` (the state into the document); a follower's own place is put aside for the tab. */
+function writeKeeping(write){
+  const own = follower ? pick(doc.view, TAB_KEYS) : null;
+  write();
+  if(!own) return;
+  try{ window.sessionStorage.setItem(TAB_VIEW, JSON.stringify(pick(doc.view, TAB_KEYS))); }catch{ /* blocked: until the reload */ }
+  const view = { ...doc.view };
+  for(const k of TAB_KEYS) if(k in own) view[k] = own[k]; else delete view[k];
+  doc.view = view;
+}
+/* Local: another browser's saves arrive without a focus: the data folder is asked every POLL_MS (a 304 when nothing is
+   new), every fifth time in a hidden tab. */
+const POLL_MS = 3000;
+let polls = 0;
+export function startPolling(){ setInterval(poll, POLL_MS); }
+function poll(){
+  if(document.hidden && ++polls % 5) return;
+  if(status.state === "saved" && serverOk === true) checkServer("poll");
+}
 
 const q = tag => `"${tag}"`;
 const parseTag = v => (v ? v.replace(/^W\//, "").replace(/"/g, "").trim() : "") || null;
@@ -182,7 +215,10 @@ function offline(e){
 let lockedToasted = false;
 function locked(){
   setStatus("error", LOCKED_TEXT);
-  if(!lockedToasted){ lockedToasted = true; toast(LOCKED_TEXT, 12000); }
+  if(lockedToasted) return;
+  lockedToasted = true;
+  if(!follower) return toast(LOCKED_TEXT, 12000);
+  askUnlock(window).then(ok => toast(ok ? "Opening ChartDesk unlocked, with your desktop's charts and settings. This browser stays unlocked from now on." : LOCKED_TEXT, 12000));
 }
 function online(){ serverOk = true; retryIdx = 0; offlineToasted = false; clearTimeout(retryTimer); retryTimer = null; }
 function scheduleRetry(){
@@ -280,7 +316,7 @@ async function mergeFrom(raw, etag, depth = 0, mig = null){
   if(isNewerSchema(raw)){ readOnly = true; setStatus("error", NEWER); return null; }
   const server = etag === NONE_ETAG || !raw || typeof raw !== "object" || !Object.keys(raw).length ? null : normalizeDoc(raw);
   const prev = doc;
-  const res = reconcile({ local: doc, server, base: base?.units ?? null });
+  const res = reconcile({ local: doc, server, base: base?.units ?? null, yields: follower });
   let kept = null, conflictCopy = null;
   if(res.keepLocal){
     // this browser's copy is about to be replaced: it must be on disk first (the legacy snapshot
@@ -398,7 +434,7 @@ function flushOnExit(){
 export async function initUserData({ carried = false } = {}){
   // item 39 part 2: the document's view and indicators are the page chart's (the layout's first cell: pageModel, whose
   // page fields are state's); the layout's other cells are written by the writers js/cells.js adds (persistWriters)
-  setPersistHook(parts => { if(!doc) return; writeStateToDoc(doc, pageModel, parts); for(const w of persistWriters()) w(doc, parts); commit(); });
+  setPersistHook(parts => { if(!doc) return; writeKeeping(() => { writeStateToDoc(doc, pageModel, parts); for(const w of persistWriters()) w(doc, parts); }); commit(); });
   if(typeof BroadcastChannel === "function"){ try{ chan = new BroadcastChannel("chartdesk"); chan.onmessage = onMessage; }catch{ chan = null; } }
   window.addEventListener("focus", () => checkServer("focus"));
   document.addEventListener("visibilitychange", () => { if(!document.hidden) checkServer("visible"); });

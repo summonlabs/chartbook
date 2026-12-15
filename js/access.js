@@ -18,8 +18,10 @@ export const ACCESS_KEY = "chartdesk.access";
 export const ACCESS_HEADER = "X-ChartDesk-Token";
 export const TICKET_PREFIX = "#cd-ticket=";
 export const UNLOCK_ROUTE = "/api/access/unlock";
+export const TAB_VIEW = "chartdesk.tabView";      // sync.js: a browser tab's own symbol and interval
+export const ASK_ROUTE = "/api/access/ask";
 export const LOCKED_TEXT = "This browser is not unlocked for this copy of ChartDesk, so nothing is read from or saved to "
-  + "the data folder. Close this tab and start ChartDesk the usual way (its Start file or its shortcut): it opens unlocked.";
+  + "the data folder. Right-click the ChartDesk icon next to the clock and choose \"Open in a browser tab\", or start ChartDesk the usual way: it opens unlocked.";
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
 const TICKET_RE = /^[A-Za-z0-9_-]{16,128}$/;
@@ -86,6 +88,23 @@ export function watchTickets(win, makeEnv = browserEnv){
   });
 }
 if(inBrowser && typeof window !== "undefined" && typeof window.addEventListener === "function") watchTickets(window);
+
+/** Local: this browser is locked (the address was typed into it). Ask the server, once a tab, to open an unlocked
+    ChartDesk tab in the default browser; when that is this browser, the token it gets reaches this tab too (one storage),
+    which then loads afresh with the saved data. Resolves true when a tab was opened. */
+export async function askUnlock(win, env = browserEnv()){
+  win.addEventListener("storage", e => {
+    if(e.key !== ACCESS_KEY || !validToken(e.newValue) || storeHeaders[ACCESS_HEADER]) return;
+    try{ win.sessionStorage.removeItem(TAB_VIEW); }catch{ /* blocked */ }     // the defaults shown while locked are no choice
+    win.location.reload();
+  });
+  try{
+    if(win.sessionStorage.getItem("chartdesk.asked")) return false;
+    win.sessionStorage.setItem("chartdesk.asked", "1");
+    const res = await env.fetch(ASK_ROUTE, { method: "POST", cache: "no-store", headers: { "X-ChartDesk": "1" } });
+    return res.ok && (await res.json()).opened === true;
+  }catch{ return false; }
+}
 
 /** Settles once the token is known (or known to be missing). sync.js awaits it before its
     first request; it never rejects. Outside a browser (tests) it is already settled. */

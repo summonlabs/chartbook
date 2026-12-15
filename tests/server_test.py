@@ -3519,6 +3519,19 @@ class LiveWindowPresence(unittest.TestCase):
         finally:
             httpd.shutdown(); httpd.server_close()
 
+    def test_a_locked_page_asks_and_only_the_browser_gets_the_ticket(self):
+        httpd = start_app_server(ROOT, self.base)
+        port, opened = httpd.server_address[1], []
+        httpd.app.open_browser = lambda u: opened.append(u) or True
+        try:
+            self.assertEqual(LiveShutdown.req(port, "POST", "/api/access/ask", {}, body=b"")[0].status, 403)
+            r, b = LiveShutdown.req(port, "POST", "/api/access/ask", {"X-ChartDesk": "1"}, body=b"")
+            self.assertEqual((r.status, json.loads(b)), (200, {"opened": True}))
+            self.assertTrue(opened[0].startswith(f"http://127.0.0.1:{port}/#cd-ticket="))
+            self.assertEqual(LiveShutdown.req(port, "POST", "/api/access/ask", {"X-ChartDesk": "1"}, body=b"")[0].status, 429)
+        finally:
+            httpd.shutdown(); httpd.server_close()
+
 
 if __name__ == "__main__":
     print(f"upstream client for the live tests: {sup.make_client(HTTP_KIND).name}", flush=True)

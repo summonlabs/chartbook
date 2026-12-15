@@ -9,6 +9,7 @@
    cannot do for its own window. The fakes are installed at the start of each case and the real
    globals are put back at its end; every timer sync.js sets goes to the case's fake clock, so
    nothing it schedules can fire after the case. */
+import * as UD from "../js/userdata.js";
 import { hashStr, defaultDoc, flatSymbols, activeList, LS_DOC, LS_SYNC, LS_PEER } from "../js/userdata.js";
 
 const BLOCKED = "blocked";                       // a window whose localStorage getter throws
@@ -187,6 +188,13 @@ const editSyms = (d, fn) => setSyms(d, fn(flatSymbols(activeList(d))));
 const baseDoc = () => docWith(d => setSyms(d, ["SPY", "DIA", "QQQ"]));
 
 export default function(t){
+  t.test("local: reconcile with yields (a browser tab): the data folder's version of what both changed stands and the tab's copy is kept; what only the tab changed is sent", a => {
+    const b = UD.defaultDoc(), l = JSON.parse(JSON.stringify(b)), s = JSON.parse(JSON.stringify(b));
+    l.settings.theme = "light"; s.settings.theme = "midnight"; l.settings.thousands = !b.settings.thousands;
+    const base = UD.unitsOf(b), r = UD.reconcile({ local: l, server: s, base, yields: true });
+    a.eq(r.doc.settings.theme, "midnight"); a.eq(r.doc.settings.thousands, l.settings.thousands); a.eq(r.action, "upload"); a.eq(r.keepLocal, true); a.eq(r.conflicts.length, 0);
+    a.eq(UD.reconcile({ local: l, server: s, base }).doc.settings.theme, "light", "the desktop's own wins there");
+  });
   t.test("boot with localStorage blocked (SecurityError) runs from the data folder's copy and saves to it", async a => {
     await withCase({ storage: BLOCKED }, async env => {
       env.server.put(docWith(d => { d.view.symbol = "QQQ"; setSyms(d, ["QQQ", "SPY"]); }));

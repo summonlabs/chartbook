@@ -753,8 +753,10 @@ export function adoptAlerts(mine, shared, base){
              "none": nothing anywhere; doc is the defaults, nothing to send until a change.
       keepLocal: the browser's copy is replaced and must first be kept as a backup file.
       conflicts: unit ids both sides changed differently (this browser's version won; the caller
-                 keeps the server's as a backup). */
-export function reconcile({ local, server, base }){
+                 keeps the server's as a backup).
+    Local: `yields` (a browser tab; the desktop app dominates): the server's version wins those instead, and the
+    browser's copy is kept (keepLocal). */
+export function reconcile({ local, server, base, yields = false }){
   if(!server){
     if(!local) return { doc: defaultDoc(), action: "none", keepLocal: false, conflicts: [] };
     return { doc: clone(local), action: "upload", keepLocal: false, conflicts: [] };   // never lost: the server gets it
@@ -766,6 +768,7 @@ export function reconcile({ local, server, base }){
   }
   const lu = unitsOf(local), su = unitsOf(server);
   const doc = clone(local), conflicts = [];
+  let gave = false;
   for(const id of new Set([...Object.keys(base), ...Object.keys(lu), ...Object.keys(su)])){
     const b = base[id] ?? null, l = lu[id] ?? null, s = su[id] ?? null;
     if(l === s) continue;                         // already the same
@@ -777,13 +780,14 @@ export function reconcile({ local, server, base }){
       const key = id.startsWith("alerts" + SEP) ? id.slice(("alerts" + SEP).length) : null;
       const m = key != null ? mergeAlert(listEntry(local, "alerts", key), listEntry(server, "alerts", key), b) : null;
       if(m) setListEntry(doc, "alerts", key, m.alert);   // item 30: the two join
+      else if(yields){ setUnit(doc, server, id); gave = true; }
       else conflicts.push(id);                    // this browser's version wins
     }
   }
-  if(sameContent(doc, server)) return { doc: clone(server), action: "adopt", keepLocal: false, conflicts: [] };
+  if(sameContent(doc, server)) return { doc: clone(server), action: "adopt", keepLocal: gave, conflicts: [] };
   const merged = normalizeDoc(doc);
   merged.updatedAt = local.updatedAt;
-  return { doc: merged, action: "upload", keepLocal: false, conflicts };
+  return { doc: merged, action: "upload", keepLocal: gave, conflicts };
 }
 
 /* ---------- backups: import validation and a summary for the confirm step ---------- */

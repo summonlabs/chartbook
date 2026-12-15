@@ -49,7 +49,7 @@ import { setGrouping } from "./format.js";
 import { registerSidebarTab, initSidebar, applySidebarState, toggleSidebar } from "./sidebar.js";
 import { initPanes, layoutPanes, followPanes, paneSizesReplaced } from "./panes.js";
 import { initMonitors, monitorLayoutReplaced } from "./monitors.js";     // local: one layout per monitor
-import { initUserData, onRemoteChange } from "./sync.js";
+import { initUserData, setFollower, tabDoc, startPolling, onRemoteChange } from "./sync.js";
 import { stateFromDoc } from "./userdata.js";
 import { systemTheme } from "./theme.js";
 import { initSettings, isSettingsOpen, closeSettings, refreshSettings } from "./settings.js";
@@ -77,7 +77,7 @@ import { initIndDialog, isIndDialogOpen, closeIndDialog } from "./ind-dialog.js"
 import { initIndSettings, isIndSettingsOpen, cancelIndSettings } from "./ind-settings.js";    // item 36
 import { initVolumeProfile } from "./volume-profile.js";                                       // item 36 part 2
 import { initAnchorTool } from "./avwap-tool.js";                                              // item 36 part 2
-import { captureInstallPrompt, initAppMode, initDesktop, isDesktopOpen, closeDesktopDialog,
+import { captureInstallPrompt, initAppMode, appMode, initDesktop, isDesktopOpen, closeDesktopDialog,
          registerOfflineWorker, initWindowPresence } from "./desktop.js";
 import { initStream } from "./stream.js";                                                    // item 26
 
@@ -325,10 +325,12 @@ async function boot(){
   // item 10: the saved data first (data folder, else this browser's copy, else the old cd.* keys).
   // Settings item 6 carried over from localhost are old per-key data too: sync.js says whether
   // they were applied or only kept as a backup (the data folder may already hold other data).
+  setFollower(!appMode().inApp);        // local: a browser tab takes the desktop's saved data, then stays in step with it
   const doc = await initUserData({ carried: !!carryResult?.written.length });
   await prepareWelcome(doc);            // item 52: a start with no saved data marks the welcome (a guest gets the generic seed list)
-  adoptDoc(doc);
+  adoptDoc(tabDoc(doc));
   onRemoteChange(applyRemote);
+  startPolling();
   initSettings();
   initDesktop();                        // item 53: "Get the desktop app" (hidden in the app window)
   setThemeAttrs();                      // item 42: data-theme + data-scheme on <html>

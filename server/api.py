@@ -15,6 +15,7 @@ import math
 import os
 import re
 import threading
+import webbrowser
 import time
 import urllib.parse
 
@@ -736,6 +737,8 @@ class App:
         self.last_upstream_ms = None
         self.upstream_calls = 0
         self._count_lock = threading.Lock()
+        self._asked_at = float("-inf")      # local: access.ASK_PATH
+        self.open_browser = webbrowser.open
         # Across all local tabs, at most one extra worker for batched sparklines.
         self._spark_worker = threading.BoundedSemaphore(1)
 
@@ -996,6 +999,15 @@ class App:
             if not access.token_ok(headers, self.token):
                 return 401, error_body("locked", access.LOCKED_DETAIL), {}
             return 200, json.dumps({"ticket": self.tickets.issue()}).encode("utf-8"), {}
+        if path == access.ASK_PATH:
+            port = (headers.get("Host") or "").rpartition(":")[2]
+            with self._count_lock:
+                t = time.monotonic()
+                if t - self._asked_at < access.ASK_GAP_S or not port.isdigit():
+                    return 429, error_body("busy", "asked a moment ago"), {}
+                self._asked_at = t
+            ok = self.open_browser(f"http://127.0.0.1:{port}/{access.TICKET_PREFIX}{self.tickets.issue()}")
+            return 200, json.dumps({"opened": bool(ok)}).encode("utf-8"), {}
         try:
             obj = json.loads(body.decode("utf-8")) if body else None
         except (ValueError, UnicodeDecodeError, RecursionError):
