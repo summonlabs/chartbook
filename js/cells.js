@@ -35,7 +35,7 @@ import { LAYOUT_KINDS, CELL_IDS, normKind, kindOf, cellCount, SYNC_KEYS, SYNC_LA
 import { tzOffsetAt } from "./time.js";
 import { periodEnds } from "./extended.js";
 import { cellSpecOf, cellFieldsOf } from "./userdata.js";
-import { getDoc, commit } from "./sync.js";
+import { getDoc, commit, flush, syncStatus } from "./sync.js";
 import { loadChart, setSymbol, chartActivated, retryChart, retrySynced, setCellHooks } from "./loader.js";
 import { setPageFailed } from "./load-ui.js";
 import { failLabel } from "./load-model.js";
@@ -683,6 +683,21 @@ export function saveCurrentAs(name){
   d.layouts = r.list; from = r.layout.id;
   commit(); persist("layout");
   return r;
+}
+/** Local: Ctrl+S, TradingView's Save: every change saved now. Each chart as it is on screen (its symbol, interval, panes:
+    a browser tab's as the desktop app's, so the next start of either opens on them), and the saved layout the charts came
+    from when it is one of yours, then the data folder written at once. -> the words its toast said. */
+export async function saveAll(){
+  const d = getDoc();
+  if(!d){ toast("Your data is not loaded yet", 3000, { id: "layout" }); return null; }
+  const mine = savedList().find(x => x.id === from);
+  if(mine){ const r = saveLayout(d.layouts, mine.name, currentRecord()); if(r.ok){ d.layouts = r.list; from = r.layout.id; } }
+  persist("view", "ind", "layout");
+  await flush();
+  const st = syncStatus();
+  const words = ["saved", "saving", "pending"].includes(st.state) ? (mine ? `Saved the layout ${mine.name}.` : "Saved.") : st.error || "Saved in this browser.";
+  toast(words, 3000, { id: "layout" });
+  return words;
 }
 /** Saved layout `id` deleted. */
 export function deleteSaved(id){

@@ -763,13 +763,8 @@ export function stampChanges(doc, before, now){
 }
 /** When `doc`'s unit last changed; a copy written before changedAt existed: when it was saved last. */
 const changedTime = (doc, id) => isObj(doc.changedAt) ? doc.changedAt[id] ?? 0 : Date.parse(doc.updatedAt) || 0;
-/* Local: the part of view that is a window's own place (sync.js keeps a browser tab's apart from the saved one). */
+/* Local: the part of view that is a window's own place (sync.js keeps a browser tab's for its reloads). */
 export const PLACE_KEYS = ["symbol", "interval", "range", "fredFrom", "paneHeights", "paneFolded", "sidebarWidth", "sidebarOpen", "drawerHeight", "layout"];
-function takePlace(doc, from){
-  const view = { ...doc.view };
-  for(const k of PLACE_KEYS) if(k in from.view) view[k] = clone(from.view[k]); else delete view[k];
-  doc.view = view;
-}
 
 /** Decide what a browser ends up with, given its copy (`local`, normalized or null), the server's
     (`server`, normalized or null when there is no file) and `base` (unitsOf the server version
@@ -782,9 +777,9 @@ function takePlace(doc, from){
       conflicts: unit ids both sides changed differently where this browser's version won (the caller
                  keeps the server's as a backup).
     Local: of those the version changed last wins (changedTime; this browser's when as old). Where the server's won the
-    browser's copy is kept (keepLocal). `tab` (a browser tab): the saved symbol, interval, panes ... (PLACE_KEYS) are the
-    desktop app's whichever view wins. */
-export function reconcile({ local, server, base, tab = false }){
+    browser's copy is kept (keepLocal). The view goes whole, its symbol, interval and panes too: the window that saved
+    last, a browser tab's as the desktop app's, is what the next start opens on. */
+export function reconcile({ local, server, base }){
   if(!server){
     if(!local) return { doc: defaultDoc(), action: "none", keepLocal: false, conflicts: [] };
     return { doc: clone(local), action: "upload", keepLocal: false, conflicts: [] };   // never lost: the server gets it
@@ -814,7 +809,6 @@ export function reconcile({ local, server, base, tab = false }){
       const lt = x && y ? x.updatedAt ?? 0 : changedTime(local, id), st = x && y ? y.updatedAt ?? 0 : changedTime(server, id);
       if(st > lt){ setUnit(doc, server, id); gave = true; }
       else conflicts.push(id);                    // this browser's version wins
-      if(id === "view") takePlace(doc, tab ? server : local);
       times[id] = Math.max(lt, st);
     }
   }

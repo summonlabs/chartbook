@@ -59,8 +59,10 @@ let bootEmpty = null;      // item 52: the data folder answered the boot read wi
 let fresh = false;         // item 52: this start found no saved data anywhere (the first-run welcome)
 const remoteFns = new Set(), statusFns = new Set();
 
-/* Local: a browser tab follows the desktop app (main.js setFollower, before initUserData): the
-   tab's own place (its symbol, interval, pane sizes, layout) stays the tab's: kept for the tab's reloads (TAB_VIEW), never saved over the desktop's. */
+/* Local: a browser tab follows the desktop app (main.js setFollower, before initUserData). Its place (its symbol,
+   interval, pane sizes, layout) is saved as the desktop's is: whichever window saved last is what the next start of
+   either opens on, as TradingView's layout. The tab keeps its own place for its reloads too (TAB_VIEW), so a reload does
+   not take the chart another open window saved since. */
 let follower = false;
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o && k in o).map(k => [k, o[k]]));
 export function setFollower(on){ follower = !!on; }
@@ -70,15 +72,11 @@ export function tabDoc(d){
   try{ const v = JSON.parse(window.sessionStorage.getItem(TAB_VIEW) || "null"); return v && typeof v === "object" ? { ...d, view: { ...d.view, ...pick(v, ["symbol", "interval", "range", "fredFrom"]) } } : d; }
   catch{ return d; }
 }
-/** Run `write` (the state into the document); a follower's own place is put aside for the tab. */
-function writeKeeping(write){
-  const own = follower ? pick(doc.view, TAB_KEYS) : null;
+/** Run `write` (the state's `parts` into the document); a browser tab keeps the place it wrote for its reloads. */
+function writeKeeping(write, parts){
   write();
-  if(!own) return;
+  if(!follower || !parts.some(p => p === "view" || p === "ind" || p === "layout")) return;
   try{ window.sessionStorage.setItem(TAB_VIEW, JSON.stringify(pick(doc.view, TAB_KEYS))); }catch{ /* blocked: until the reload */ }
-  const view = { ...doc.view };
-  for(const k of TAB_KEYS) if(k in own) view[k] = own[k]; else delete view[k];
-  doc.view = view;
 }
 /* Local: another browser's saves arrive without a focus: the data folder is asked every POLL_MS (a 304 when nothing is
    new), every fifth time in a hidden tab. */
@@ -318,7 +316,7 @@ async function mergeFrom(raw, etag, depth = 0, mig = null){
   if(isNewerSchema(raw)){ readOnly = true; setStatus("error", NEWER); return null; }
   const server = etag === NONE_ETAG || !raw || typeof raw !== "object" || !Object.keys(raw).length ? null : normalizeDoc(raw);
   const prev = doc;
-  const res = reconcile({ local: doc, server, base: base?.units ?? null, tab: follower });
+  const res = reconcile({ local: doc, server, base: base?.units ?? null });
   let kept = null, conflictCopy = null;
   if(res.keepLocal){
     // this browser's copy is about to be replaced: it must be on disk first (the legacy snapshot
@@ -438,7 +436,7 @@ function flushOnExit(){
 export async function initUserData({ carried = false } = {}){
   // item 39 part 2: the document's view and indicators are the page chart's (the layout's first cell: pageModel, whose
   // page fields are state's); the layout's other cells are written by the writers js/cells.js adds (persistWriters)
-  setPersistHook(parts => { if(!doc) return; writeKeeping(() => { writeStateToDoc(doc, pageModel, parts); for(const w of persistWriters()) w(doc, parts); }); commit(); });
+  setPersistHook(parts => { if(!doc) return; writeKeeping(() => { writeStateToDoc(doc, pageModel, parts); for(const w of persistWriters()) w(doc, parts); }, parts); commit(); });
   if(typeof BroadcastChannel === "function"){ try{ chan = new BroadcastChannel("chartdesk"); chan.onmessage = onMessage; }catch{ chan = null; } }
   window.addEventListener("focus", () => checkServer("focus"));
   document.addEventListener("visibilitychange", () => { if(!document.hidden) checkServer("visible"); });

@@ -49,7 +49,7 @@ import { openListMenu } from "./chart-menu.js";
 import { openGoto, goToStart } from "./history.js";    // item 18
 import { getDoc } from "./sync.js";
 import { announceSoon } from "./announce.js";
-import { stepCell, saveLayoutImage, layoutPaletteItems, cellsShown, openLayoutMenu, toggleMaxCell, cellMaximised } from "./cells.js";   // item 39 part 2
+import { stepCell, saveLayoutImage, layoutPaletteItems, cellsShown, toggleMaxCell, cellMaximised, saveAll } from "./cells.js";   // item 39 part 2
 
 const pref = k => normPrefs(state.prefs)[k];
 const say = t => announceSoon("command", t, 150);
@@ -193,7 +193,8 @@ function registerKeys(){
   // item 39 part 2: the layout menu (1 to 4 charts, sync, saved layouts) and the active chart of the layout
   C({ id: "layout.menu", label: "Chart layout: 1 to 4 charts, sync, saved layouts", group: "Chart", keys: ["."], keywords: "layout grid multi split charts timeframes load open",
       run: () => press("#layoutBtn") });
-  C({ id: "layout.saveKey", label: "Save the layout", group: "Chart", keys: ["Ctrl+S"], palette: false, run: () => openLayoutMenu({ naming: true }) });
+  // local: TradingView's Save: every change now (the charts' symbol and interval, the saved layout they came from)
+  C({ id: "layout.saveKey", label: "Save all changes", group: "Chart", keys: ["Ctrl+S"], keywords: "save layout store", run: () => { saveAll(); } });
   C({ id: "cell.max", label: "Maximise the active chart of the layout, or restore it", group: "Chart", keys: ["Alt+Enter"], keywords: "layout cell maximize enlarge",
       when: () => cellsShown() > 1, checked: cellMaximised, run: () => { toggleMaxCell(); } });
   C({ id: "cell.next", label: "Next chart of the layout (it takes the toolbar and the keys)", group: "Chart", keys: ["Tab", "Alt+."], keywords: "layout cell active chart",

@@ -209,10 +209,17 @@ export default function(t){
     a.ok(!("AAPL" in UD.reconcile({ local: ed, server: del, base: db }).doc.drawings));
     UD.stampChanges(ed, db, 30);
     a.eq(UD.reconcile({ local: ed, server: del, base: db }).doc.drawings.AAPL[0].price, 2);
-    // the view: the later chart type, always on the desktop's own symbol
+    // the view: the one changed last goes whole, its symbol and interval too, whichever window saved it (a browser tab or
+    // the desktop app): the next start of either opens on it (was: the desktop's own symbol and interval always)
     const desk = copy(b), web = copy(b);
-    desk.view.symbol = "SNDK"; UD.stampChanges(desk, base, 10); web.view.type = "line"; UD.stampChanges(web, base, 20);
-    for(const r of [UD.reconcile({ local: web, server: desk, base, tab: true }), UD.reconcile({ local: desk, server: web, base })]){ a.eq(r.doc.view.type, "line"); a.eq(r.doc.view.symbol, "SNDK"); }
+    desk.view.symbol = "SNDK"; UD.stampChanges(desk, base, 10); web.view.type = "line"; web.view.interval = "1wk"; UD.stampChanges(web, base, 20);
+    for(const r of [UD.reconcile({ local: web, server: desk, base }), UD.reconcile({ local: desk, server: web, base })]){
+      a.eq(r.doc.view.type, "line"); a.eq(r.doc.view.interval, "1wk", "the tab's interval"); a.eq(r.doc.view.symbol, "SPY", "with the tab's symbol");
+    }
+    UD.stampChanges(desk, base, 30);                                    // the desktop's change later
+    for(const r of [UD.reconcile({ local: web, server: desk, base }), UD.reconcile({ local: desk, server: web, base })]){
+      a.eq(r.doc.view.symbol, "SNDK"); a.eq(r.doc.view.interval, "1d", "the desktop's interval"); a.eq(r.doc.view.type, "candles");
+    }
   });
   t.test("local: the version changed last wins between two windows whichever saves last; the other is kept as a backup", async a => {
     await withCase({}, async env => {

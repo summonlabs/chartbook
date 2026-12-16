@@ -16267,6 +16267,44 @@ function item39b(t){
     });
   });
 
+  t.test("local: Ctrl+S saves every change now, as TradingView's Save: a browser tab's interval is saved as the desktop app's, so the next start of either opens on it (was: kept in the tab only, so a new tab and the desktop app reopened on 15m); a saved layout of yours open takes the charts", async a => {
+    await withPage({}, async env => {
+      layoutUi(env);
+      const S = await startSync(), kept = keepDoc(S);
+      const CI = await import("../js/chart-instance.js"), Lo = await import("../js/loader.js"), TB = await import("../js/toolbar.js");
+      env.chart = q => q.get("symbol") === "LYK" ? ans40("LYK", q.get("interval")) : null;
+      Object.assign(state, base("LYK"), { interval: "15m", range: "5d", loadSeq: 7300, loadedSeq: 7300 });
+      delete S.getDoc().view.layout;
+      Object.assign(S.getDoc().view, { symbol: "LYK", interval: "15m", range: "5d", prepost: false });
+      const C = await fresh("cells.js");
+      const named = nm => (S.getDoc().layouts || []).filter(x => x.name === nm).map(x => x.cells.map(c => `${c.view.symbol} ${c.view.interval}`).join()).join("|");
+      S.setFollower(true);                                              // a browser tab: the web version
+      try{
+        await Lo.loadChart(); await settledAll(Lo, pc());
+        C.initCells({ handlers: {} });
+        a.eq(S.getDoc().view.interval, "15m", "fixture: 15m saved");
+        TB.chooseInterval("1d");
+        await settledAll(Lo, pc());
+        a.eq(pc().model.shownView?.interval, "1d", "fixture: D on screen");
+        a.eq(S.getDoc().view.interval, "1d", "the tab's D saved as the desktop's is (was: 15m kept, D the tab's own only)");
+        // Ctrl+S with no saved layout of yours open: saved now, no layout made
+        const n = (S.getDoc().layouts || []).length;
+        const words = await C.saveAll();
+        a.eq(S.getDoc().view.interval, "1d"); a.eq((S.getDoc().layouts || []).length, n, "no layout made");
+        a.eq(words, S.syncStatus().error || "Saved.", "the toast: saved, or where it is kept (this case's server has no data folder)");
+        // a saved layout of yours open: Ctrl+S writes the charts into it (was: the name box)
+        const r = C.saveCurrentAs("Mine");
+        a.ok(r.ok, r.why);
+        TB.chooseInterval("1wk");
+        await settledAll(Lo, pc());
+        a.eq(named("Mine"), "LYK 1d", "fixture: a change alone does not touch it");
+        await C.saveAll();
+        a.eq(named("Mine"), "LYK 1wk", "Ctrl+S: Mine holds W now, one layout");
+        a.eq(S.getDoc().view.interval, "1wk");
+      }finally{ S.setFollower(false); try{ await settledAll(Lo, ...CI.charts()); }catch(e){ /* (a failed case's loads) */ } C.resetCellsForTests(); putBack(S, kept, Lo); }
+    });
+  });
+
   t.test("final audit A5 fix round 1 (item 39 part 2): a new cell with nothing on screen is SAVED as the chart it copies is saved (with nothing on screen, that chart's saved view), never the default document's SPY: 4 charts and Multi-timeframe of a blank page chart, a layout saved by name, a reload; a choice of the page chart's that never loaded is shown in the new cells but saved as its document view, in every cell; bars on screen are saved", async a => {
     await withPage({}, async env => {
       layoutUi(env);
