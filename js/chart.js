@@ -439,9 +439,10 @@ export function createOptions(lw, t, intraday, { fmt = null, look = normLook(nul
       vertLine:{ ...o.crosshair.vertLine, width:1, style:lw.LineStyle.LargeDashed },
       horzLine:{ ...o.crosshair.horzLine, width:1, style:lw.LineStyle.LargeDashed } },
     rightPriceScale:{ ...o.rightPriceScale, minimumWidth:72 },
-    // item 18: bars may be drawn closer than the library's 0.5 px, so Max on D (11,000+ bars) fits a plot
+    // item 18: bars may be drawn closer than the library's 0.5 px, so Max on D (11,000+ bars) fits a plot. A wheel step
+    // keeps the right edge, as TradingView's (makeChart's wheel listener: with Ctrl, the bar under the pointer)
     timeScale:{ ...o.timeScale, timeVisible:intraday, secondsVisible:false, rightOffset:look.rightOffset, minBarSpacing:MIN_SPACING,
-                ...(fmt ? { tickMarkFormatter: fmt.tick } : {}) },
+                rightBarStaysOnScroll:true, ...(fmt ? { tickMarkFormatter: fmt.tick } : {}) },
     ...(fmt ? { localization:{ timeFormatter: fmt.cross } } : {}),
     // item 18: a double click on the time axis is the app's (history.js: the range's window again), not the
     // library's reset to its default bar spacing; the price axis keeps the library's (item 38 fits it too)
@@ -1785,6 +1786,21 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     const chart = lw.createChart(el, createOptions(lw, palette(), shownIntraday, { fmt, look: lookShown || lookNow() }));
     try{ chart.panes?.()[0]?.setPreserveEmptyPane?.(true); }catch(err){ /* an older fake */ }
     const e = { chart, el, host, key: "main", subs: [] };
+    /* TradingView's wheel zoom: a step keeps the right edge (the latest bars stay where they are, older ones leave at
+       the left: createOptions' rightBarStaysOnScroll); with Ctrl (Cmd) held, the bar under the pointer stays, as its
+       "Stay in focus" zoom. The library reads the option at each step, so this listener on the chart's element, run
+       before the library's own (capture), sets it from the keys: only when they change, so a plain wheel costs nothing. */
+    if(typeof el?.addEventListener === "function"){
+      let atPointer = false;
+      const onWheel = ev => {
+        const want = !!(ev.ctrlKey || ev.metaKey);
+        if(want === atPointer) return;
+        atPointer = want;
+        chart.applyOptions({ timeScale:{ rightBarStaysOnScroll: !want } });
+      };
+      el.addEventListener("wheel", onWheel, { capture: true, passive: true });
+      e.subs.push(() => el.removeEventListener("wheel", onWheel, { capture: true }));
+    }
     const onRange = r => {
       if(!r || disposed) return;
       // item 51: one range-change call per frame however many range events came (a pan or zoom fires several)

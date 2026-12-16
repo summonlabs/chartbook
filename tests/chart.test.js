@@ -477,6 +477,30 @@ export default function(t){
     assert.eq(volumeData([c], false, d).length, 0, "hidden volume: no bars");
   });
 
+  t.test("a wheel step keeps the right edge, as TradingView's; with Ctrl (Cmd) the bar under the pointer stays", assert => {
+    const raf = frames(), f = fakeLwc({ raf }), on = new Map();
+    const key = (type, o) => type + (o?.capture ? ":capture" : "");
+    const main = { id: "main",
+      addEventListener(type, fn, o){ on.set(key(type, o), fn); },
+      removeEventListener(type, fn, o){ if(on.get(key(type, o)) === fn) on.delete(key(type, o)); } };
+    const v = createChartView({ hosts: { ...hosts(), main }, model: model(), lwc: f.lwc, raf });
+    v.setData({ prec: 2, range: "fit" });
+    const c = mainOf(f), wheel = on.get("wheel:capture");
+    assert.eq(c.options.timeScale.rightBarStaysOnScroll, true, "made with the right edge staying");
+    assert.eq(typeof wheel, "function", "a capture listener on the chart's element: it runs before the library's");
+    const n = c.applied.length;
+    wheel({ ctrlKey: false });
+    assert.eq(c.applied.length, n, "a plain step: nothing to set");
+    wheel({ ctrlKey: true });
+    assert.eq(c.options.timeScale.rightBarStaysOnScroll, false, "Ctrl: the bar under the pointer stays");
+    wheel({ ctrlKey: true }); wheel({ metaKey: true });
+    assert.eq(c.applied.length, n + 1, "set once while Ctrl (or Cmd) is held");
+    wheel({});
+    assert.eq(c.options.timeScale.rightBarStaysOnScroll, true, "Ctrl let go: the right edge again");
+    v.dispose();
+    assert.eq(on.has("wheel:capture"), false, "taken off with the chart");
+  });
+
   t.test("first data builds the chart once; a new symbol and a new interval reuse it (setData only)", assert => {
     const { f, raf, m, v } = setup();
     assert.eq(f.charts.length, 0, "nothing is built before data");

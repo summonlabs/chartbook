@@ -228,7 +228,7 @@ function registerKeys(){
   M("menu.choose", "Choose", ["Enter", " "]);
   M("menu.close", "Close it, back to its button", ["Escape"]);
   const G = (id, gesture, label) => I(id, "Mouse and touch", label, { gesture });
-  G("g.wheel", "Scroll wheel", "Zoom the time axis at the pointer (with Ctrl too); with Shift, move along it");
+  G("g.wheel", "Scroll wheel", "Zoom the time axis, keeping the right edge; with Ctrl, at the pointer; with Shift, move along it");
   G("g.pan", "Drag the chart", "Pan (a sideways scroll does too)");
   G("g.price", "Drag the price scale", "Stretch it; double-click it to fit again");
   G("g.time", "Drag the time axis", "Zoom; double-click it for the range's window again");
