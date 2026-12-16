@@ -213,10 +213,13 @@ function registerKeys(){
   W("wl.next", "Next symbol, round and round", [" "]);
   W("wl.prev", "Previous symbol, round and round", ["Shift+ "]);
   W("wl.enter", "Open the row's symbol (on the add row: add one)", ["Enter"]);
-  W("wl.move", "Move the symbol up or down, across sections (not while sorted)", ["Alt+ArrowUp", "Alt+ArrowDown"]);
+  W("wl.move", "Move the symbol up or down (the ones picked, together), across sections (not while sorted)", ["Alt+ArrowUp", "Alt+ArrowDown"]);
   W("wl.flag", "Flag the symbol, or take its flag off", ["Alt+Enter"]);
   W("wl.menu", "The symbol's menu", ["Shift+F10", "ContextMenu"]);
-  W("wl.remove", "Remove the symbol (with Undo)", ["Delete", "Backspace"]);
+  W("wl.remove", "Remove the symbol, or the ones picked (with Undo)", ["Delete", "Backspace"]);
+  W("wl.unpick", "Back to one symbol picked", ["Escape"]);
+  I("wl.pick", "Watchlist", "Pick one more symbol, or take it out (the chart stays)", { scope: "watchlist", gesture: "Ctrl+click a symbol" });
+  I("wl.range", "Watchlist", "Pick the symbols between (with Ctrl: as well as the ones picked); drag one to move them all", { scope: "watchlist", gesture: "Shift+click a symbol" });
   I("notes.save", "Notes", "Add the entry being written; save the note dialog", { scope: "notes", keys: ["Ctrl+Enter"] });
   I("alert.save", "Alerts", "Save the alert being written", { scope: "alerts", keys: ["Ctrl+Enter"] });
   I("alert.remove", "Alerts", "Delete the alert in focus (with Undo)", { scope: "alerts", keys: ["Delete", "Shift+Backspace"] });

@@ -3118,6 +3118,76 @@ export default function(t){
     }); }finally{ S.getDoc().watchlists = keptLists; }
   });
 
+  t.test("local: Ctrl+click picks more rows, Shift+click the ones between (with Ctrl: as well); the chart stays; Alt+Arrow and a drag move them together, Delete removes them with one Undo; a plain click or Escape picks one again", async a => {
+    const S = await startSync();
+    const keptLists = JSON.parse(JSON.stringify(S.getDoc().watchlists));
+    try{ await withPage({}, async env => {
+      const W = await fresh("watchlist.js");
+      state.watch = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"]; state.symbol = "CCC";
+      for(const x of state.watch) W.wlData[x] = rowData(series(90));
+      W.renderWatchRows(); W.initWatchNav();
+      const host = env.$("#watchRows"), el = x => rowEl(env, x);
+      const rowClick = (sym, o = {}) => { for(const f of [...(host.listeners.click || [])]) f({ type: "click", target: el(sym).querySelector(".wsym"), timeStamp: 0, preventDefault(){}, ...o }); };
+      const sel = () => state.watch.filter(x => el(x).getAttribute("aria-selected") === "true").join();
+      const pickedEls = () => state.watch.filter(x => el(x).classList.contains("picked")).join();
+      const req0 = env.requests.length;
+      a.eq(sel(), "CCC", "the chart symbol's row is the one selected"); a.eq(host.classList.contains("picking"), false);
+      rowClick("AAA", { ctrlKey: true });
+      a.eq(sel(), "AAA,CCC", "Ctrl+click: one more; the chart symbol's row, selected until now, is picked too");
+      a.eq(pickedEls(), "AAA,CCC"); a.ok(host.classList.contains("picking"));
+      rowClick("EEE", { metaKey: true }); a.eq(sel(), "AAA,CCC,EEE", "Cmd too");
+      rowClick("CCC", { ctrlKey: true }); a.eq(sel(), "AAA,EEE", "Ctrl+click on a row picked: out");
+      a.ok(el("CCC").classList.contains("active") && !el("CCC").classList.contains("picked"), "the chart's row, not picked: plain");
+      rowClick("EEE", { shiftKey: true }); a.eq(sel(), "CCC,DDD,EEE", "Shift+click: the rows from the last one clicked (CCC) to it, those only");
+      a.eq(state.symbol, "CCC", "the chart did not change"); a.eq(env.requests.length, req0, "nothing loaded");
+      // Escape: one row selected again (the chart symbol's), the key not passed on
+      el("DDD").focus();
+      let ev = keydown(env, el("DDD"), "Escape");
+      a.ok(ev.defaultPrevented, "Escape handled"); a.eq(sel(), "CCC"); a.eq(pickedEls(), ""); a.eq(host.classList.contains("picking"), false);
+      // the way asked for: Ctrl+click the top one, Ctrl+Shift+click the bottom one: everything between
+      rowClick("BBB", { ctrlKey: true }); rowClick("EEE", { ctrlKey: true, shiftKey: true });
+      a.eq(sel(), "BBB,CCC,DDD,EEE", "Ctrl+Shift+click: the rows between, as well as the ones picked");
+      // Alt+ArrowUp / Alt+ArrowDown on a row picked: all of them, one place each, saved; at the top they stay
+      el("BBB").focus();
+      ev = keydown(env, el("BBB"), "ArrowUp", { altKey: true });
+      a.ok(ev.defaultPrevented); a.eq(order(env), "BBB,CCC,DDD,EEE,AAA,FFF", "the four up one place, together");
+      a.eq(S.getDoc().watchlists[0].sections[0].symbols.slice(0, 6).join(), "BBB,CCC,DDD,EEE,AAA,FFF", "saved");
+      a.eq(sel(), "BBB,CCC,DDD,EEE", "still picked"); a.ok(env.dom.active === el("BBB"), "focus stays");
+      keydown(env, el("BBB"), "ArrowUp", { altKey: true }); a.eq(order(env), "BBB,CCC,DDD,EEE,AAA,FFF", "at the top: they stay");
+      keydown(env, el("DDD"), "ArrowDown", { altKey: true }); a.eq(order(env), "AAA,BBB,CCC,DDD,EEE,FFF", "down again, together");
+      a.eq(state.symbol, "CCC", "the chart did not change");
+      // a drag of a row picked takes them all, in their order; the click that ends it changes nothing
+      const at = e => { const i = state.watch.indexOf(e.dataset.sym); return { left: 0, right: 200, top: i * 40, bottom: i * 40 + 40, width: 200, height: 40 }; };
+      host.getBoundingClientRect = () => ({ left: 0, right: 200, top: 0, bottom: 240, width: 200, height: 240 });
+      for(const x of state.watch){ const e = el(x); e.getBoundingClientRect = () => at(e); }
+      const px = (type, sym, y, o = {}) => { for(const f of [...(host.listeners[type] || [])]) f({ type, target: el(sym).querySelector(".wsym"), clientX: 50, clientY: y, pointerId: 1, pointerType: "mouse", button: 0, buttons: 1, timeStamp: 0, preventDefault(){}, ...o }); };
+      px("pointerdown", "CCC", 100); px("pointermove", "CCC", 180);
+      a.eq(state.watch.filter(x => el(x).classList.contains("dragging")).join(), "BBB,CCC,DDD,EEE", "the four dragged");
+      px("pointermove", "CCC", 238); px("pointerup", "CCC", 238); px("click", "CCC", 238);
+      a.eq(state.watch.join(), "AAA,FFF,BBB,CCC,DDD,EEE", "dropped at the end, in their order"); a.eq(order(env).split(",").filter(Boolean).join(), "AAA,FFF,BBB,CCC,DDD,EEE", "drawn so (the drop line is a child too)");
+      a.eq(state.watch.filter(x => el(x).classList.contains("dragging")).join(), "", "none dragging"); a.eq(sel(), "BBB,CCC,DDD,EEE", "still picked");
+      a.eq(state.symbol, "CCC", "the chart did not change");
+      // a Ctrl or Shift press never starts a drag (it picks)
+      const o0 = order(env);
+      px("pointerdown", "AAA", 10, { ctrlKey: true }); px("pointermove", "AAA", 200, { ctrlKey: true }); px("pointerup", "AAA", 200, { ctrlKey: true });
+      a.eq(order(env), o0, "Ctrl held: no drag");
+      // Delete on a row picked: all of them, one Undo toast that puts them back
+      el("DDD").focus();
+      ev = keydown(env, el("DDD"), "Delete");
+      a.ok(ev.defaultPrevented); a.eq(state.watch.join(), "AAA,FFF", "the four removed");
+      a.eq(env.$("#toasts").children.length, 1, "one toast");
+      a.eq(env.$("#toasts").children.at(-1).querySelector(".toast-msg").textContent, "4 symbols removed from the watchlist");
+      click(env.$("#toasts").children.at(-1).querySelector(".toast-btn"));
+      a.eq(state.watch.join(), "AAA,FFF,BBB,CCC,DDD,EEE", "Undo: all back in their places"); a.eq(sel(), "CCC", "one row selected again");
+      // a plain click opens one symbol: the rows picked are dropped
+      rowClick("AAA", { ctrlKey: true }); a.eq(sel(), "AAA,CCC");
+      // (on the chart's own row: a load of another symbol would stay in flight after this page, into load-ui.js's shared state)
+      const r1 = env.requests.length;
+      rowClick("CCC"); a.eq(pickedEls(), "", "a plain click: none picked"); a.eq(host.classList.contains("picking"), false);
+      a.eq(sel(), "CCC"); a.eq(env.requests.length, r1, "the chart's own symbol: nothing loaded");
+    }); }finally{ S.getDoc().watchlists = keptLists; }
+  });
+
   t.test("item 44: the sidebar tab host: one call registers a tab (rail button, lazy mount, onShow / onHide, badge, hidden); the selected tab and the open state are saved; the edge's keys", async a => {
     const S = await startSync();
     const keptView = JSON.parse(JSON.stringify(S.getDoc().view));

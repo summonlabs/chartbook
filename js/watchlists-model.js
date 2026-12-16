@@ -225,6 +225,58 @@ export function stepTarget(shown, sym, dir){
   return { secId: next.id, before: first ?? null };
 }
 
+/* Local: the rows picked (watchlist.js: Ctrl / Shift + click) move together. `shown` as stepTarget's; the moves are
+   [{sym, secId, before}] to make in order with moveSymbol, each from the order the ones before it leave. */
+const copyShown = shown => shown.map(s => ({ ...s, syms: [...s.syms], all: [...(s.all || s.syms)] }));
+/** `shown` after one move: the row leaves its section and goes before `before` (null: the end) in `secId`, shown there
+    (a folded section is unfolded by the move: watchlist.js applyMoves). */
+function shownAfter(shown, m){
+  const was = new Set(shown.flatMap(s => s.syms));
+  const out = shown.map(s => ({ ...s, syms: s.syms.filter(x => x !== m.sym), all: s.all.filter(x => x !== m.sym) }));
+  const to = out.find(s => s.id === m.secId);
+  if(!to) return shown;
+  let i = m.before == null ? -1 : to.all.indexOf(m.before);
+  if(i < 0) i = to.all.length;
+  to.all.splice(i, 0, m.sym);
+  to.syms = to.all.filter(x => x === m.sym || was.has(x));
+  return out;
+}
+/** Alt+ArrowUp / Alt+ArrowDown on the rows picked (`group`, in the order shown): each takes stepTarget's one place, the
+    top one first going up (the bottom one first going down); one whose step would pass another row picked stays, as
+    that one could not move (the list's end, or the same again). No moves when none can move. */
+export function stepGroup(shown, group, dir){
+  let cur = copyShown(shown);
+  const set = new Set(group), moves = [];
+  for(const sym of dir < 0 ? [...group] : [...group].reverse()){
+    const sec = cur.find(s => s.syms.includes(sym));
+    if(!sec) continue;
+    const i = sec.syms.indexOf(sym), passed = dir < 0 ? sec.syms[i - 1] : sec.syms[i + 1];
+    if(passed != null && set.has(passed)) continue;
+    const t = stepTarget(cur, sym, dir);
+    if(!t) continue;
+    const m = { sym, secId: t.secId, before: t.before };
+    moves.push(m); cur = shownAfter(cur, m);
+  }
+  return moves;
+}
+/** The rows picked (`group`, in the order shown) dropped at a drop place {secId, before}: they go there together in
+    their order, before the first row from `before` on that is not one of them (without one: the section's end). */
+export function dropGroup(shown, group, slot){
+  const sec = shown.find(s => s.id === slot?.secId);
+  if(!sec) return [];
+  const all = sec.all || sec.syms, set = new Set(group);
+  let before = null;
+  if(slot.before != null){ const i = all.indexOf(slot.before); before = i < 0 ? slot.before : all.slice(i).find(x => !set.has(x)) ?? null; }
+  return group.map(sym => ({ sym, secId: sec.id, before }));
+}
+/** The moves change the order (a drop line that shows a change). */
+export function movesChange(shown, moves){
+  let cur = copyShown(shown);
+  const was = JSON.stringify(cur.map(s => s.all));
+  for(const m of moves) cur = shownAfter(cur, m);
+  return JSON.stringify(cur.map(s => s.all)) !== was;
+}
+
 /* ---------------- sections ---------------- */
 /** A new section named `name` (made unique), at the end. A flat list's own section gets a name
     first ("Symbols"), so no unnamed section sits beside a named one. Returns it. */

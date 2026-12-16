@@ -3,7 +3,7 @@
    and watch-model.js fourthCell. The DOM wiring is in tests/hotpath-dom.test.js. */
 import { SECTION_SEEDS, seedKind, isFlat, needsSeed, seedSections, newId, cleanName, uniqueName, NAME_MAX, listOf, activeOf,
          createList, duplicateList, renameList, deleteList, restoreList, findSymbol, removeSymbol, insertSymbol, sectionForKind,
-         addSymbol, moveSymbol, stepTarget, addSection, renameSection, removeSection, setCollapsed, listLayout, FOURTH, normColumn,
+         addSymbol, moveSymbol, stepTarget, stepGroup, dropGroup, movesChange, addSection, renameSection, removeSection, setCollapsed, listLayout, FOURTH, normColumn,
          SORT_KEYS, normSort, nextSort, sortSymbols, shownSections, FLAGS, normFlag, flagOf, setFlag, nearestSlot, looksLikeList,
          parseTickers, searchConfirms, bulkReport, listView } from "../js/watchlists-model.js";
 import { TABLE_COLUMNS, TABLE_COL_IDS, TABLE_HISTORY, zoneFallback, dailyBars, tableRow, tableOrder, nextTableSort, HEAT_PERIODS,
@@ -232,6 +232,30 @@ export default function(t){
     a.eq(rowPlan(shown, d).c4, false, "unchanged");
     a.eq(rowPlan(shown, { ...d, c4: fourthCell("vol", { ...q, regularMarketVolume: 81e6 }) }).c4, true);
     a.eq(sameRow(d, { ...d, c4: fourthCell("vol", q) }), true); a.eq(sameRow(d, { ...d, c4: fourthCell("rvol", q) }), false); a.eq(sameRow(d, { ...d, c4: null }), false);
+  });
+
+  t.test("local: the rows picked move together: Alt+Up / Alt+Down each one place (blocked behind a row picked that cannot move, across sections); a drop puts them together in their order", a => {
+    const shown = [{ id: "a", syms: ["A1", "A2", "A3"], all: ["A1", "A2", "A3"] }, { id: "b", syms: ["B1", "B2"], all: ["B1", "B2"] }];
+    const run = (sh, moves) => {
+      const l = { id: "w", name: "L", sections: sh.map(s => ({ id: s.id, name: s.id, symbols: [...(s.all || s.syms)] })) };
+      for(const m of moves) moveSymbol(l, m.sym, m.secId, m.before);
+      return l.sections.map(s => `${s.id}:${s.symbols.join(",")}`).join(" | ");
+    };
+    a.eq(run(shown, stepGroup(shown, ["A2", "B1"], -1)), "a:A2,A1,A3,B1 | b:B2", "each one up: A2 over A1, B1 past the edge to a's end");
+    a.eq(stepGroup(shown, ["A1", "A2"], -1).length, 0, "at the top: neither moves (A2 stays behind A1)");
+    a.eq(run(shown, stepGroup(shown, ["A1", "A3"], 1)), "a:A2,A1 | b:A3,B1,B2", "each one down: A3 past the edge to b's start, A1 below A2");
+    a.eq(stepGroup(shown, ["B1", "B2"], 1).length, 0, "at the bottom: neither moves");
+    a.eq(run(shown, stepGroup(shown, ["A2", "A3", "B1"], -1)), "a:A2,A3,A1,B1 | b:B2", "three: a block one place up");
+    const folded = [{ id: "a", syms: ["A1", "A2"], all: ["A1", "A2"] }, { id: "b", syms: [], all: ["B1"], collapsed: true }, { id: "c", syms: ["C1", "C2"], all: ["C1", "C2"] }];
+    a.eq(run(folded, stepGroup(folded, ["C1", "C2"], -1)), "a:A1,A2 | b:B1,C1,C2 | c:", "up past the edge into a folded section's end, in their order");
+    // a drop: together, in their order, before the first row from there on that is not one of them
+    a.eq(run(shown, dropGroup(shown, ["A1", "B2"], { secId: "a", before: "A3" })), "a:A2,A1,B2,A3 | b:B1", "dropped above A3");
+    a.eq(run(shown, dropGroup(shown, ["A2", "A3"], { secId: "b", before: null })), "a:A1 | b:B1,B2,A2,A3", "at another section's end");
+    a.eq(movesChange(shown, dropGroup(shown, ["A1", "A2"], { secId: "a", before: "A2" })), false, "onto themselves: no change, no drop line");
+    a.eq(movesChange(shown, dropGroup(shown, ["A1", "A2"], { secId: "a", before: "A3" })), false, "just below themselves: none either");
+    a.eq(run(shown, dropGroup(shown, ["A1", "A3"], { secId: "a", before: "A2" })), "a:A1,A3,A2 | b:B1,B2", "picked apart, dropped together");
+    a.eq(movesChange(shown, dropGroup(shown, ["A1", "A3"], { secId: "a", before: "A2" })), true);
+    a.eq(dropGroup(shown, ["A1"], { secId: "x", before: null }).length, 0, "no such section: nothing");
   });
 
   t.test("item 32: the table's daily closes: one exchange-local day per bar (London's midnight in summer, New York's open, UTC coins), one per day", a => {

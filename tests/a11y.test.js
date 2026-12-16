@@ -642,7 +642,7 @@ export default function(t){
     for(const m of INDEX_HTML.matchAll(/aria-(controls|labelledby|describedby)="([^"]+)"/g))
       for(const id of m[2].split(/\s+/)) a.ok(ids.has(id) || MADE.has(id), `aria-${m[1]} names #${id}`);
     for(const re of [/id="topbar" role="banner"/, /id="chartCol" role="main" aria-label="Chart" tabindex="-1"/, /<aside id="side" aria-label="Sidebar">/,
-                     /id="bottom" role="region" aria-label="Range and status"/, /id="watchRows" role="listbox" aria-label="Watchlist"/,
+                     /id="bottom" role="region" aria-label="Range and status"/, /id="watchRows" role="listbox" aria-label="Watchlist"[^>]* aria-multiselectable="true"/,
                      /id="modal" role="dialog" aria-modal="true"/, /id="searchInput"[^>]*role="combobox"/, /id="results" role="listbox"/,
                      /<div id="tip" role="tooltip" hidden><\/div>/, /<div id="feedAnnounce" class="sr-only" role="status"><\/div>/,
                      /<nav id="tabBar" aria-label="Views" hidden><\/nav>/, /id="moreSheet" role="dialog"/, /class="logo" role="img" aria-label="ChartDesk"/,

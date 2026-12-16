@@ -82,7 +82,7 @@ import { moveTo } from "./layout-model.js";
 import { getDoc, commit } from "./sync.js";
 import { flatSymbols, isQuoteless } from "./userdata.js";
 import { activeOf, listOf, isFlat, listLayout, shownSections, listView, flagOf, FLAGS, flagLabel, removeSymbol, insertSymbol, moveSymbol,
-         stepTarget, addSymbol, setCollapsed, nearestSlot, sectionOf, SORT_LABELS, FOURTH, normSort, nextSort, normColumn,
+         stepTarget, stepGroup, dropGroup, movesChange, addSymbol, setCollapsed, nearestSlot, sectionOf, SORT_LABELS, FOURTH, normSort, nextSort, normColumn,
          normFlag, setFlag, renameSection, removeSection, addSection, seedKind } from "./watchlists-model.js";
 import { withAlpha } from "./color.js";
 import { T } from "./chart.js";
@@ -423,6 +423,7 @@ export function renderWatchRows(){
   for(const sym of plan.create){ if(!wlData[sym] && heldQuote(sym)) applyQuote(sym); else paintWatchRow(sym); }
   paintFlags(list);
   paintRowNotes();                       // item 34: a new row's page icon
+  prunePicked(list);                     // local: the rows picked that are still shown
   markActiveRow(state.symbol);
   paintEmptyList();
   paintCols(); paintSortBar(); paintFilterChip();
@@ -698,6 +699,55 @@ export function setChangeStyle(id){
   if(c === normChangeStyle(state.changeStyle)) return;
   state.changeStyle = c; persist("watchStyle"); applyWatchStyle();
 }
+/* ---- local: picking several rows, as in TradingView ----
+   Ctrl / ⌘ + click picks one more row or takes it out (the chart symbol's row is picked first: it was the one
+   selected); Shift + click picks the rows shown from the last one clicked to this one (with Ctrl too: as well as the
+   ones picked). The chart stays as it is. The rows picked are the listbox's selected options and move together:
+   dragged, they go to the drop line in their order (watchlists-model.js dropGroup); Alt+ArrowUp / Alt+ArrowDown move
+   each one place (stepGroup); Delete removes them all (one Undo toast). A plain click, Enter or an arrow key opens one
+   symbol and makes its row the one selected again; Escape does that for the chart symbol's row. Another list, a folded
+   section or the flag filter drops the rows it hides. */
+const picked = new Set();
+let pickAnchor = null, pickedList;
+const shownSyms = () => rowsShown().map(e => e.dataset.sym);
+/** The rows picked, in the order shown. */
+function pickedGroup(){ return picked.size ? shownSyms().filter(s => picked.has(s)) : []; }
+function pickRow(sym, { add = false, range = false } = {}){
+  const order = shownSyms(), j = order.indexOf(sym);
+  if(j < 0) return;
+  if(!picked.size && order.includes(state.symbol)) picked.add(state.symbol);
+  if(range){
+    let i = order.indexOf(pickAnchor ?? state.symbol);
+    if(i < 0) i = j;
+    if(!add) picked.clear();
+    for(let k = Math.min(i, j); k <= Math.max(i, j); k++) picked.add(order[k]);
+  } else {
+    if(picked.has(sym)) picked.delete(sym); else picked.add(sym);
+    pickAnchor = sym;
+  }
+  markActiveRow(state.symbol);
+}
+/** Back to one row selected (the chart symbol's). `anchor`: the row the next Shift + click starts from. */
+function unpick(anchor){
+  if(anchor !== undefined) pickAnchor = anchor;
+  if(!picked.size) return false;
+  picked.clear(); markActiveRow(state.symbol);
+  return true;
+}
+function prunePicked(list){
+  const id = list?.id ?? null;
+  if(id !== pickedList){ pickedList = id; picked.clear(); pickAnchor = null; return; }
+  if(!picked.size) return;
+  const shown = new Set(shownSyms());
+  for(const s of [...picked]) if(!shown.has(s)) picked.delete(s);
+}
+/** Delete on a row picked: every row picked goes, in one Undo toast; focus to the row after the last one. */
+function removePicked(group){
+  if(readOnly()) return refuseReadOnly();               // item 28: Holdings
+  unpick();
+  group.forEach((s, k) => removeFromWatch(s, { focusNext: k === group.length - 1 }));
+  return true;
+}
 /** Highlight the chart symbol's row. Item 50: that row is also the list's one Tab stop (roving
     tabindex; the other rows are reached with the arrow keys), or the first row when the chart
     symbol is not in the list. */
@@ -707,10 +757,14 @@ export function markActiveRow(sym){
   // has no stop and Tab goes on to the add row
   const own = rows.get(sym)?.el;
   const stop = (own && rowShown(own) ? own : rowsShown()[0]) || null;
+  // local: with rows picked they are the ones selected (the chart symbol's row only when it is one of them)
+  const many = picked.size > 0, host = $("#watchRows");
+  if(host && host.classList.contains("picking") !== many) host.classList.toggle("picking", many);
   for(const r of rows.values()){
-    const on = r.sym === sym;
+    const on = r.sym === sym, sel = many ? picked.has(r.sym) : on;
     if(r.el.classList.contains("active") !== on) r.el.classList.toggle("active", on);
-    if(r.el.getAttribute("aria-selected") !== (on ? "true" : "false")) r.el.setAttribute("aria-selected", on ? "true" : "false");   // item 46
+    if(r.el.classList.contains("picked") !== (many && sel)) r.el.classList.toggle("picked", many && sel);
+    if(r.el.getAttribute("aria-selected") !== (sel ? "true" : "false")) r.el.setAttribute("aria-selected", sel ? "true" : "false");   // item 46
     const t = r.el === stop ? 0 : -1;
     if(r.el.tabIndex !== t) r.el.tabIndex = t;
   }
@@ -818,6 +872,9 @@ export function initWatchNav(){
       return;
     }
     if(e.target.closest(".wgrip")) return;      // item 44: the handle reorders (its pointer is captured), it does not load
+    // local: Ctrl / ⌘ + click picks one more row (or takes it out), Shift + click the rows between; the chart stays
+    if(e.ctrlKey || e.metaKey || e.shiftKey){ pickRow(sym, { add: e.ctrlKey || e.metaKey, range: e.shiftKey }); return; }
+    unpick(sym);
     setSymbol(sym, { t0: e.timeStamp });
   });
   host.addEventListener("dblclick", e => {
@@ -838,7 +895,8 @@ export function initWatchNav(){
     reorder.press = null; reorder.dropped = false;
     const g = e.target.closest?.(".wgrip"); if(g){ startReorder(host, rowOf(g), e); return; }
     const row = rowOf(e.target);
-    if(row && e.pointerType === "mouse" && e.button === 0 && !e.target.closest("button")) reorder.press = { row, x: e.clientX, y: e.clientY, id: e.pointerId };
+    if(row && e.pointerType === "mouse" && e.button === 0 && !e.target.closest("button") && !e.ctrlKey && !e.metaKey && !e.shiftKey)
+      reorder.press = { row, x: e.clientX, y: e.clientY, id: e.pointerId };    // local: a click with Ctrl or Shift picks, it never drags
   });
   host.addEventListener("pointermove", e => moveReorder(host, e));
   for(const t of ["pointerup", "pointercancel", "lostpointercapture"]) host.addEventListener(t, e => endReorder(host, e.type !== "pointercancel"));
@@ -876,6 +934,10 @@ export function initWatchNav(){
       if(!e.repeat) setRowFlag(row.dataset.sym, flagOf(curList(), row.dataset.sym) ? null : FLAGS[0].id);
       return;
     }
+    if(e.key === "Escape" && picked.size && !e.altKey && !e.ctrlKey && !e.metaKey){     // local: one row selected again
+      e.preventDefault(); e.stopPropagation(); unpick();
+      return;
+    }
     if(!row || e.target !== row || e.ctrlKey || e.metaKey || e.altKey) return;
     // item 32: the row's menu (Shift+F10, the menu key)
     if(e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")){
@@ -883,12 +945,15 @@ export function initWatchNav(){
       rowMenu?.(row.dataset.sym, { anchor: row, returnTo: row });
       return;
     }
-    if(e.key === "Enter"){ e.preventDefault(); setSymbol(row.dataset.sym, { t0: e.timeStamp }); return; }
+    if(e.key === "Enter"){ e.preventDefault(); unpick(row.dataset.sym); setSymbol(row.dataset.sym, { t0: e.timeStamp }); return; }
     // item 46: Delete (or Backspace) removes the focused row, with an Undo toast; focus moves on.
     // Fix round 1: a held key's auto-repeat removes nothing more (it would empty the list row by row)
     if(e.key === "Delete" || e.key === "Backspace"){
       e.preventDefault();
-      if(!e.repeat) removeFromWatch(row.dataset.sym, { focusNext: true });
+      if(e.repeat) return;
+      const g = pickedGroup();
+      if(g.length > 1 && g.includes(row.dataset.sym)){ removePicked(g); return; }     // local: the rows picked, one Undo
+      removeFromWatch(row.dataset.sym, { focusNext: true });
       return;
     }
     const rows = rowsNow(), i = rows.indexOf(row), n = rows.length;
@@ -900,6 +965,7 @@ export function initWatchNav(){
     if(j == null) return;
     e.preventDefault();
     const to = rows[j];
+    unpick(to.dataset.sym);                // local: an arrow key opens one symbol: its row the one selected
     // the paint happens here, before focus moves; a held key's request waits until it rests
     setSymbol(to.dataset.sym, { t0: e.timeStamp, repeat: e.repeat });
     moving = true;
@@ -959,7 +1025,12 @@ const sortedHint = () => `The list is sorted by ${SORT_LABELS[view.sort.key].toL
     section's edge into the next section (a folded one unfolds). Not while the list is sorted. */
 function stepRow(row, dir){
   if(view.sort){ toast(sortedHint(), 4000, { id: "watch-sorted" }); return false; }
-  const sym = row.dataset.sym;
+  const sym = row.dataset.sym, g = pickedGroup();
+  if(g.length > 1 && g.includes(sym)){              // local: the rows picked, each one place
+    const ok = applyMoves(stepGroup(shownPerSection(), g, dir), { expand: true });
+    row.focus();
+    return ok;
+  }
   const t = stepTarget(shownPerSection(), sym, dir);
   if(!t) return false;
   const ok = moveRowTo(sym, t.secId, t.before, { expand: true });
@@ -969,20 +1040,30 @@ function stepRow(row, dir){
 /** Move `sym` into section `secId` before `before` (null: its end) and save. A flat list moves it
     in state.watch. `expand`: a folded target section unfolds (a keyboard move; a drop onto a folded
     header files it away). */
-function moveRowTo(sym, secId, before, { expand = false } = {}){
+function moveRowTo(sym, secId, before, opts){ return applyMoves([{ sym, secId, before }], opts); }
+/** Local: moves [{sym, secId, before}] made in order (each one moveRowTo's), then saved and drawn once (the rows picked
+    moved together). */
+function applyMoves(moves, { expand = false } = {}){
   if(readOnly()) return refuseReadOnly();               // item 28: Holdings
   const list = curList();
   if(list && !isFlat(list)){
-    const sec = sectionOf(list, secId);
-    const unfold = expand && sec && sec.collapsed;
-    if(unfold) sec.collapsed = false;
-    if(!moveSymbol(list, sym, secId, before) && !unfold) return false;
+    let changed = false;
+    for(const m of moves){
+      const sec = sectionOf(list, m.secId);
+      if(expand && sec && sec.collapsed){ sec.collapsed = false; changed = true; }
+      if(moveSymbol(list, m.sym, m.secId, m.before)) changed = true;
+    }
+    if(!changed) return false;
     saveList(list);
   } else {
-    const w = state.watch.filter(s => s !== sym);
-    let i = before == null ? -1 : w.indexOf(before);
-    if(i < 0) i = w.length;
-    w.splice(i, 0, sym);
+    const w = state.watch.slice();
+    for(const m of moves){
+      const k = w.indexOf(m.sym);
+      if(k >= 0) w.splice(k, 1);
+      let i = m.before == null ? -1 : w.indexOf(m.before);
+      if(i < 0) i = w.length;
+      w.splice(i, 0, m.sym);
+    }
     if(w.join() === state.watch.join()) return false;
     state.watch = w; persist("watch");
   }
@@ -1161,6 +1242,12 @@ function dropIsNoop(sym, slot){
   const i = sec ? sec.shown.indexOf(sym) : -1;
   return i >= 0 && (slot.before === sym || slot.before === (sec.shown[i + 1] ?? null));
 }
+/** Local: dropping the drag's rows at `slot` changes nothing (the rows picked: the order they would make is this one). */
+function dropNoop(d, slot){
+  if(d.group.length < 2) return dropIsNoop(d.sym, slot);
+  const shown = shownPerSection();
+  return !movesChange(shown, dropGroup(shown, d.group, slot));
+}
 const DRAG_START_PX = 5;
 function startReorder(host, row, e){
   if(!row || reorder.drag || e.button > 0) return;
@@ -1172,8 +1259,13 @@ function startReorder(host, row, e){
   try{ e.target.setPointerCapture?.(e.pointerId); }catch(err){}
   let line = host.querySelector(".wdrop");
   if(!line){ line = document.createElement("div"); line.className = "wdrop"; line.setAttribute("aria-hidden", "true"); host.append(line); }
-  reorder.drag = { row, sym, slots: dragSlots(host), line, slot: null, id: e.pointerId, moved: false };
-  row.classList.add("dragging"); host.classList.add("reordering");
+  // local: a row picked with others takes them along, in their order; any other row goes alone (picked alone)
+  const g = pickedGroup(), group = g.length > 1 && g.includes(sym) ? g : [sym];
+  if(group.length === 1) unpick();
+  const els = group.map(s => rows.get(s)?.el).filter(Boolean);
+  reorder.drag = { row, sym, group, els, slots: dragSlots(host), line, slot: null, id: e.pointerId, moved: false };
+  for(const x of els) x.classList.add("dragging");
+  host.classList.add("reordering");
   placeDropLine(host, e.clientY);
 }
 function placeDropLine(host, clientY){
@@ -1182,7 +1274,7 @@ function placeDropLine(host, clientY){
   d.slot = nearestSlot(d.slots, y);
   if(!d.slot){ d.line.classList.remove("on"); return; }
   d.line.style.transform = `translateY(${Math.round(d.slot.line - 1)}px)`;
-  d.line.classList.toggle("on", !dropIsNoop(d.sym, d.slot));
+  d.line.classList.toggle("on", !dropNoop(d, d.slot));
 }
 function moveReorder(host, e){
   const p = reorder.press;
@@ -1199,9 +1291,12 @@ function endReorder(host, drop){
   reorder.press = null;
   const d = reorder.drag; if(!d) return;
   reorder.drag = null; reorder.dropped = d.moved;
-  d.row.classList.remove("dragging"); host.classList.remove("reordering");
+  for(const x of d.els) x.classList.remove("dragging");
+  host.classList.remove("reordering");
   d.line.classList.remove("on");
-  if(drop && d.moved && d.slot && !dropIsNoop(d.sym, d.slot)) moveRowTo(d.sym, d.slot.secId, d.slot.before);
+  if(!(drop && d.moved && d.slot) || dropNoop(d, d.slot)) return;
+  if(d.group.length > 1) applyMoves(dropGroup(shownPerSection(), d.group, d.slot));     // local: the rows picked
+  else moveRowTo(d.sym, d.slot.secId, d.slot.before);
 }
 
 const FLASH = ["flash-up", "flash-dn", "flash-up2", "flash-dn2"];

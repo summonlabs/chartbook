@@ -1325,6 +1325,12 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
 .wrow:hover{background:var(--hover)}
 .wrow.active, .wrow.active:hover{background:var(--selected)}
 .wrow.active::before{background:var(--accent)}
+/* local: rows picked with Ctrl / Shift + click are the ones selected; the chart symbol's row is then one of them or plain */
+.wrow.picked, .wrow.picked:hover{background:var(--selected)}
+.wrow.picked::before{background:var(--accent)}
+#watchRows.picking .wrow.active:not(.picked){background:transparent}
+#watchRows.picking .wrow.active:not(.picked):hover{background:var(--hover)}
+#watchRows.picking .wrow.active:not(.picked)::before{background:transparent}
 .wrow .ws{min-width:0}
 .wrow .wsym{font-weight:700; font-size:12.5px; line-height:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .wrow .wname{font-size:10.5px; line-height:14px; color:var(--text-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
