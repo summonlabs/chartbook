@@ -14,7 +14,7 @@
 import { persist, persistView, replaceInstance } from "./state.js";
 import { activeChart, forEachChart } from "./chart-instance.js";
 import { kindOf, instancesOf, instName, normInstance, normParams, clampParam, paramError, slotTone, pickedColor, SWATCHES, STYLES, WIDTHS, TF_GROUPS,
-         defaultParams, anchorText, scaleLabels, labelsDefault } from "./indicator-model.js";
+         defaultParams, anchorText, labelEntries, labelKeyOn, labelsDefault } from "./indicator-model.js";
 import { startAnchoring } from "./avwap-tool.js";                 // item 36 part 2: "Choose another bar"
 import { modalOpened, modalClosed, trapTab } from "./modal.js";
 import { setTip } from "./tooltip.js";
@@ -63,6 +63,36 @@ function preview(){
   if(kindOf(n.kind)?.place === "canvas") redrawDrawings(inst);     // item 36 part 2: the volume profile (the overlay's) follows too
   renderLegend(inst, inst.model.candles[inst.model.candles.length - 1]);
   titleEl.textContent = `${instName(n)} settings`;
+  fillLabels();
+}
+/** Local: TradingView's "Labels on price scale", a box per line, named as its colour row (one line: one box of that
+    name). Made again only when the lines change (the RSI's smoothing adds its bands), so a box being clicked keeps the
+    focus. */
+let labelsBox = null, labelsSig = null;
+function fillLabels(){
+  const draft = cur?.draft, list = labelsBox && draft ? labelEntries(draft) : [], sig = list.map(e => `${e.key}=${e.name}`).join("|");
+  if(!labelsBox || sig === labelsSig) return;
+  labelsSig = sig; labelsBox.textContent = ""; labelsBox.hidden = !list.length;
+  const one = list.length === 1;
+  labelsBox.removeAttribute("role"); labelsBox.removeAttribute("aria-labelledby");
+  if(!one && list.length){
+    const h = el("span", "pfo-lab", "Labels on price scale"); h.id = "is-labels-h";
+    labelsBox.setAttribute("role", "group"); labelsBox.setAttribute("aria-labelledby", h.id); labelsBox.append(h);
+  }
+  const row = el("div", "is-labels-row");
+  for(const { key, name } of list){
+    const lab = el("label", "is-check"), cb = el("input"); cb.type = "checkbox";
+    cb.id = one ? "is-labels" : "is-lab-" + key; cb.dataset.label = key;
+    cb.checked = labelKeyOn(draft, key);
+    cb.addEventListener("change", () => {
+      const d = cur.draft, L = { ...(d.labels && typeof d.labels === "object" ? d.labels : {}) };
+      if(cb.checked === labelsDefault(d.kind)) delete L[key]; else L[key] = cb.checked;
+      if(Object.keys(L).length) d.labels = L; else delete d.labels;
+      preview();
+    });
+    lab.append(cb, " " + (one ? "Labels on price scale" : name)); row.append(lab);
+  }
+  labelsBox.append(row);
 }
 
 function field(label, input, hint){
@@ -193,13 +223,8 @@ function render(){
   sSel.addEventListener("change", () => { if(sSel.value && sSel.value !== "solid") draft.style = sSel.value; else delete draft.style; preview(); });
   grid2.append(field(k.plots.some(pl => pl.dots) ? "Dot size" : "Line width", wSel), field("Line style", sSel));
   if(k.place !== "canvas") g2.append(grid2);              // item 36 part 2: the volume profile has rows, not lines
-  if(k.place !== "canvas"){                                // local: TradingView's "Labels on price scale"
-    const lab = el("label", "is-check is-labels"), cb = el("input"); cb.type = "checkbox"; cb.id = "is-labels";
-    cb.checked = scaleLabels(draft);
-    cb.addEventListener("change", () => { if(cb.checked === labelsDefault(draft.kind)) delete draft.labels; else draft.labels = cb.checked; preview(); });
-    lab.append(cb, " Labels on price scale");
-    g2.append(lab);
-  }
+  labelsBox = null; labelsSig = null;
+  if(k.place !== "canvas"){ labelsBox = el("div", "is-labels"); g2.append(labelsBox); fillLabels(); }   // local: a box per line
   form.append(g2);
   // ---- show on ----
   const g3 = group("Show on"), boxes = el("div", "is-tf"), note = el("p", "pfo-hint", "");

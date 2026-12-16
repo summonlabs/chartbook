@@ -127,7 +127,7 @@ registerKind("acvd", { name: "Cumulative Volume Delta", short: "CVD", group: "cu
   params: [{ key: "n", label: "Cumulation length", def: 14, min: 1, max: 500, step: 1 }],
   plots: [{ part: "buy", slot: "buy", alpha: 0.3, fmt: "vol" }, { part: "sell", slot: "sell", alpha: 0.3, fmt: "vol" },
           { part: "wave", slot: "wave", alpha: 0.2, fmt: "vol" },
-          { part: "cvd", type: "hist", paint: "sign", slot: "pos", dnSlot: "neg", alpha: 0.39, fmt: "vol", legend: true }],
+          { part: "cvd", type: "hist", paint: "sign", slot: "pos", dnSlot: "neg", alpha: 0.39, fmt: "vol", legend: true, name: "Delta" }],
   slots: [{ id: "buy", label: "Buying volume", color: PINE.green }, { id: "sell", label: "Selling volume", color: PINE.red },
           { id: "wave", label: "Strength wave", color: PINE.gray }, { id: "pos", label: "Delta over 0", color: PINE.green },
           { id: "neg", label: "Delta at or under 0", color: PINE.red }],

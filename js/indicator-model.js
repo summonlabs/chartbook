@@ -418,11 +418,41 @@ export function plotColor(inst, plot, ind){
 export const plotStyle = (inst, plot) => plot.style || (STYLES.some(s => s[0] === inst?.style) ? inst.style : "solid");
 /** The plot's line width in px: the instance's (1-4), else the kind's. */
 export const plotWidth = inst => WIDTHS.includes(inst?.width) ? inst.width : (kindOf(inst?.kind)?.width ?? 1.6);
-/** Local: TradingView's "Labels on price scale": does instance `inst` show each line's last value on its price scale, in
-    the line's colour? A pane's lines do by default (the RSI and its average side by side, to see them cross); an
-    overlay's only when asked (`labels`, kept only when it differs from the default). */
+/** Local: TradingView's "Labels on price scale", line by line: does a line of instance `inst` show its last value on its
+    price scale, in its colour? A pane's lines do by default (the RSI and its average side by side, to see them cross);
+    an overlay's only when asked. `labels` keeps each line's choice that differs from the default ({ma: false}) under
+    the line's key: its colour's slot (a band's two lines, a pivot's three levels: one choice), else its part (MACD's
+    histogram, the volume bars). */
 export const labelsDefault = kind => kindOf(kind)?.place === "pane";
-export const scaleLabels = inst => typeof inst?.labels === "boolean" ? inst.labels : labelsDefault(inst?.kind);
+export const labelKey = plot => plot.slot || plot.part || "main";
+/** The lines of `inst` that can carry a label, one per key in drawing order ({key, name}: the name of its colour row in
+    the settings): not a hidden line, not a primitive's (Ichimoku's cloud), none of the volume profile's. */
+export function labelEntries(inst){
+  const k = kindOf(inst?.kind); if(!k || k.place === "canvas") return [];
+  const out = new Map();
+  for(const pl of plotsOf(inst)){
+    if(pl.hide || pl.type === "prim" || out.has(labelKey(pl))) continue;
+    out.set(labelKey(pl), pl.name || k.slots.find(s => s.id === pl.slot)?.label || (pl.paint === "volume" ? "Volume" : pl.type === "hist" ? "Histogram" : k.short));
+  }
+  return [...out].map(([key, name]) => ({ key, name }));
+}
+/** Is line `plot` of `inst` labelled (its key's choice, else the default)? */
+export const labelOn = (inst, plot) => labelKeyOn(inst, labelKey(plot));
+export function labelKeyOn(inst, key){
+  const v = isObj(inst?.labels) ? (Object.hasOwn(inst.labels, key) ? inst.labels[key] : null) : null;
+  return typeof v === "boolean" ? v : labelsDefault(inst?.kind);
+}
+/** An instance's label choices that differ from the default, for keys of its kind's lines; a boolean (one box for every
+    line, as first made) becomes that choice for each line it draws now. */
+function normLabels(x, out, k){
+  const def = labelsDefault(x.kind), L = {};
+  if(typeof x.labels === "boolean"){ if(x.labels !== def) for(const e of labelEntries(out)) L[e.key] = x.labels; }
+  else if(isObj(x.labels)){
+    const keys = new Set([...k.slots.map(s => s.id), ...(k.plots || []).map(labelKey), ...plotsOf(out).map(labelKey)]);
+    for(const key of keys) if(Object.hasOwn(x.labels, key) && typeof x.labels[key] === "boolean" && x.labels[key] !== def) L[key] = x.labels[key];
+  }
+  return Object.keys(L).length ? L : null;
+}
 
 /* ---------------- instances ---------------- */
 /** A clean instance from anything (null for an unknown kind or a toggle's id). */
@@ -441,7 +471,8 @@ export function normInstance(x){
     const tf = TF_IDS.filter(g => x.tf.includes(g));
     if(tf.length && tf.length < TF_IDS.length) out.tf = tf;
   }
-  if(typeof x.labels === "boolean" && x.labels !== labelsDefault(x.kind)) out.labels = x.labels;
+  const labels = normLabels(x, out, k);
+  if(labels) out.labels = labels;
   if(x.hidden === true) out.hidden = true;
   return out;
 }
@@ -506,7 +537,7 @@ export function instancesOf(m){
 /** An instance's data signature (what its values depend on: kind and parameters). */
 export const dataSig = inst => `${inst.kind}|${JSON.stringify(inst.params || {})}`;
 /** What it looks like (colours, width, style, tone). */
-export const lookSig = inst => `${inst.tone}|${JSON.stringify(inst.colors || {})}|${inst.width ?? ""}|${inst.style ?? ""}|${inst.labels ?? ""}`;
+export const lookSig = inst => `${inst.tone}|${JSON.stringify(inst.colors || {})}|${inst.width ?? ""}|${inst.style ?? ""}|${JSON.stringify(inst.labels ?? null)}`;
 
 /* ---------------- the document <-> the list ---------------- */
 /** A document entry (schema-2 `indicators`) of instance `inst`. */
@@ -515,7 +546,7 @@ export function docEntry(inst){
   if(inst.colors && Object.keys(inst.colors).length) e.colors = { ...inst.colors };
   if(inst.width != null) e.width = inst.width;
   if(inst.style) e.style = inst.style;
-  if(typeof inst.labels === "boolean") e.labels = inst.labels;
+  if(isObj(inst.labels)) e.labels = { ...inst.labels };
   if(inst.tf) e.tf = [...inst.tf];
   if(inst.hidden) e.hidden = true;
   return e;

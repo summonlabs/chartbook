@@ -130,7 +130,7 @@ import { libAligned, layoutLabels, countdownAt, axisText, LABEL_H } from "./pric
 import { libLabelText, parseColor, formatColor } from "./color.js";
 import { barsToExpiry, daySession } from "./options-model.js";       // item 24
 import { panRange, endRange, zoomRange, MIN_SPACING } from "./chart-keys.js";      // item 40; item 18: MIN_SPACING
-import { instancesOf, kindOf, plotColor, plotStyle, plotWidth, scaleLabels, shownOn, dataSig, lookSig, instName, argsText, fredWhy,
+import { instancesOf, kindOf, plotColor, plotStyle, plotWidth, labelOn, shownOn, dataSig, lookSig, instName, argsText, fredWhy,
          slotTone, pickedColor, plotsOf, calcOf, fillsOf, plotSig, calcParamsOf, legendPlots,
          marksOf, segsOf, tintsBars } from "./indicator-model.js";   // item 36
 import { projectAnchor, tradeDateRule, isUsMarketHoliday } from "./time.js";  // item 36 part 2: anchored VWAP's bar; fix round 1: trade dates
@@ -198,9 +198,9 @@ export const addSeriesTo = (chart, lw, kind, options, paneIndex = 0) =>
 /** Item 36: the library's LineStyle for an instance's style ("solid" | "dashed" | "dotted"). */
 export const lineStyleOf = (lw, style) => style === "dashed" ? lw.LineStyle.Dashed : style === "dotted" ? lw.LineStyle.Dotted : lw.LineStyle.Solid;
 /** Item 36: a line plot's series options for instance `inst` (palette `t`): an overlay's (on the main price scale, no
-    marker of its own) or a pane's. Local: its last value's label on the scale while the instance's labels are on
-    (indicator-model.js scaleLabels: a pane's by default, every line of it, the RSI's average too; the view's
-    syncLabels then keeps it to a plot with a value on the last bar). */
+    marker of its own) or a pane's. Local: its last value's label on the scale while its line's label is on
+    (indicator-model.js labelOn: a pane's lines by default, the RSI's average too; each line's own box in the settings;
+    the view's syncLabels then keeps it to a plot with a value on the last bar). */
 /** Local: a plot's colour with its own opacity (`alpha`: a ported script's transp). */
 export function lineColorOf(inst, plot, t){
   const c = plotColor(inst, plot, t.ind) || t.line;
@@ -211,7 +211,7 @@ export function plotLineOptions(inst, plot, t, lw, pane = false){
   // legend that draws nothing
   const width = plot.lw && !WIDTHS_PICKED(inst) ? plot.lw : plotWidth(inst);
   const o = { color: lineColorOf(inst, plot, t), lineWidth: width, lineStyle: lineStyleOf(lw, plotStyle(inst, plot)),
-              lastValueVisible: scaleLabels(inst) && !plot.hide, priceLineVisible: false };
+              lastValueVisible: labelOn(inst, plot) && !plot.hide, priceLineVisible: false };
   if(!pane) o.crosshairMarkerVisible = false;
   // item 36 part 2: dots only (Parabolic SAR: a marker per bar, its size from the width), a step line (levels that hold
   // for a period: no slope between one day's level and the next), a volume pane's own axis labels (1.2M)
@@ -2304,15 +2304,15 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     else { entry.plots.forEach((p, i) => entry.series[i].applyOptions(plotLineOptions(inst, p, t, lw))); entry.prim?.update(); }
     entry.lbl = null; syncLabels(entry, indCache[pane ? entry.key : inst.id], bars);
   }
-  /** Local: each plot's label on its price scale while the instance's labels are on and the plot has a value on the last
+  /** Local: each plot's label on its price scale while its line's label is on (labelOn) and the plot has a value on the last
       bar, so a split plot (the Vix Fix's lime and gray bars, a Supertrend's two sides) labels the side drawn now and
       never the other side's last value; a hidden line, none. Told to the library only when it changes (`e.lbl`). */
   function syncLabels(e, out, cs){
-    const on = scaleLabels(e.inst), last = cs?.length ? cs[cs.length - 1].time : null;
+    const last = cs?.length ? cs[cs.length - 1].time : null;
     e.plots.forEach((pl, i) => {
       const s = e.kind === "ind" ? e.series[pl.part] : e.series[i];
       if(!s) return;
-      const v = on && !pl.hide && last != null && (pl.paint === "volume" || valueAt(partOf(out, pl.part), last));
+      const v = labelOn(e.inst, pl) && !pl.hide && last != null && (pl.paint === "volume" || valueAt(partOf(out, pl.part), last));
       if((e.lbl ||= [])[i] !== v){ s.applyOptions({ lastValueVisible: v }); e.lbl[i] = v; }
     });
   }
@@ -2470,7 +2470,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     e.kind = "ind"; e.inst = inst; e.plots = plots; e.lines = linePlots(inst); e.series = {};
     e.dsig = dataSig(inst); e.lsig = lookSig(inst); e.psig = plotSig(inst); e.fmtPrec = null;
     for(const p of plots){
-      e.series[p.part] = (p.type || "line") === "hist" ? paneSeries1(e, "Histogram", {lastValueVisible:scaleLabels(inst), priceLineVisible:false, ...(p.fmt === "vol" ? { priceFormat: { type: "volume" } } : {}),
+      e.series[p.part] = (p.type || "line") === "hist" ? paneSeries1(e, "Histogram", {lastValueVisible:labelOn(inst, p), priceLineVisible:false, ...(p.fmt === "vol" ? { priceFormat: { type: "volume" } } : {}),
                                                         ...(p.paint === "slot" ? { color: lineColorOf(inst, p, t) } : {})})
                                                       : paneSeries1(e, "Line", plotLineOptions(inst, p, t, lw, true));
     }

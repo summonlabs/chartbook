@@ -10,7 +10,7 @@
    - the colour tokens every kind can be drawn in exist (with their text twins, checked for contrast). */
 import { registerKind, unregisterKindForTests, kindOf, kindIds, normParams, clampParam, paramError, normInstance, normInstances, instName, argsText, plotColor, slotTone,
          pickedColor, plotWidth, plotStyle, docEntry, fromDocEntry, instancesOf, legacyInstance, defaultInstances, newInstance, nextId,
-         pickTone, tfOf, shownOn, fredWhy, dataSig, lookSig, scaleLabels, BUILT_IN_TEMPLATES, normTemplates, saveTemplate, removeTemplate,
+         pickTone, tfOf, shownOn, fredWhy, dataSig, lookSig, labelOn, labelEntries, labelKeyOn, BUILT_IN_TEMPLATES, normTemplates, saveTemplate, removeTemplate,
          templateOf, templateInstances, allTemplates, normFavs, toggleFav, dialogGroups, kindMatches, TOGGLE_IDS, TONES, LEGACY_IDS,
          SWATCHES } from "../js/indicator-model.js";
 import { normalizeDoc, defaultDoc, stateFromDoc, writeStateToDoc } from "../js/userdata.js";
@@ -242,29 +242,52 @@ export default function(t){
     a.eq(json(r), json({ color: p.ind.rsi, lineWidth: 1.6, lineStyle: 0, lastValueVisible: true, priceLineVisible: false }), "a pane line: its axis label, the old look");
   });
 
-  t.test("local: labels on the price scale (TradingView's): every line of a pane by default, an overlay's when asked", a => {
-    const lw = fakeLwc().lwc, p = pal("dark");
-    const rsi = normInstance({ id: "r", kind: "rsi" }), sma = normInstance({ id: "s", kind: "sma" });
-    a.eq(scaleLabels(rsi), true, "a pane's lines: on"); a.eq(scaleLabels(sma), false, "an overlay's: off, as before");
-    a.eq(rsi.labels, undefined, "the default is not stored"); a.eq(normInstance({ id: "r", kind: "rsi", labels: true }).labels, undefined);
-    const off = normInstance({ id: "r", kind: "rsi", labels: false }), on = normInstance({ id: "s", kind: "sma", labels: true });
-    a.eq(off.labels, false); a.eq(scaleLabels(off), false); a.eq(on.labels, true); a.eq(scaleLabels(on), true);
-    a.eq(normInstance({ id: "s", kind: "sma", labels: "yes" }).labels, undefined, "a boolean only");
-    a.eq(fromDocEntry(docEntry(off)).labels, false, "kept in the document"); a.eq(fromDocEntry(docEntry(on)).labels, true);
+  t.test("local: labels on the price scale (TradingView's), line by line: a pane's lines by default, an overlay's when asked", a => {
+    const lw = fakeLwc().lwc, p = pal("dark"), names = inst => labelEntries(inst).map(e => `${e.key}=${e.name}`).join();
+    const rsi = normInstance({ id: "r", kind: "rsitv" }), sma = normInstance({ id: "s", kind: "sma" });
+    const [line, avg] = plotsOf(rsi), smaLine = kindOf("sma").plots[0];
+    a.eq(names(rsi), "main=RSI,ma=RSI-based MA", "a box per line, named as its colour row");
+    a.eq(labelOn(rsi, line), true, "a pane's lines: on"); a.eq(labelOn(rsi, avg), true, "the RSI's average too");
+    a.eq(labelOn(sma, smaLine), false, "an overlay's: off, as before");
+    a.eq(rsi.labels, undefined, "the default is not stored"); a.eq(normInstance({ id: "r", kind: "rsitv", labels: { main: true } }).labels, undefined);
+    const noAvg = normInstance({ id: "r", kind: "rsitv", labels: { ma: false } });
+    a.eq(JSON.stringify(noAvg.labels), '{"ma":false}'); a.eq(labelOn(noAvg, avg), false, "the average's box off: its label off");
+    a.eq(labelOn(noAvg, line), true, "the RSI's own stays"); a.eq(labelKeyOn(noAvg, "ma"), false);
+    a.eq(normInstance({ id: "r", kind: "rsitv", labels: { ma: "no", zz: false, toString: false } }).labels, undefined, "booleans for its own lines only");
+    a.eq(JSON.stringify(normInstance({ id: "r", kind: "rsitv", labels: { bb: false } }).labels), '{"bb":false}', "a line its parameters do not draw now (the bands): kept");
+    a.eq(JSON.stringify(normInstance({ id: "r", kind: "rsitv", labels: false }).labels), '{"main":false,"ma":false}', "one box for every line (as first made): each line drawn now");
+    a.eq(normInstance({ id: "r", kind: "rsitv", labels: true }).labels, undefined); a.eq(normInstance({ id: "s", kind: "sma", labels: "yes" }).labels, undefined);
+    const on = normInstance({ id: "s", kind: "sma", labels: { main: true } });
+    a.eq(JSON.stringify(fromDocEntry(docEntry(noAvg)).labels), '{"ma":false}', "kept in the document"); a.eq(fromDocEntry(docEntry(on)).labels.main, true);
     a.eq(docEntry(rsi).labels, undefined);
-    a.ok(lookSig(off) !== lookSig(rsi), "a look change: restyled in place, no new data");
-    const second = { part: "ma", slot: "main", dec: 2 };                     // a pane's second line (no `last` of its own)
-    a.eq(plotLineOptions(rsi, second, p, lw, true).lastValueVisible, true, "the RSI's average labelled too");
-    a.eq(plotLineOptions(off, kindOf("rsi").plots[0], p, lw, true).lastValueVisible, false, "labels off: none");
-    a.eq(plotLineOptions(on, kindOf("sma").plots[0], p, lw).lastValueVisible, true, "an overlay asked for one");
-    a.eq(plotLineOptions(rsi, { ...second, hide: true }, p, lw, true).lastValueVisible, false, "a line that draws nothing: none");
+    a.ok(lookSig(noAvg) !== lookSig(rsi), "a look change: restyled in place, no new data");
+    a.ok(lookSig(noAvg) !== lookSig(normInstance({ id: "r", kind: "rsitv", labels: { main: false } })), "which line, too");
+    // a box per colour (a band's two lines, a pivot's levels); a plot with no colour of its own by its part
+    a.eq(names(normInstance({ id: "b", kind: "bb" })), "main=Bands,mid=Basis");
+    a.eq(names(normInstance({ id: "m", kind: "macd" })), "hist=Histogram,main=MACD,signal=Signal");
+    a.eq(names(normInstance({ id: "v", kind: "volma" })), "vol=Volume,main=Average");
+    a.eq(names(normInstance({ id: "c", kind: "acvd" })), "buy=Buying volume,sell=Selling volume,wave=Strength wave,pos=Delta");
+    a.eq(names(normInstance({ id: "p", kind: "pivots" })), "r=Resistance,p=Pivot,s=Support");
+    a.eq(names(normInstance({ id: "w", kind: "cmwvf" })), "hot=Signal bars,base=Other bars", "a hidden line: no box");
+    a.eq(names(normInstance({ id: "i", kind: "ichimoku" })), "conv=Conversion line,base=Base line", "the cloud (a primitive): none");
+    a.eq(labelEntries(normInstance({ id: "q", kind: "vp" })).length, 0, "the volume profile: none");
+    a.eq(names(normInstance({ id: "r", kind: "rsitv", params: { ma: "bb" } })), "main=RSI,ma=RSI-based MA,bb=Bollinger Bands", "the bands when drawn");
+    for(const id of kindIds()){                                              // a key names one box: its lines' slot or, with none, its part
+      const k = kindOf(id), slots = new Set(k.slots.map(s => s.id));
+      a.ok((k.plots || []).every(pl => pl.slot || !slots.has(pl.part)), `${id}: no part named as a colour of another line`);
+    }
+    a.eq(plotLineOptions(rsi, avg, p, lw, true).lastValueVisible, true, "the RSI's average labelled");
+    a.eq(plotLineOptions(noAvg, avg, p, lw, true).lastValueVisible, false, "its box off: none");
+    a.eq(plotLineOptions(noAvg, line, p, lw, true).lastValueVisible, true, "the RSI's own: still");
+    a.eq(plotLineOptions(on, smaLine, p, lw).lastValueVisible, true, "an overlay asked for one");
+    a.eq(plotLineOptions(rsi, { ...avg, hide: true }, p, lw, true).lastValueVisible, false, "a line that draws nothing: none");
     a.eq(valueAt([{ time: 1, value: 2 }, { time: 2 }], 2), false, "a hole on the last bar: no value");
     a.eq(valueAt([{ time: 1, value: 2 }, { time: 2, value: 3 }, { time: 5, value: 1 }], 2), true, "a part drawn ahead: the bar's own");
     a.eq(valueAt([{ time: 1, value: 2 }], 2), false); a.eq(valueAt(null, 2), false);
   });
 
   t.test("local: a split plot labels the side drawn on the last bar (the Vix Fix's lime or gray bars, a Supertrend's side)", a => {
-    const { f } = view([normInstance({ id: "w1", kind: "cmwvf", params: {} }), normInstance({ id: "k1", kind: "kst", params: {}, labels: true })]);
+    const { f } = view([normInstance({ id: "w1", kind: "cmwvf", params: {} }), normInstance({ id: "k1", kind: "kst", params: {}, labels: { up: true, dn: true } })]);
     const main = live(f)[0], T = main.series.find(s => s.kind === "Candlestick").data.at(-1).time;
     const has = s => { const q = s.data.at(-1); return !!q && q.time === T && Number.isFinite(q.value); };
     const pane = main.series.filter(s => s.paneIndex === 1), hists = pane.filter(s => s.kind === "Histogram");
@@ -274,6 +297,12 @@ export default function(t){
     const st = main.series.filter(s => s.paneIndex === 0 && s.kind === "Line");
     a.eq(st.length, 2); a.eq(st.filter(s => s.options.lastValueVisible).length, 1, "Supertrend with labels on: the side drawn now");
     a.ok(st.every(s => s.options.lastValueVisible === has(s)));
+  });
+
+  t.test("local: a line's box off takes its label off the scale and leaves the others (the RSI's average off, the RSI on)", a => {
+    const { f } = view([normInstance({ id: "r1", kind: "rsitv", params: {}, labels: { ma: false } })]);
+    const lines = live(f)[0].series.filter(s => s.paneIndex === 1 && s.kind === "Line");
+    a.eq(lines.length, 2); a.eq(lines.map(s => s.options.lastValueVisible).join(), "true,false");
   });
 
   t.test("item 36 Accept (the chart): two SMAs with custom lengths and colours are two lines in those colours with their own values", a => {

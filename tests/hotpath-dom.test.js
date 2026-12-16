@@ -1139,6 +1139,27 @@ export default function(t){
         a.eq(subs.map(e => e.querySelector(".pane-label").textContent.split(" ").slice(0, 2).join(" ")).join(), "RSI 14,MACD 12,RSI 14,MACD 12");
         a.eq(env.$("#i6Label").querySelectorAll(".lg-btn").map(b => b.dataset.act).join(), "eye,plmore,gear,fold,max,remove", "each label's controls (final audit A5: and its phone's \"more\")");
         a.ok(subs.every(e => !e.hidden));
+        // local: a box per line for its label on the price scale (MACD's histogram, line and signal); one off, the others stay
+        {
+          clickCol(env.$("#i4Label").querySelector('.lg-btn[data-act="gear"]'));
+          a.ok(IS.isIndSettingsOpen(), "MACD's settings"); a.eq(env.$("#isTitle").textContent, "MACD 12 26 9 settings");
+          const boxes = env.$("#isDlg").querySelectorAll("input").filter(b => b.dataset.label);
+          a.eq(boxes.map(b => `${b.id}:${b.checked}`).join(), "is-lab-hist:true,is-lab-main:true,is-lab-signal:true", "a box per line, on in a pane");
+          const macd = () => LWC.charts.filter(c => !c.removed)[0].series.filter(s => !s.removed && s.paneIndex === 2 && s.kind === "Line");
+          a.eq(macd().map(s => s.options.lastValueVisible).join(), "true,true");
+          const sig = env.$("#is-lab-signal"); sig.checked = false; fire(sig, "change");
+          a.eq(macd().map(s => s.options.lastValueVisible).join(), "true,false", "the signal's label off at once, the MACD line's stays");
+          a.ok(env.$("#is-lab-signal") === sig, "the box clicked is the one shown (focus stays)");
+          click(env.$("#isDlg").querySelectorAll(".btn").find(b => b.textContent === "OK"));
+          a.eq(JSON.stringify(state.indicators.find(x => x.id === "i4").labels), '{"signal":false}', "kept");
+          a.eq(JSON.stringify(S.getDoc().indicators.find(x => x.id === "i4").labels), '{"signal":false}', "and saved");
+          clickCol(env.$("#i4Label").querySelector('.lg-btn[data-act="gear"]'));
+          a.eq(env.$("#is-lab-signal").checked, false, "opened again: still off");
+          const back = env.$("#is-lab-signal"); back.checked = true; fire(back, "change");
+          click(env.$("#isDlg").querySelectorAll(".btn").find(b => b.textContent === "OK"));
+          a.eq(state.indicators.find(x => x.id === "i4").labels, undefined, "on again: the default, not stored");
+          a.eq(macd().map(s => s.options.lastValueVisible).join(), "true,true");
+        }
         // final audit A5: on a phone the label's "more" (app.css) stands for its gear and its fold: a menu of both
         {
           const menu = doc.createElement("div"); menu.id = "chartMenu"; menu.className = "menu"; menu.setAttribute("role", "menu"); doc.body.append(menu);
