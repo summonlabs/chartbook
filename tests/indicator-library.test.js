@@ -211,7 +211,7 @@ export default function(t){
     a.eq(instancesOf({ ind, indicators: [] }).length, 0, "a list wins, even an empty one");
     a.eq(json(legacyInstance("macd")), json({ id: "macd", kind: "macd", params: { f: 12, s: 26, sig: 9 }, tone: "macd" }));
     a.eq(LEGACY_IDS.join(), "sma20,sma50,sma200,ema9,ema21,bb,vwap,rsi,macd");
-    a.eq(TOGGLE_IDS.join(), "vol,events,earnings,news,rs,levels,targets");
+    a.eq(TOGGLE_IDS.join(), "vol,events,earnings,news,insiders,rs,levels,targets");
   });
 
   t.test("item 36: every tone a kind can draw in has its theme token, its text twin (contrast-checked) and its [data-ind] rule", a => {

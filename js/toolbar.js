@@ -33,7 +33,8 @@ import { FOURTH, FLAGS } from "./watchlists-model.js";   // item 32
 import { renderKeyStats } from "./keystats.js";
 import { performancePrefsChanged, applyPerformanceTheme, performanceTick } from "./performance.js";   // item 14
 import { financialsPrefsChanged, financialsTick } from "./financials.js";                               // item 15
-import { newsPrefsChanged, newsMarkersChanged } from "./news.js";                                         // item 21
+import { newsPrefsChanged, newsMarkersChanged } from "./news.js";
+import { insiderMarksChanged } from "./research.js";                                                       // local                                         // item 21
 import { levelsChanged } from "./insights.js";                                                            // item 23
 import { optionsPrefsChanged } from "./options.js";                                                       // item 24
 import { LEVEL_TIPS } from "./insights-model.js";                                                         // item 23
@@ -439,6 +440,7 @@ export function toggleIndicator(key){
   chart()?.view.syncIndicators();
   if(key === "rs" && chart()) compareFollow(chart());   // item 20: the RS pane's benchmark bars (asked when missing)
   if(key === "news") newsMarkersChanged();       // item 21: the N markers' headlines (asked when missing)
+  if(key === "insiders") insiderMarksChanged();  // local: the I markers' trades (asked when missing)
   if(d && d.kind === "levels") levelsChanged();  // item 23: Auto levels / Analyst targets (insights asked when missing)
   legendNow();
   return isOn();

@@ -169,6 +169,9 @@ export const IND_DEFS = [
   // item 21: "N" over the bar of each of the chart symbol's headlines (js/news.js hands them in
   // with setNews; off by default)
   {key:"news",  name:"News",              kind:"events"},
+  // local: "I" at the chart company's insiders' open-market buys and sales (js/research.js hands them in with
+  // setInsiders; off by default)
+  {key:"insiders", name:"Insider trades",  kind:"events"},
   // item 20: the chart symbol / the benchmark (settings.benchmark), rebased to 100 at the first bar in
   // view, with its 50-bar average; its data is the benchmark's bars handed in by js/compare.js
   {key:"rs",    name:"Relative strength", kind:"pane"},
@@ -411,7 +414,7 @@ export function watermarkOptions(look, t, symbol, interval){
 }
 /** Options for createChart: the fixed parts plus themeOptions(t). Final audit A9: no chart shows the library's
     TradingView logo (`attributionLogo: false`; 4.2's default is true): the view draws the ChartDesk mark in its
-    corner (updateMark) and the attribution is text with its link (#sideFoot, Settings > About, the image's
+    corner (updateMark) and the attribution is text with its link (Settings > About, the image's
     footer). `fmt` = the view's time formatters {cross, tick} (the display time zone, timezone.js). Item 47:
     `look` = the Settings dialog's grid lines, crosshair mode and right offset (prefs.js normLook; the defaults
     without it). */
@@ -1305,6 +1308,9 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
   // as buy / sell arrows among the event markers
   let position = { sym: null, spec: null, sig: "" }, posLine = null;
   let trades = { sym: null, items: null };
+  // local: the insiders' open-market trades of a symbol ({sym, items}: research-model.js insiderMarks), drawn while
+  // model.ind.insiders is on, on that symbol's bars only
+  let insiderMk = { sym: null, items: null };
   // item 30: the alert levels of a symbol ({sym, list: [{id, price, title}], sig}; drawn only on that
   // symbol's bars) and their price lines by alert id (apart from the drawings' and the levels')
   let alertSpec = { sym: null, list: [], sig: "" }, alertPLs = new Map();
@@ -1342,7 +1348,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
   // the place of the daily rows this chart's intraday bars read (the loader hands every chart of a symbol each answer)
   const periodRefs = new Map();
   let refLookups = { src: null, map: new Map() }, wantQueued = false, wantSig = null;
-  const toggleSig = () => `${indOn("vol") ? 1 : 0}${model.ind?.events ? 1 : 0}${model.ind?.earnings ? 1 : 0}${model.ind?.news ? 1 : 0}`;
+  const toggleSig = () => `${indOn("vol") ? 1 : 0}${model.ind?.events ? 1 : 0}${model.ind?.earnings ? 1 : 0}${model.ind?.news ? 1 : 0}${model.ind?.insiders ? 1 : 0}`;
   let prec = 2, volData = [], volColors = null, dataKind = null;
   // Everything that describes the data on screen is taken by setData at one moment, never read
   // from the model later: a load that fails after the toolbar or the loader changed the model (no
@@ -3125,6 +3131,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
       if(nw) items.push(...newsPlace(nw, bars[n - 1].time));
       // item 28: the user's buys and sells of the symbol on screen (never thinned: events.js thinned)
       if(trades.items && trades.sym === shownSym && shownSym) items.push(...trades.items);
+      if(model.ind.insiders && insiderMk.items && insiderMk.sym === shownSym && shownSym) items.push(...insiderMk.items);   // local
       // item 34: the notes pinned to bars of the symbol on screen
       if(notes.items && notes.sym === shownSym && shownSym) items.push(...notePlace(notes.items, bars, shownIntraday, shownInterval, rollsWeekend(baseMeta)));
       const placed = placeOnBars(items, bars, shownIntraday, shownInterval);
@@ -4030,6 +4037,15 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
       trades = { sym: K(sym || ""), items: Array.isArray(items) && items.length ? items : null };
       if(main && !disposed) applyMarkers();
     }),
+    /** Local: the insiders' open-market trades of `sym` (research-model.js insiderMarks: [{kind: "ibuy" | "isell",
+        ts, local, name, role, shares, price, value}] | null), drawn while model.ind.insiders is on. */
+    setInsiders: inChange((sym, items) => {
+      insiderMk = { sym: K(sym || ""), items: Array.isArray(items) && items.length ? items : null };
+      if(main && !disposed && model.ind.insiders) applyMarkers();
+    }),
+    /** Local test hook: the insider markers drawn ([{time, kind, n}]) and whose they are. */
+    insiderInfo: () => ({ sym: insiderMk.sym, marks: [...marks.byIndex.entries()].flatMap(([i, gs]) => gs.filter(g => g.kind === "ibuy" || g.kind === "isell")
+                                                        .map(g => ({ time: bars[i]?.time, kind: g.kind, n: g.items.length }))) }),
     /** Item 28 test hook: the average-cost line drawn now ({price, title, color, style} | null) and
         the trade arrows drawn ([{time, shape, position, color}]). */
     positionInfo(){

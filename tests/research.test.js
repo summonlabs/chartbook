@@ -3,6 +3,7 @@
 import * as R from "../js/research-model.js";
 import * as P from "../js/planning-model.js";
 import { withLevels } from "../js/chart.js";
+import * as E from "../js/events.js";
 
 const year = (y, o = {}) => ({ end: `${y}-12-31`, revenue: 1000, gross: 400, opinc: 200, pretax: 190, tax: 38, netinc: 100, fcf: 80, da: 50, divpaid: 40, shares: 10, equity: 500, debt: 200, cash: 50,
   assets: 1200, curassets: 300, curliab: 150, interest: 10, ...o });
@@ -76,5 +77,28 @@ export default t => {
     a.eq([w.assets, w.debts, w.net].join(), "1600,300,1300"); a.eq(w.parts.map(p => p.label).join(), "Portfolio,Property,Mortgage");
     const l = P.recordWorth([["2025-01-01", 5]], "2025-01-02", 7.4); a.eq(JSON.stringify(l), '[["2025-01-01",5],["2025-01-02",7]]'); a.ok(P.recordWorth(l, "2025-01-02", 7) === l);
     a.eq(["250,000", "$1.2m", "40k", "x", ""].map(P.parseAmount).join(), "250000,1200000,40000,,");
+  });
+  t.test("research: a check of followed filings alerts only those after the newest seen, once, and counts from the newest", a => {
+    const l = [{ id: "c", date: "2025-03-01", form: "8-K", items: "2.02" }, { id: "b", date: "2025-02-01", form: "4" }, { id: "a", date: "2025-01-01", form: "10-K" }];
+    const first = R.filingCheck("KO", l, null, new Set(), 5);
+    a.eq(first.entries.length, 0, "first read: nothing alerts"); a.eq(JSON.stringify(first.seen), '{"id":"c","date":"2025-03-01"}');
+    const c = R.filingCheck("KO", l, { id: "a", date: "2025-01-01" }, new Set(), 5);
+    a.eq(JSON.stringify(c.entries), JSON.stringify([{ at: 5, alertId: "filing:c", symbol: "KO", kind: "filing", text: "KO filed an 8-K: Results", price: null, value: null, note: "" }]));
+    a.eq(R.filingCheck("KO", l, { id: "a", date: "2025-01-01" }, new Set(["filing:c"])).entries.length, 0, "already in the history");
+    a.eq(JSON.stringify(R.filingCheck("KO", [], { id: "a", date: "2025-01-01" }).seen), '{"id":"a","date":"2025-01-01"}', "an empty answer keeps what was seen");
+    a.eq(R.filingCheck("KO", [{ id: 1 }, null], null).seen, null, "rows without an id or a date are left out");
+  });
+  t.test("research: insiders' trades on the chart: a green I under the bar, a red I over it, worded in the tooltip", a => {
+    a.eq(E.KIND_TEXT.ibuy + E.KIND_TEXT.isell, "II"); a.eq(E.markSide("ibuy") + E.markSide("isell"), "belowabove"); a.eq(E.markShape("isell"), "circle");
+    a.eq(E.markColorKey({ kind: "ibuy", items: [] }) + E.markColorKey({ kind: "isell", items: [] }), "buyMarksellMark");
+    const tr = R.insiderTrades({ insiderTransactions: { transactions: [{ startDate: 1735689600, filerName: "COOK TIMOTHY D", filerRelation: "Chief Executive Officer", transactionText: "Sale at price 250.00", shares: 6000, value: 1500000 }] } });
+    const [m] = R.insiderMarks(tr);
+    a.eq(JSON.stringify(E.tipLine(m, { currency: "USD" })), JSON.stringify({ main: "Insider sale: Cook Timothy D, Chief Executive Officer", sub: "6,000 shares at $250.00, $1.5M · 2025-01-01" }));
+    a.eq(E.tipLine({ kind: "ibuy", local: 1735689600, name: "X" }, {}).sub, "2025-01-01", "no amounts: the day alone");
+    const many = Array.from({ length: E.TRADE_TIP_MAX + 2 }, () => m), lines = E.tipLines([{ kind: "isell", items: many }], { currency: "USD" });
+    a.eq(lines.length, E.TRADE_TIP_MAX + 1); a.eq(lines[lines.length - 1].main, "+2 more insider sales in Research › Filings");
+    a.eq([999, 1500, 2.5e6, 1.25e9, 150e6].map(v => E.fmtWorth(v)).join(), "$999,$1.5K,$2.5M,$1.3B,$150M"); a.eq(E.fmtWorth(2e6, "EUR"), "2M EUR");
+    const placed = E.placeOnBars([m], [{ time: "2024-12-31" }, { time: "2025-01-01" }, { time: "2025-01-02" }], false, "1d");
+    a.eq(placed.length, 1); a.eq(placed[0].i, 1, "on its day's bar");
   });
 };

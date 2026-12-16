@@ -38,13 +38,14 @@ export const THIN_MAX = 60;
     drawn over the bar: markSide). Like splits and earnings they are never thinned (at most
     news-model.js NEWS_COUNT of them, grouped per bar); they count against THIN_MAX, so the
     dividends thin around them. */
-export const KIND_ORDER = { div: 0, split: 1, earn: 2, note: 3, news: 4, buy: 5, sell: 6 };
+export const KIND_ORDER = { div: 0, split: 1, earn: 2, note: 3, news: 4, buy: 5, sell: 6, ibuy: 7, isell: 8 };
 /** Item 28: the user's own buys and sells are arrows without a letter (markShape). Item 34: a pinned
     note is a speech bubble (chart.js createNotePrimitive), nearest to its bar of what is over it. */
-export const KIND_TEXT = { div: "D", split: "S", earn: "E", note: "", news: "N", buy: "", sell: "" };
+/** Local: an insider's open-market buy or sale (research-model.js insiderMarks) is an "I", green under the bar or red over it. */
+export const KIND_TEXT = { div: "D", split: "S", earn: "E", note: "", news: "N", buy: "", sell: "", ibuy: "I", isell: "I" };
 /** Item 21: where a kind's marker is drawn: "above" the bar (news) or "below" it (the rest).
     Item 28: a sell's arrow points down from over the bar, a buy's up from under it. Item 34: notes over it. */
-export const markSide = kind => kind === "news" || kind === "sell" || kind === "note" ? "above" : "below";
+export const markSide = kind => kind === "news" || kind === "sell" || kind === "note" || kind === "isell" ? "above" : "below";
 /** Item 28: the marker's shape: arrows for trades, circles for the rest. Item 34: the room a note's
     bubble takes is a square of the library's (drawn transparent: the bubble itself is the primitive's). */
 export const markShape = kind => kind === "buy" ? "arrowUp" : kind === "sell" ? "arrowDown" : kind === "note" ? "square" : "circle";
@@ -292,14 +293,20 @@ export function markColorKey(g){
   if(g.kind === "split") return "splitMark";
   if(g.kind === "news") return "newsMark";           // item 21 (--news-mark, text-safe on the chart)
   if(g.kind === "note") return "noteMark";           // item 34 (the bubble's fill)
-  if(g.kind === "buy") return "buyMark";             // item 28: the text-safe up / down colours
-  if(g.kind === "sell") return "sellMark";
+  if(g.kind === "buy" || g.kind === "ibuy") return "buyMark";             // item 28: the text-safe up / down colours (local: an insider's too)
+  if(g.kind === "sell" || g.kind === "isell") return "sellMark";
   const x = g.items[g.items.length - 1];
   return x.kind !== "earn" || !fin(x.surprise) || x.surprise === 0 ? "earnMark" : x.surprise > 0 ? "earnUp" : "earnDown";
 }
 
 /* ---------------- the tooltip's words ---------------- */
 /** A dividend amount: "$0.26" in US dollars, else "0.26 EUR"; at least 2 decimals, up to 4 (6 below a cent). */
+/** Local: a large amount in short: "$1.2M", "€850K" (an insider trade's worth). */
+export function fmtWorth(v, currency = "USD"){
+  const a = Math.abs(v), [d, s] = a >= 1e9 ? [1e9, "B"] : a >= 1e6 ? [1e6, "M"] : a >= 1e3 ? [1e3, "K"] : [1, ""];
+  const t = (v / d).toFixed(d === 1 ? 0 : v / d >= 100 ? 0 : 1).replace(/\.0$/, "") + s, c = String(currency || "").toUpperCase();
+  return c === "USD" || !c ? "$" + t : `${t} ${c}`;
+}
 export function money(v, currency = "USD"){
   if(!fin(v)) return "—";
   let s = v.toFixed(Math.abs(v) < 0.01 ? 6 : 4);
@@ -371,6 +378,12 @@ export function tipLine(x, ctx = {}){
     }
     // item 28: the user's trade, worded by its feeder (portfolio-model.js tradeTip)
     case "buy": case "sell": return { main: String(x.main || ""), sub: String(x.sub || "") };
+    // local: an insider's open-market trade: who, then how much and when
+    case "ibuy": case "isell": {
+      const who = [x.name, x.role].filter(Boolean).join(", "), n = fin(x.shares) ? Math.round(x.shares).toLocaleString("en-US") + " shares" : "";
+      const how = [n && fin(x.price) ? `${n} at ${money(x.price, ctx.currency)}` : n, fin(x.value) && x.value > 0 ? fmtWorth(x.value, ctx.currency) : ""].filter(Boolean).join(", ");
+      return { main: `Insider ${x.kind === "ibuy" ? "buy" : "sale"}${who ? ": " + who : ""}`, sub: [how, day].filter(Boolean).join(" · ") };
+    }
     default: return { main: "" };
   }
 }
@@ -395,6 +408,12 @@ export function tipLines(groups, ctx = {}){
       for(const x of g.items.slice(0, TRADE_TIP_MAX)) out.push(tipLine(x, ctx));
       const more = g.items.length - TRADE_TIP_MAX;
       if(more > 0) out.push({ main: `+${more} more ${g.kind === "buy" ? "buy" : "sell"}${more === 1 ? "" : "s"} in the Portfolio tab` });
+      continue;
+    }
+    if(g.kind === "ibuy" || g.kind === "isell"){       // local: insiders' trades, as the user's own
+      for(const x of g.items.slice(0, TRADE_TIP_MAX)) out.push(tipLine(x, ctx));
+      const more = g.items.length - TRADE_TIP_MAX;
+      if(more > 0) out.push({ main: `+${more} more insider ${g.kind === "ibuy" ? "buy" : "sale"}${more === 1 ? "" : "s"} in Research › Filings` });
       continue;
     }
     for(const x of g.items) out.push(tipLine(x, ctx));

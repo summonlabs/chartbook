@@ -674,6 +674,18 @@ function notify(e){
     alertStats.notified++;
   }catch(err){ /* a browser that refuses page notifications (some need a service worker): the toast stays */ }
 }
+/** Local: firings that are not an alert's (js/filing-alerts.js: a company's new filings): kept in the history and
+    delivered as an alert's (the toast, the sound, the notification, Telegram, and the toast in the other tabs). */
+export function deliverExternal(entries){
+  const d = getDoc();
+  if(!started || !d || !Array.isArray(entries) || !entries.length) return false;
+  d.alertLog = appendLog(d.alertLog, entries);
+  saveDoc();
+  alertStats.fired += entries.length;
+  deliver(entries, { local: true });
+  try{ chan?.postMessage({ type: "fired", tab: tabId, entries }); }catch{}
+  return true;
+}
 /** Ask for the notification permission (only ever from a click or a key press). */
 export function askNotifyPermission(){
   if(typeof Notification !== "function" || Notification.permission !== "default" || !pref("alertNotify")) return;

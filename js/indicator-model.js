@@ -48,7 +48,7 @@ export const WIDTHS = Object.freeze([1, 2, 3, 4]);
 export const SWATCHES = Object.freeze(["#2962ff", "#00bcd4", "#089981", "#4caf50", "#cddc39", "#ffeb3b",
                                        "#ff9800", "#f23645", "#e91e63", "#9c27b0", "#673ab7", "#787b86"]);
 /** The fixed toggles of model.ind (not instances). */
-export const TOGGLE_IDS = Object.freeze(["vol", "events", "earnings", "news", "rs", "levels", "targets"]);
+export const TOGGLE_IDS = Object.freeze(["vol", "events", "earnings", "news", "insiders", "rs", "levels", "targets"]);
 /** Theme tokens an instance can be drawn in (theme.js IND_TOKENS keys; css/tokens.css --ind-<key>, with a text twin).
     Item 36 part 2: "up" / "down" are the theme's up and down colours (they follow the up/down scheme: Supertrend's two
     trends, Ichimoku's cloud, resistance and support). */

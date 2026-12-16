@@ -13,7 +13,8 @@ import { openDrawer, closeDrawer, drawerOpen } from "./drawer.js";
 import { showChartView } from "./layout.js";
 import { sidebarMode, setSidebarOpen } from "./sidebar.js";
 import { fetchCompany, fetchFilings, fetchQuote, fetchSummary, isAbortError } from "./api.js";
-import { activeChart } from "./chart-instance.js";
+import { activeChart, forEachChart } from "./chart-instance.js";
+import { isQuoteless } from "./userdata.js";
 import { dailyHistory, ensureDailyHistory, onDailyHistory } from "./performance.js";
 import { setSymbol } from "./loader.js";
 import { levelsChanged } from "./insights.js";
@@ -21,7 +22,7 @@ import { fmtBig, fmtPct, fmtNum, fmtPrice, fmtInt, DASH } from "./format.js";
 import { el, btn, segment, check, table, rowHead, cell, groupRow, note } from "./research-ui.js";
 import { paintScreener, SCREEN_DEFAULT } from "./research-screen.js";
 import { STATEMENTS, statementTable, companyFigures, compareTable, ASSUMPTIONS, METHODS, defaultAssumptions, cleanAssumption, fairValues, defaultUse, blended, impliedGrowth, sensitivity,
-         FILING_GROUPS, formWords, itemWords, insiderTrades, SCREEN_SECTORS, cleanFilters } from "./research-model.js";
+         FILING_GROUPS, formWords, itemWords, insiderTrades, insiderMarks, SCREEN_SECTORS, cleanFilters } from "./research-model.js";
 import { setTip } from "./tooltip.js";
 
 const ID = "research", K = s => String(s || "").toUpperCase(), own = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null;
@@ -60,7 +61,7 @@ function need(key, maxAge, ask){
   if(e.busy || (e.data && now - e.at < maxAge) || now - e.tried < RETRY_MS) return e;
   e.busy = true; e.tried = now;
   ask().then(r => { e.data = r.data; e.error = null; e.at = Date.now(); }, err => { if(isAbortError(err)) e.tried = 0; else e.error = err; })
-    .finally(() => { e.busy = false; paintSoon(); });
+    .finally(() => { e.busy = false; paintSoon(); if(key.startsWith("in:")) syncChartInsiders(); });
   return e;
 }
 const HOUR = 3600000;
@@ -119,8 +120,9 @@ function paintSoon(){
   if(!api || frame) return;
   frame = requestAnimationFrame(() => { frame = 0; paint(); });
 }
-/** The loader's repaints: the pages of one company follow the chart's symbol. */
+/** The loader's repaints: the pages of one company follow the chart's symbol; each chart's insider markers. */
 export function researchTick(){
+  syncChartInsiders();
   if(!api || chartSymbol() === seenSym) return;
   seenSym = chartSymbol();
   if(page !== "screener" && page !== "compare") paintSoon();
@@ -272,6 +274,25 @@ function outcome(){
   out.append(note(`From ${fig.last.annual ? "the year" : "the 12 months"} to ${fig.last.end}. Green is above today's price, red below.`));
   if(focus) out.querySelector(`[data-f="${focus}"]`)?.focus?.();
 }
+
+/* ---------------- the chart's insider markers ----------------
+   Indicators > Insider trades: each chart's company's open-market buys (a green "I" under the bar) and sales (a red
+   one over it), from the answer the Filings page reads. Only a company's chart asks: a fund, a coin or an index has
+   no insiders. */
+const INSIDERS = Symbol("insiders");
+function sendInsiders(inst){
+  const m = inst.model;
+  if(!m.ind?.insiders) return;
+  const s = K(m.symbol), L = inst.layer(INSIDERS, () => ({ sym: null, src: undefined }));
+  const src = s && !isQuoteless(s) && m.meta?.instrumentType === "EQUITY" && K(m.meta.symbol) === s ? insiders(s).data : null;
+  if(s === L.sym && src === L.src) return;
+  L.sym = s; L.src = src;
+  inst.view.setInsiders(s, src ? insiderMarks(insiderTrades(src.modules)) : null);
+}
+/** Hand every chart with Insider trades on its company's trades (asked when missing or older than 6 hours). */
+export function syncChartInsiders(){ forEachChart(sendInsiders); }
+/** The Indicators menu's Insider trades toggle changed (toolbar.js), here or in another window (main.js). */
+export function insiderMarksChanged(){ syncChartInsiders(); }
 
 /* ---------------- filings, insiders and owners ---------------- */
 let filingGroup = "reports", follow = null;

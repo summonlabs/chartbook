@@ -35,7 +35,8 @@ import { isPaletteOpen, onPaletteKey } from "./palette.js";
 import { isHelpOpen, closeHelp } from "./help-overlay.js";
 import { topModal } from "./modal.js";
 import { initWatchlists, watchlistsRemote } from "./watchlists.js";                // item 32
-import { initResearch } from "./research.js";                                        // local
+import { initResearch, insiderMarksChanged } from "./research.js";
+import { initFilingAlerts } from "./filing-alerts.js";                                        // local
 import { initWatchTable } from "./watch-table.js";                                  // item 32
 import { renderIntervalButtons, renderRangeButtons, renderTypeBtn,
          closeMenus, isMenuOpen, applyTheme, followThemeColor, renderTrBtn, showTotalReturn,
@@ -182,6 +183,7 @@ export function applyRemote(prev, next, { full }){
   if(dataChanged){ loadChart(true, { chart: inst || undefined }); return; }   // new data into the same chart (indicators follow, TR too)
   if(trChanged){ if(inst === activeChart()) showTotalReturn(); else inst?.view.applyTotalReturn(); }   // item 17: the bars on screen in the new mode
   if(indChanged && !!s.ind.news) newsMarkersChanged();       // item 21: the N markers' headlines (asked when missing)
+  if(indChanged && !!s.ind.insiders) insiderMarksChanged();  // local: the I markers' trades
   if(indChanged) levelsChanged();                            // item 23: Auto levels / Analyst targets follow too
   const series = !!inst && inst.view.hasSeries(), last = pm.candles[pm.candles.length-1];
   if(indChanged && series){ inst.view.syncIndicators(); renderLegend(inst, last); }
@@ -364,6 +366,7 @@ async function boot(){
   initStream();                         // item 26: the Coinbase stream for a crypto chart (Settings > Data row; opened once its bars are shown)
   initWatchlists();                     // item 32: the list picker, a row's menu, the first-run sections
   initResearch();                       // local: statements, comparison, valuation, filings, screener (the bottom drawer)
+  initFilingAlerts();                   // local: alerts for followed companies' new SEC filings
   initWatchTable();                     // item 32: the table / heatmap view (the bottom drawer)
   presentSidebar();                     // item 25 fix round 1: docked, overlay or the phone's view, before the saved tab is shown (a tab asks for its data when it is)
   initSidebar();

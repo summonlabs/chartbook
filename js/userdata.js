@@ -154,6 +154,7 @@ export const IND_SPEC = [
   ["earnings", "earnings", {}, null, true],          // item 16: the earnings markers
   ["rs", "rs", { n: 50 }, null, false],              // item 20: the relative-strength pane (vs settings.benchmark)
   ["news", "news", {}, null, false],                 // item 21: N markers at the chart symbol's headlines (off)
+  ["insiders", "insiders", {}, null, false],         // local: I markers at the company's insiders' trades (off)
   ["levels", "levels", {}, null, false],             // item 23: Trading Central's support / resistance / stop loss (off)
   ["targets", "targets", {}, null, false],           // item 23: the analysts' low / mean / high price targets (off)
 ];

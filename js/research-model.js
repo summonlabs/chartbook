@@ -266,6 +266,15 @@ export function newFilings(list, seen){
   const i = list.findIndex(f => f.id === seen.id);
   return (i >= 0 ? list.slice(0, i) : list.filter(f => f.date > seen.date)).filter(f => alertForm(f.form));
 }
+/** One company's check (js/filing-alerts.js): the alert history entries of its new filings (none already in the
+    history: `logged`, their alertIds) and the newest filing to count from next time ({id, date}; the one held when
+    the list is empty). */
+export function filingCheck(sym, list, seen, logged = new Set(), now = Date.now()){
+  const l = Array.isArray(list) ? list.filter(f => f && typeof f.id === "string" && typeof f.date === "string") : [];
+  const entries = newFilings(l, seen).filter(f => !logged.has("filing:" + f.id))
+    .map(f => ({ at: now, alertId: "filing:" + f.id, symbol: sym, kind: "filing", text: filingText(sym, f), price: null, value: null, note: "" }));
+  return { entries, seen: l.length ? { id: l[0].id, date: l[0].date } : seen || null };
+}
 export const filingText = (sym, f) => `${sym} filed ${/^8/.test(f.form) ? "an" : "a"} ${f.form}: ${itemWords(f.items) || formWords(f.form).toLowerCase() || "new filing"}`;
 
 const titleCase = s => String(s || "").toLowerCase().replace(/(^|[\s.\-'])([a-z])/g, (m, a, b) => a + b.toUpperCase());
