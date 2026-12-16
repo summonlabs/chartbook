@@ -62,7 +62,7 @@ export function openSearch(mode, prefill, { section = null, select = false, type
   if(!wrap.classList.contains("open")) opener = document.activeElement;
   wrap.classList.add("open");
   modalOpened(wrap);
-  const inp = $("#searchInput"); inp.value = prefill || ""; inp.focus();
+  const inp = $("#searchInput"); inp.value = searchCaps(prefill || ""); inp.focus();
   // item 28 fix round 1: `select`: a prefill the user did not type (the transaction form's symbol)
   // is selected, so typing replaces it; a typed first letter keeps the caret after it
   if(select && inp.value) inp.select?.();
@@ -132,6 +132,17 @@ function showNoMatches(q, failed){
 }
 /** Search for the text in the box, after the debounce (the input event; any argument is ignored). */
 export function runSearch(){ startSearch(SEARCH_DEBOUNCE_MS); }
+/** Local: what is typed is put in capitals, as in TradingView; not after a digit, where 5m and 5M are two intervals. */
+export const searchCaps = t => /^\s*\d/.test(t) ? t : t.toUpperCase();
+/** The box's input event. Text an input method is still composing is left alone until it is done. */
+export function onSearchInput(e){
+  const inp = $("#searchInput"), up = searchCaps(inp.value);
+  if(!e?.isComposing && up !== inp.value){
+    const a = inp.selectionStart, b = inp.selectionEnd;
+    inp.value = up; inp.setSelectionRange?.(a, b);
+  }
+  runSearch();
+}
 function searchHint(text){
   const hint = $("#searchLocal");
   if(hint){ hint.textContent = text; hint.hidden = !text; }

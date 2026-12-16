@@ -26,7 +26,7 @@ import { initDrawRail } from "./draw-rail.js";                                  
 import { loadChart, setDiskTier, persistShown, askPeriods } from "./loader.js";
 import { startBarCache, chartDiskTier } from "./bar-cache.js";             // item 27
 import { renderWatchRows, refreshWatchlist, markActiveRow, initWatchNav, applyWatchStyle } from "./watchlist.js";
-import { openSearch, closeSearch, runSearch, isSearchOpen, onSearchKey, onSearchPaste } from "./search.js";
+import { openSearch, closeSearch, onSearchInput, isSearchOpen, onSearchKey, onSearchPaste } from "./search.js";
 import { initShortcuts, onShortcutKey, cancelLetter } from "./shortcuts.js";       // item 40
 import { initCommands } from "./commands.js";
 import { prepareWelcome, initWelcome } from "./welcome.js";   // item 52
@@ -286,7 +286,7 @@ async function boot(){
   // item 39: the rail's Clear acts on the active chart's symbol (item 37: Undo, Redo and the object list: draw-ui.js)
   $("#clearDraw").addEventListener("click", () => { const c = activeChart(); if(c) clearDrawings(c); });
   initWatchNav();                       // item 50: arrow keys on the watchlist, prefetch on hover / focus
-  $("#searchInput").addEventListener("input", runSearch);
+  $("#searchInput").addEventListener("input", onSearchInput);
   $("#searchInput").addEventListener("paste", onSearchPaste);   // item 32: several symbols at once
   // item 46: preventDefault, so the press does not take focus to the backdrop (focus goes back to the opener)
   $("#modalWrap").addEventListener("mousedown", e=>{ if(e.target.id==="modalWrap"){ e.preventDefault(); closeSearch(); } });

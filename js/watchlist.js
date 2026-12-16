@@ -808,6 +808,7 @@ export function initWatchNav(){
     const head = e.target.closest?.(".wsec-h");
     if(head){ sectionHeadClick(head, e); return; }
     const row = rowOf(e.target); if(!row) return;
+    if(reorder.dropped){ reorder.dropped = false; return; }       // local: the click that ends a drag loads nothing
     const sym = row.dataset.sym;
     if(e.target.closest(".wx")){ removeFromWatch(sym); return; }      // item 46: with an Undo toast
     if(e.target.closest(".wbell")){ rowBell?.(sym); return; }        // item 30: the alert dialog for it
@@ -831,7 +832,14 @@ export function initWatchNav(){
     rowMenu(row.dataset.sym, { x: e.clientX, y: e.clientY, returnTo: row });
   });
   // item 44: drag a row by its handle to reorder the list (item 32: into another section too)
-  host.addEventListener("pointerdown", e => { const g = e.target.closest?.(".wgrip"); if(g) startReorder(host, rowOf(g), e); });
+  // local: a mouse drags the row from anywhere on it, once it has moved DRAG_START_PX (as in TradingView); a finger
+  // scrolls the list there, so it keeps the handle
+  host.addEventListener("pointerdown", e => {
+    reorder.press = null; reorder.dropped = false;
+    const g = e.target.closest?.(".wgrip"); if(g){ startReorder(host, rowOf(g), e); return; }
+    const row = rowOf(e.target);
+    if(row && e.pointerType === "mouse" && e.button === 0 && !e.target.closest("button")) reorder.press = { row, x: e.clientX, y: e.clientY, id: e.pointerId };
+  });
   host.addEventListener("pointermove", e => moveReorder(host, e));
   for(const t of ["pointerup", "pointercancel", "lostpointercapture"]) host.addEventListener(t, e => endReorder(host, e.type !== "pointercancel"));
   host.addEventListener("pointerover", e => {
@@ -1112,7 +1120,7 @@ export function setRowFlag(sym, id){
    line follows the pointer to the nearest gap (watchlists-model.js nearestSlot), and the drop moves
    the symbol (into another section too), saves the list and lets the keyed rows move only that
    row. A cancelled pointer leaves the order as it was. Not while the list is sorted. */
-const reorder = { drag: null };
+const reorder = { drag: null, press: null, dropped: false };   // press: {row, x, y, id} of a mouse button held on a row
 /** Move the symbol at index `from` of the list to insertion index `to` (0..n) and save. */
 export function reorderWatch(from, to){
   if(readOnly()) return refuseReadOnly();               // item 28: Holdings
@@ -1153,6 +1161,7 @@ function dropIsNoop(sym, slot){
   const i = sec ? sec.shown.indexOf(sym) : -1;
   return i >= 0 && (slot.before === sym || slot.before === (sec.shown[i + 1] ?? null));
 }
+const DRAG_START_PX = 5;
 function startReorder(host, row, e){
   if(!row || reorder.drag || e.button > 0) return;
   if(view.sort) return;                  // item 32: sorted: the order shown is not the one made by hand
@@ -1176,14 +1185,20 @@ function placeDropLine(host, clientY){
   d.line.classList.toggle("on", !dropIsNoop(d.sym, d.slot));
 }
 function moveReorder(host, e){
+  const p = reorder.press;
+  if(p && !reorder.drag && e.pointerId === p.id){
+    if(!(e.buttons & 1)) reorder.press = null;             // released outside the list
+    else if(Math.hypot(e.clientX - p.x, e.clientY - p.y) >= DRAG_START_PX){ reorder.press = null; startReorder(host, p.row, e); }
+  }
   const d = reorder.drag;
   if(!d || (d.id != null && e.pointerId != null && e.pointerId !== d.id)) return;
   d.moved = true;
   placeDropLine(host, e.clientY);
 }
 function endReorder(host, drop){
+  reorder.press = null;
   const d = reorder.drag; if(!d) return;
-  reorder.drag = null;
+  reorder.drag = null; reorder.dropped = d.moved;
   d.row.classList.remove("dragging"); host.classList.remove("reordering");
   d.line.classList.remove("on");
   if(drop && d.moved && d.slot && !dropIsNoop(d.sym, d.slot)) moveRowTo(d.sym, d.slot.secId, d.slot.before);

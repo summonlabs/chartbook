@@ -84,6 +84,25 @@ def _decimals(text):
     return len(t.split(".", 1)[1].rstrip("0")) if "." in t else 0
 
 
+def place_perps(text, perps, quotes):
+    """The search's list: each perp right under the ticker it follows (MU, then MUUSDC.P; BTC-USD, then BTCUSDC.P).
+    A perp typed as one (MUUSDC), or whose exact name Yahoo does not list, comes first; the others last."""
+    t = text.strip().upper()
+    mine = {r["symbol"] for r in perps}
+    rest = [x for x in quotes if x.get("symbol") not in mine]
+    if len(t) > 3 and any(r["symbol"].startswith(t) and len(t) > len(r["symbol"]) - 6 for r in perps):
+        return perps + rest
+    out, left = [], {r["symbol"][:-6]: r for r in perps}          # (the base: without USDC.P)
+    for x in rest:
+        out.append(x)
+        s = str(x.get("symbol") or "")
+        r = left.pop(s, None) or (left.pop(s[:-4], None) if s.endswith("-USD") else None)
+        if r:
+            out.append(r)
+    first = left.pop(t, None)
+    return ([first] if first else []) + out + list(left.values())
+
+
 class Hyperliquid:
     def __init__(self, client, cache, clock=time.time, base=HL_INFO, log=None, yahoo_splits=None,
                  history=None):
@@ -445,7 +464,7 @@ def handle(app, route, qs, yahoo):
                 d = json.loads(body) if 200 <= st < 300 else {"quotes": []}
             except ValueError:
                 d = {"quotes": []}
-            d["quotes"] = rows + [x for x in (d.get("quotes") or []) if x.get("symbol") not in {r["symbol"] for r in rows}]
+            d["quotes"] = place_perps(text, rows, d.get("quotes") or [])
             d["count"] = len(d["quotes"])
             return 200, json.dumps(d).encode("utf-8"), headers if 200 <= st < 300 else {}
         key = "symbols"

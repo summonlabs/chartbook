@@ -196,11 +196,17 @@ class Routes(unittest.TestCase):
         self.assertEqual(set(d), {"SPY", "SNDKUSDC.P"})
         self.assertEqual(len(d["SNDKUSDC.P"]["close"]), len(d["SNDKUSDC.P"]["timestamp"]))
 
-    def test_search_puts_the_perp_first(self):
+    def test_search_puts_the_perp_under_its_stock(self):
         app, _, _ = make()
         st, d = call(app, "search", "q=SNDK")
         self.assertEqual(st, 200)
-        self.assertEqual([x["symbol"] for x in d["quotes"]][:2], ["SNDKUSDC.P", "SNDK"])
+        self.assertEqual([x["symbol"] for x in d["quotes"]][:2], ["SNDK", "SNDKUSDC.P"])
+        place = lambda text, perps, quotes: [x["symbol"] for x in shl.place_perps(
+            text, [{"symbol": p + "USDC.P"} for p in perps], [{"symbol": s} for s in quotes])]
+        self.assertEqual(place("Mu", ["MU", "MUU"], ["MU", "MUU", "MSAI"]), ["MU", "MUUSDC.P", "MUU", "MUUUSDC.P", "MSAI"])
+        self.assertEqual(place("btc", ["BTC"], ["BTC-USD", "BTC"]), ["BTC-USD", "BTCUSDC.P", "BTC"])
+        self.assertEqual(place("HYPE", ["HYPE", "HYPER"], ["HYPD"]), ["HYPEUSDC.P", "HYPD", "HYPERUSDC.P"])
+        self.assertEqual(place("muusdc.p", ["MU"], ["MU"]), ["MUUSDC.P", "MU"])
 
     def test_plain_yahoo_untouched(self):
         app, _, h = make()

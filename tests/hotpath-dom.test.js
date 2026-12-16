@@ -3034,6 +3034,18 @@ export default function(t){
       const g = els.DDD.querySelector(".wgrip");
       for(let x = g; x; x = x.parentNode) for(const f of [...(x.listeners?.click || [])]) f({ type: "click", target: g, currentTarget: x, timeStamp: 0 });
       a.eq(state.symbol, "CCC", "the handle's click: no symbol change"); a.eq(env.requests.length, req0, "...no request");
+      // local: a mouse drags a row from anywhere on it, from 5 px on; the click that ends the drag loads nothing
+      const host = env.$("#watchRows"), at = e => { const i = state.watch.indexOf(e.dataset.sym); return { left: 0, right: 200, top: i * 40, bottom: i * 40 + 40, width: 200, height: 40 }; };
+      host.getBoundingClientRect = () => ({ left: 0, right: 200, top: 0, bottom: 160, width: 200, height: 160 });
+      for(const e of Object.values(els)) e.getBoundingClientRect = () => at(e);
+      const px = (type, sym, y, o = {}) => { for(const f of [...(host.listeners[type] || [])]) f({ type, target: els[sym].querySelector(".wsym"), clientX: 50, clientY: y, pointerId: 1, pointerType: "mouse", button: 0, buttons: 1, timeStamp: 0, preventDefault(){}, ...o }); };
+      const before = order(env), first = state.watch[0];
+      px("pointerdown", first, 10); px("pointermove", first, 13); px("pointerup", first, 13);
+      a.eq(order(env), before, "3 px is a click, not a drag");
+      px("pointerdown", first, 10, { pointerType: "touch" }); px("pointermove", first, 158, { pointerType: "touch" }); px("pointerup", first, 158);
+      a.eq(order(env), before, "a finger scrolls");
+      px("pointerdown", first, 10); px("pointermove", first, 100); px("pointermove", first, 158); px("pointerup", first, 158); px("click", first, 158);
+      a.eq(state.watch.join(), before.split(",").slice(1).concat(first).join(), "dragged by its name to the end"); a.eq(order(env).split(",").filter(Boolean).join(), state.watch.join(), "drawn so"); a.eq(state.symbol, "CCC", "the chart did not change");
     }); }finally{ S.getDoc().watchlists = keptLists; }
   });
 
@@ -4020,7 +4032,7 @@ export default function(t){
       await new Promise(r => setTimeout(r, 330));
       const box = env.$("#resEmpty"), es = box.querySelector(".empty-state");
       a.eq(box.style.display, "block"); a.ok(es && !es.hidden);
-      a.eq(es.querySelector(".es-title").textContent, "No matches for “qxzv9”");
+      a.eq(es.querySelector(".es-title").textContent, "No matches for “QXZV9”");
       a.eq(es.querySelector(".es-text").textContent, "Press Enter to open QXZV9 as a symbol anyway, or try a company name.");
       const bars0 = barCount();
       Se.onSearchKey({ key: "Enter", preventDefault(){} });
@@ -12310,6 +12322,7 @@ function item35(t){
       Se.setTypedPick(q => IV[q] ? { symbol: q, name: IV[q] + " bars", run: () => picked.push(IV[q]), only: /^\d/.test(q) } : null);
       const enter = () => Se.onSearchKey({ key: "Enter", preventDefault(){} }), wait = ms => new Promise(r => setTimeout(r, ms)), rows = () => env.$("#results").children.map(r => r.querySelector(".rsym").textContent + "/" + r.querySelector(".rtype").textContent).join();
       const type = q => { env.$("#searchInput").value = q; Se.runSearch(); };
+      a.eq(["aapl", "brk-b", "@apple", "5m", "1D"].map(Se.searchCaps).join(), "AAPL,BRK-B,@APPLE,5m,1D", "local: typed text in capitals, an interval's letter as typed");
       Se.openSearch("set", "5", { typed: true });
       a.eq(env.$("#modalTitle").textContent, "Change symbol or interval"); a.eq(rows(), "5/Interval", "at once"); a.eq(env.$("#searchInput").getAttribute("aria-activedescendant"), "res-0");
       await wait(330); a.eq(asked.length, 0, "no symbol is asked for a number"); a.eq(rows(), "5/Interval");

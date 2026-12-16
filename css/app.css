@@ -1348,7 +1348,6 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
   background-image:radial-gradient(circle, var(--text-3) 1px, transparent 1.4px); background-size:4px 4px; transition:opacity .12s}
 .wacts{position:absolute; right:calc(var(--wl-q) + 12px); top:50%; transform:translateY(-50%); display:flex; gap:2px; opacity:0; pointer-events:none;
   transition:opacity .12s, pointer-events 0s; transition-behavior:allow-discrete}
-.wrow:hover .wgrip, .wrow:focus-visible .wgrip, .wrow:focus-within .wgrip{opacity:1}
 /* fix round 1: the actions take clicks only once they have faded in (pointer-events turns on after
    the .12s fade, off again at once). Until then a click where the ✕ appears (over the sparkline's
    right half) reaches the row and loads it, instead of removing a symbol nobody saw a ✕ on. */
@@ -1360,7 +1359,11 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
 .wrow .wx:hover{color:var(--danger)}
 /* local: no ✕ under the pointer on a row that works (a click meant for the symbol removed it): the row's menu and Delete remove it */
 .wrow:not(.nodata) .wx{display:none}
+/* local: nothing lies over a row under the mouse: it is dragged from anywhere on it, and its actions are in its
+   right-click menu. Where nothing hovers (a finger) the chosen row keeps its handle and its ⋯ */
+@media (hover: hover){ .wgrip, #watchRows .wrow .wmore, #watch[data-bell] .wrow .wbell{display:none} }
 .wrow.dragging{background:var(--hover); opacity:.75}
+.wrow{user-select:none}
 #watchRows.reordering, #watchRows.reordering *{cursor:grabbing !important; user-select:none}
 .wdrop{position:absolute; left:0; right:0; top:0; height:2px; background:var(--accent); pointer-events:none; display:none; z-index:2}
 .wdrop.on{display:block}
