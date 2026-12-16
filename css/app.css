@@ -1319,6 +1319,7 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
 .wrow .wext{flex:none; font-size:10.5px; line-height:14px; color:var(--text-2); white-space:nowrap}
 .wrow .wsub .wname{min-width:0; flex:1 1 auto}
 .wrow .wclk[hidden], .wrow .wext[hidden]{display:none}
+.wrow .wext-n.up{color:var(--up-text)} .wrow .wext-n.down{color:var(--down-text)}
 #watch[data-density="compact"] .wrow{grid-template-rows:auto auto; align-content:center; row-gap:0}
 #watch[data-density="compact"] .ws, #watch[data-density="compact"] .wsub{display:contents}
 #watch[data-density="compact"] .wl1{grid-column:1; grid-row:1 / span 2}

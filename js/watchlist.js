@@ -20,7 +20,7 @@
    paints and zero-draw polls are unchanged (tests/hotpath-dom.test.js).
    Item 13 (the real quote feed): each poll asks /api/quote once for the members item 49's
    scheduler found due, plus the chart symbol when its own quote is due (chunks of 50, the route's
-   limit). Prices, the day change, the extended-hours move ("AH +0.40%" / "Pre -0.21%" in dim text:
+   limit). Prices, the day change, the extended-hours move ("AH +0.40%" / "Pre -0.21%", its label dim and its figure green or red:
    on the name line, or beside the symbol in compact rows), the amber delay clock (api-routes.js
    delayMinutes > 0) and the tooltip (day range, volume and relative volume) come from it. Every
    quote, whoever asked for it, goes through the shared store (js/quote-store.js); its listener
@@ -349,7 +349,7 @@ function makeRow(sym){
   // cell (on the name line in comfortable rows, a column of its own in compact ones) and the row's
   // menu button beside the ✕ (the pointer's; the keyboard has Shift+F10 / the menu key)
   el.innerHTML = `<span class="wflag" aria-hidden="true"></span><span class="wgrip" aria-hidden="true"></span>
-      <div class="ws"><div class="wl1"><span class="wsym"></span><span class="wclk"><svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" focusable="false"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"></circle><path d="M6 3.4V6l1.8 1.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"></path></svg><span class="sr-only"></span></span><span class="wnote"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2.5 1.2h4.6l2.4 2.4v7.2h-7z"></path><path d="M4.4 6h3.2M4.4 8.2h3.2" stroke-linecap="round"></path></svg><span class="sr-only"></span></span><span class="wflag-sr sr-only"></span></div><div class="wsub"><span class="w4"><span class="sr-only"></span><span class="w4-l" aria-hidden="true"></span><span class="w4-v num" aria-hidden="true"></span></span><span class="wext num"><span class="sr-only"></span><span class="wext-v" aria-hidden="true"></span></span><span class="wname"></span></div></div>
+      <div class="ws"><div class="wl1"><span class="wsym"></span><span class="wclk"><svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" focusable="false"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"></circle><path d="M6 3.4V6l1.8 1.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"></path></svg><span class="sr-only"></span></span><span class="wnote"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M2.5 1.2h4.6l2.4 2.4v7.2h-7z"></path><path d="M4.4 6h3.2M4.4 8.2h3.2" stroke-linecap="round"></path></svg><span class="sr-only"></span></span><span class="wflag-sr sr-only"></span></div><div class="wsub"><span class="w4"><span class="sr-only"></span><span class="w4-l" aria-hidden="true"></span><span class="w4-v num" aria-hidden="true"></span></span><span class="wext num"><span class="sr-only"></span><span class="wext-v" aria-hidden="true"><span class="wext-l"></span><span class="wext-n"></span></span></span><span class="wname"></span></div></div>
       <canvas class="wspark" aria-hidden="true"></canvas>
       <div class="wq"><div class="wp num">—</div><div class="wc num"></div></div>
       <span class="wacts" aria-hidden="true"><button class="wbell" type="button"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true" focusable="false"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg></button><button class="wmore" type="button">⋯</button><button class="wx" type="button">✕</button></span>`;
@@ -357,7 +357,7 @@ function makeRow(sym){
   const note = el.querySelector(".wnote");             // item 34: the page icon (paintRowNotes)
   const r = { sym, el, wsym: el.querySelector(".wsym"), wname: el.querySelector(".wname"), cv: el.querySelector("canvas"),
               wp: el.querySelector(".wp"), wc: el.querySelector(".wc"),
-              clk, clkSr: clk.querySelector(".sr-only"), ext, extSr: ext.querySelector(".sr-only"), extV: ext.querySelector(".wext-v"),
+              clk, clkSr: clk.querySelector(".sr-only"), ext, extSr: ext.querySelector(".sr-only"), extL: ext.querySelector(".wext-l"), extN: ext.querySelector(".wext-n"),
               c4, c4Sr: c4.querySelector(".sr-only"), c4L: c4.querySelector(".w4-l"), c4V: c4.querySelector(".w4-v"), flagSr: fsr,
               note, noteSr: note.querySelector(".sr-only"),
               shown: { price: "—", chg: "", cls: null, name: "", value: null, ext: "", delay: 0, c4: "", flag: null, note: "" },
@@ -1226,7 +1226,9 @@ export function paintWatchRow(sym){
   if(p.ext){
     const x = p.cells.ext;
     r.ext.hidden = !x;
-    r.extV.textContent = x ? `${x.label} ${x.value}` : "";
+    r.extL.textContent = x ? x.label + " " : "";
+    r.extN.textContent = x ? x.value : "";
+    r.extN.className = x ? "wext-n " + x.cls : "wext-n";       // green up, red down, as the day change
     r.extSr.textContent = x ? `${x.long} ${x.value}` : "";
     s.ext = x ? x.key : "";
   }

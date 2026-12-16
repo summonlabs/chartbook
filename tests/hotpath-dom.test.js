@@ -5499,6 +5499,7 @@ export default function(t){
       // the rows: the quote's price and day change (not the spark close), Yahoo's priceHint, the AH move, the delay clock
       a.eq(cell(env, "QTA", ".wp").textContent, "342.56"); a.eq(cell(env, "QTA", ".wc").textContent, "-1.90%");
       a.eq(cell(env, "QTA", ".wext").hidden, false); a.eq(cell(env, "QTA", ".wext-v").textContent, "AH +0.67%");
+      a.eq(cell(env, "QTA", ".wext-n").className, "wext-n up", "the move in the up colour, the label dim");
       a.eq(cell(env, "QTA", ".wext").querySelector(".sr-only").textContent, "After hours +0.67%", "spoken in full");
       a.eq(cell(env, "QTA", ".wclk").hidden, true, "a real-time source: no clock");
       a.eq(cell(env, "QTA", ".wname").textContent, "QTA Inc.");
