@@ -130,7 +130,7 @@ import { libAligned, layoutLabels, countdownAt, axisText, LABEL_H } from "./pric
 import { libLabelText, parseColor, formatColor } from "./color.js";
 import { barsToExpiry, daySession } from "./options-model.js";       // item 24
 import { panRange, endRange, zoomRange, MIN_SPACING } from "./chart-keys.js";      // item 40; item 18: MIN_SPACING
-import { instancesOf, kindOf, plotColor, plotStyle, plotWidth, shownOn, dataSig, lookSig, instName, argsText, fredWhy,
+import { instancesOf, kindOf, plotColor, plotStyle, plotWidth, scaleLabels, shownOn, dataSig, lookSig, instName, argsText, fredWhy,
          slotTone, pickedColor, plotsOf, calcOf, fillsOf, plotSig, calcParamsOf, legendPlots,
          marksOf, segsOf, tintsBars } from "./indicator-model.js";   // item 36
 import { projectAnchor, tradeDateRule, isUsMarketHoliday } from "./time.js";  // item 36 part 2: anchored VWAP's bar; fix round 1: trade dates
@@ -198,7 +198,9 @@ export const addSeriesTo = (chart, lw, kind, options, paneIndex = 0) =>
 /** Item 36: the library's LineStyle for an instance's style ("solid" | "dashed" | "dotted"). */
 export const lineStyleOf = (lw, style) => style === "dashed" ? lw.LineStyle.Dashed : style === "dotted" ? lw.LineStyle.Dotted : lw.LineStyle.Solid;
 /** Item 36: a line plot's series options for instance `inst` (palette `t`): an overlay's (on the main price scale, no
-    label or marker of its own) or a pane's (its axis label when the kind says so: RSI). */
+    marker of its own) or a pane's. Local: its last value's label on the scale while the instance's labels are on
+    (indicator-model.js scaleLabels: a pane's by default, every line of it, the RSI's average too; the view's
+    syncLabels then keeps it to a plot with a value on the last bar). */
 /** Local: a plot's colour with its own opacity (`alpha`: a ported script's transp). */
 export function lineColorOf(inst, plot, t){
   const c = plotColor(inst, plot, t.ind) || t.line;
@@ -209,7 +211,7 @@ export function plotLineOptions(inst, plot, t, lw, pane = false){
   // legend that draws nothing
   const width = plot.lw && !WIDTHS_PICKED(inst) ? plot.lw : plotWidth(inst);
   const o = { color: lineColorOf(inst, plot, t), lineWidth: width, lineStyle: lineStyleOf(lw, plotStyle(inst, plot)),
-              lastValueVisible: pane ? !!plot.last : false, priceLineVisible: false };
+              lastValueVisible: scaleLabels(inst) && !plot.hide, priceLineVisible: false };
   if(!pane) o.crosshairMarkerVisible = false;
   // item 36 part 2: dots only (Parabolic SAR: a marker per bar, its size from the width), a step line (levels that hold
   // for a period: no slope between one day's level and the next), a volume pane's own axis labels (1.2M)
@@ -277,6 +279,15 @@ export function canvasInstances(list, interval, intraday){
   return (list || []).filter(x => kindOf(x.kind)?.place === "canvas" && shownOn(x, interval, intraday));
 }
 const partOf = (out, part) => part ? (out ? out[part] : null) : out;
+/** Local: does point list `pts` (in time order) hold a value at time `t`? */
+export function valueAt(pts, t){
+  if(!Array.isArray(pts)) return false;
+  for(let j = pts.length - 1; j >= 0; j--){
+    if(pts[j].time > t) continue;                          // a part drawn ahead of the last bar
+    return pts[j].time === t && Number.isFinite(pts[j].value);
+  }
+  return false;
+}
 /** Item 41 part 3: two data points the library draws the same (the same fields with the same values). */
 export function samePoint(a, b){
   if(a === b) return true;
@@ -2214,6 +2225,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     o.gaps = o.plots.map((p, i) => { const pts = partOf(out, p.part); if(!pts) return null;
       o.series[i].setData(joinsLine(p) ? breakGaps(pts) : pts); return joinsLine(p) ? tailGap(pts) : null; });
     o.prim?.update();
+    syncLabels(o, out, bars);
   }
   /** Item 36 part 2: the values of part `part` of tracker `tr` at logical index j: the aligned values, or for a part the
       tracker draws shifted (Ichimoku) its own array at j - shift (past the last bar too). {at, ahead}. */
@@ -2281,7 +2293,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
                    grad: !!sh.grad, top: sh.grad?.top ?? 100, bottom: sh.grad?.bottom ?? 0 };
     return out;
   }
-  /** Item 36: an instance's new look (colours, width, style) onto its series in place (no data, no rebuild). */
+  /** Item 36: an instance's new look (colours, width, style, labels) onto its series in place (no data, no rebuild). */
   function restyle(entry, inst, pane){
     const t = palette(), lw = lib();
     entry.inst = inst; entry.lsig = lookSig(inst);
@@ -2290,6 +2302,19 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
               for(const p of entry.plots) if(p.paint === "sign" && indCache[entry.key]) setHist(entry, p, bars, t);
               entry.shade?.update(); }
     else { entry.plots.forEach((p, i) => entry.series[i].applyOptions(plotLineOptions(inst, p, t, lw))); entry.prim?.update(); }
+    entry.lbl = null; syncLabels(entry, indCache[pane ? entry.key : inst.id], bars);
+  }
+  /** Local: each plot's label on its price scale while the instance's labels are on and the plot has a value on the last
+      bar, so a split plot (the Vix Fix's lime and gray bars, a Supertrend's two sides) labels the side drawn now and
+      never the other side's last value; a hidden line, none. Told to the library only when it changes (`e.lbl`). */
+  function syncLabels(e, out, cs){
+    const on = scaleLabels(e.inst), last = cs?.length ? cs[cs.length - 1].time : null;
+    e.plots.forEach((pl, i) => {
+      const s = e.kind === "ind" ? e.series[pl.part] : e.series[i];
+      if(!s) return;
+      const v = on && !pl.hide && last != null && (pl.paint === "volume" || valueAt(partOf(out, pl.part), last));
+      if((e.lbl ||= [])[i] !== v){ s.applyOptions({ lastValueVisible: v }); e.lbl[i] = v; }
+    });
   }
   function setLines(){
     // item 37: no price line for a horizontal drawing any more (the overlay draws it); its label stays the axis primitive's
@@ -2445,7 +2470,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     e.kind = "ind"; e.inst = inst; e.plots = plots; e.lines = linePlots(inst); e.series = {};
     e.dsig = dataSig(inst); e.lsig = lookSig(inst); e.psig = plotSig(inst); e.fmtPrec = null;
     for(const p of plots){
-      e.series[p.part] = (p.type || "line") === "hist" ? paneSeries1(e, "Histogram", {lastValueVisible:false, priceLineVisible:false, ...(p.fmt === "vol" ? { priceFormat: { type: "volume" } } : {}),
+      e.series[p.part] = (p.type || "line") === "hist" ? paneSeries1(e, "Histogram", {lastValueVisible:scaleLabels(inst), priceLineVisible:false, ...(p.fmt === "vol" ? { priceFormat: { type: "volume" } } : {}),
                                                         ...(p.paint === "slot" ? { color: lineColorOf(inst, p, t) } : {})})
                                                       : paneSeries1(e, "Line", plotLineOptions(inst, p, t, lw, true));
     }
@@ -2521,6 +2546,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
       // item 36 part 2: a value in the symbol's decimals (ATR), told again when the decimals change
       if(pl.fmt === "price" && p.fmtPrec !== prec){ p.series[pl.part].applyOptions({ priceFormat: priceFmt(prec) }); p.fmtPrec = prec; }
     }
+    syncLabels(p, out, cs);
     p.shade?.update();
   }
   /** The time axis: times on intraday bars. Item 41 part 2: one chart, whose one time axis the library draws under its
@@ -3527,6 +3553,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
       o.gaps = o.plots.map((p, i) => { const pts = partOf(out, p.part), was = partOf(old, p.part); if(!pts) return o.gaps?.[i] ?? null;
         revisePoints(o.series[i], joinsLine(p) ? breakGaps(was) : was, joinsLine(p) ? breakGaps(pts) : pts); return joinsLine(p) ? tailGap(pts) : null; });
       o.prim?.update();
+      syncLabels(o, out, bars);
     }
     for(const key of paneOrder){
       const p = panes[key]; if(!p) continue;
@@ -3543,6 +3570,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
           } else revisePoints(s, histPoints(p, pl, bars, t, old, null), histPoints(p, pl, bars, t, out, trackers[key]));
         } else if(!(pl === p.lines[0] && wasCold)) revisePoints(s, paneData(bars, partOf(old, pl.part) || []), paneData(bars, partOf(out, pl.part) || []));
       }
+      syncLabels(p, out, bars);
       p.shade?.update();
     }
     applyHidden();

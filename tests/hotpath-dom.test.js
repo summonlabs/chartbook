@@ -1103,6 +1103,9 @@ export default function(t){
         click(chip("#e91e63"));
         a.eq(lines()[0].options.color, "#e91e63", "the colour at once"); a.eq(chip("#e91e63").getAttribute("aria-checked"), "true");
         const w = env.$("#is-width"); w.value = "3"; fire(w, "change"); a.eq(lines()[0].options.lineWidth, 3);
+        const lab = env.$("#is-labels"); a.eq(lab.checked, false, "local: an overlay's labels are off");
+        lab.checked = true; fire(lab, "change"); a.eq(lines()[0].options.lastValueVisible, true, "on: its value on the scale at once");
+        lab.checked = false; fire(lab, "change"); a.eq(lines()[0].options.lastValueVisible, false);
         len.value = "0"; fire(len, "input");
         a.eq(len.getAttribute("aria-invalid"), "true", "out of range: said, not drawn"); a.near(lines()[0].data.at(-1).value, sma(13), 1e-9);
         // Cancel: as it was

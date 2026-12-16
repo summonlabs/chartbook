@@ -2384,6 +2384,7 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 .is-custom.on{outline:2px solid var(--text); outline-offset:1px}
 .is-tf{display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12.5px}
 .is-check{display:inline-flex; align-items:center; gap:4px}
+.is-labels{display:flex; width:max-content; margin-top:10px; font-size:12.5px}
 .is-acts{flex-wrap:wrap}
 .is-acts .is-defaults{margin-left:auto}
 #tplMenu{min-width:240px}

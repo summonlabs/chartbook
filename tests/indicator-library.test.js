@@ -10,12 +10,12 @@
    - the colour tokens every kind can be drawn in exist (with their text twins, checked for contrast). */
 import { registerKind, unregisterKindForTests, kindOf, kindIds, normParams, clampParam, paramError, normInstance, normInstances, instName, argsText, plotColor, slotTone,
          pickedColor, plotWidth, plotStyle, docEntry, fromDocEntry, instancesOf, legacyInstance, defaultInstances, newInstance, nextId,
-         pickTone, tfOf, shownOn, fredWhy, dataSig, lookSig, BUILT_IN_TEMPLATES, normTemplates, saveTemplate, removeTemplate,
+         pickTone, tfOf, shownOn, fredWhy, dataSig, lookSig, scaleLabels, BUILT_IN_TEMPLATES, normTemplates, saveTemplate, removeTemplate,
          templateOf, templateInstances, allTemplates, normFavs, toggleFav, dialogGroups, kindMatches, TOGGLE_IDS, TONES, LEGACY_IDS,
          SWATCHES } from "../js/indicator-model.js";
 import { normalizeDoc, defaultDoc, stateFromDoc, writeStateToDoc } from "../js/userdata.js";
 import { removeInstance, applyTemplate, addInstance } from "../js/state.js";
-import { createChartView, plotLineOptions, overlayInstances, paneInstances } from "../js/chart.js";
+import { createChartView, plotLineOptions, overlayInstances, paneInstances, valueAt } from "../js/chart.js";
 import { smaOf, rsiOf, macdOf, bbOf } from "../js/indicators.js";
 import { mergeLive } from "../js/candles.js";
 import { exportTable } from "../js/export-model.js";
@@ -240,6 +240,40 @@ export default function(t){
     a.eq(json(o), json({ color: "#ff0000", lineWidth: 2, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }));
     const r = plotLineOptions(legacyInstance("rsi"), kindOf("rsi").plots[0], p, lw, true);
     a.eq(json(r), json({ color: p.ind.rsi, lineWidth: 1.6, lineStyle: 0, lastValueVisible: true, priceLineVisible: false }), "a pane line: its axis label, the old look");
+  });
+
+  t.test("local: labels on the price scale (TradingView's): every line of a pane by default, an overlay's when asked", a => {
+    const lw = fakeLwc().lwc, p = pal("dark");
+    const rsi = normInstance({ id: "r", kind: "rsi" }), sma = normInstance({ id: "s", kind: "sma" });
+    a.eq(scaleLabels(rsi), true, "a pane's lines: on"); a.eq(scaleLabels(sma), false, "an overlay's: off, as before");
+    a.eq(rsi.labels, undefined, "the default is not stored"); a.eq(normInstance({ id: "r", kind: "rsi", labels: true }).labels, undefined);
+    const off = normInstance({ id: "r", kind: "rsi", labels: false }), on = normInstance({ id: "s", kind: "sma", labels: true });
+    a.eq(off.labels, false); a.eq(scaleLabels(off), false); a.eq(on.labels, true); a.eq(scaleLabels(on), true);
+    a.eq(normInstance({ id: "s", kind: "sma", labels: "yes" }).labels, undefined, "a boolean only");
+    a.eq(fromDocEntry(docEntry(off)).labels, false, "kept in the document"); a.eq(fromDocEntry(docEntry(on)).labels, true);
+    a.eq(docEntry(rsi).labels, undefined);
+    a.ok(lookSig(off) !== lookSig(rsi), "a look change: restyled in place, no new data");
+    const second = { part: "ma", slot: "main", dec: 2 };                     // a pane's second line (no `last` of its own)
+    a.eq(plotLineOptions(rsi, second, p, lw, true).lastValueVisible, true, "the RSI's average labelled too");
+    a.eq(plotLineOptions(off, kindOf("rsi").plots[0], p, lw, true).lastValueVisible, false, "labels off: none");
+    a.eq(plotLineOptions(on, kindOf("sma").plots[0], p, lw).lastValueVisible, true, "an overlay asked for one");
+    a.eq(plotLineOptions(rsi, { ...second, hide: true }, p, lw, true).lastValueVisible, false, "a line that draws nothing: none");
+    a.eq(valueAt([{ time: 1, value: 2 }, { time: 2 }], 2), false, "a hole on the last bar: no value");
+    a.eq(valueAt([{ time: 1, value: 2 }, { time: 2, value: 3 }, { time: 5, value: 1 }], 2), true, "a part drawn ahead: the bar's own");
+    a.eq(valueAt([{ time: 1, value: 2 }], 2), false); a.eq(valueAt(null, 2), false);
+  });
+
+  t.test("local: a split plot labels the side drawn on the last bar (the Vix Fix's lime or gray bars, a Supertrend's side)", a => {
+    const { f } = view([normInstance({ id: "w1", kind: "cmwvf", params: {} }), normInstance({ id: "k1", kind: "kst", params: {}, labels: true })]);
+    const main = live(f)[0], T = main.series.find(s => s.kind === "Candlestick").data.at(-1).time;
+    const has = s => { const q = s.data.at(-1); return !!q && q.time === T && Number.isFinite(q.value); };
+    const pane = main.series.filter(s => s.paneIndex === 1), hists = pane.filter(s => s.kind === "Histogram");
+    a.eq(hists.length, 2); a.eq(hists.filter(s => s.options.lastValueVisible).length, 1, "one label: the bar drawn now");
+    a.ok(hists.every(s => s.options.lastValueVisible === has(s)));
+    a.ok(pane.filter(s => s.kind === "Line").every(s => s.options.lastValueVisible === false), "its hidden value line: none");
+    const st = main.series.filter(s => s.paneIndex === 0 && s.kind === "Line");
+    a.eq(st.length, 2); a.eq(st.filter(s => s.options.lastValueVisible).length, 1, "Supertrend with labels on: the side drawn now");
+    a.ok(st.every(s => s.options.lastValueVisible === has(s)));
   });
 
   t.test("item 36 Accept (the chart): two SMAs with custom lengths and colours are two lines in those colours with their own values", a => {

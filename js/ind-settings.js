@@ -4,7 +4,8 @@
    instance), or from the Indicators dialog's "On the chart" list. It edits ONE instance of one chart:
    - Inputs: the kind's parameters (number fields within their min / max; js/indicator-model.js clamps);
    - Style: a colour per slot (Theme = the theme's token, which follows the theme; 12 swatches; a custom colour),
-     the line width (the kind's default, 1-4 px) and style (solid, dashed, dotted);
+     the line width (the kind's default, 1-4 px) and style (solid, dashed, dotted), and (local) "Labels on price
+     scale": each line's last value on its scale (on for a pane's lines, off for an overlay's, as they were);
    - Show on: the interval groups (minutes, hours, days, weeks, months; at least one).
    Every change is drawn at once (live preview: the chart's instance is replaced and chart.js syncIndicators
    redraws it, in place for a look change); Cancel (Escape, the ✕, a press outside) puts the instance back as it
@@ -13,7 +14,7 @@
 import { persist, persistView, replaceInstance } from "./state.js";
 import { activeChart, forEachChart } from "./chart-instance.js";
 import { kindOf, instancesOf, instName, normInstance, normParams, clampParam, paramError, slotTone, pickedColor, SWATCHES, STYLES, WIDTHS, TF_GROUPS,
-         defaultParams, anchorText } from "./indicator-model.js";
+         defaultParams, anchorText, scaleLabels, labelsDefault } from "./indicator-model.js";
 import { startAnchoring } from "./avwap-tool.js";                 // item 36 part 2: "Choose another bar"
 import { modalOpened, modalClosed, trapTab } from "./modal.js";
 import { setTip } from "./tooltip.js";
@@ -192,6 +193,13 @@ function render(){
   sSel.addEventListener("change", () => { if(sSel.value && sSel.value !== "solid") draft.style = sSel.value; else delete draft.style; preview(); });
   grid2.append(field(k.plots.some(pl => pl.dots) ? "Dot size" : "Line width", wSel), field("Line style", sSel));
   if(k.place !== "canvas") g2.append(grid2);              // item 36 part 2: the volume profile has rows, not lines
+  if(k.place !== "canvas"){                                // local: TradingView's "Labels on price scale"
+    const lab = el("label", "is-check is-labels"), cb = el("input"); cb.type = "checkbox"; cb.id = "is-labels";
+    cb.checked = scaleLabels(draft);
+    cb.addEventListener("change", () => { if(cb.checked === labelsDefault(draft.kind)) delete draft.labels; else draft.labels = cb.checked; preview(); });
+    lab.append(cb, " Labels on price scale");
+    g2.append(lab);
+  }
   form.append(g2);
   // ---- show on ----
   const g3 = group("Show on"), boxes = el("div", "is-tf"), note = el("p", "pfo-hint", "");
@@ -218,7 +226,7 @@ function render(){
   const ok = el("button", "btn primary", "OK"); ok.type = "submit";     // Enter in a field submits the form: OK too
   ok.addEventListener("click", e => { e.preventDefault?.(); okIndSettings(); });
   const cancel = el("button", "btn", "Cancel"); cancel.type = "button"; cancel.addEventListener("click", () => cancelIndSettings());
-  const defs = el("button", "btn is-defaults", "Defaults"); defs.type = "button"; setTip(defs, "The kind's own parameters, the theme's colours, the default width and style, every interval");
+  const defs = el("button", "btn is-defaults", "Defaults"); defs.type = "button"; setTip(defs, "The kind's own parameters, the theme's colours, the default width, style and labels, every interval");
   defs.addEventListener("click", () => {
     // item 36 part 2: a new instance's parameters (VWAP with its bands); an anchor stays where it is
     const keep = Object.fromEntries(k.params.filter(s => s.type === "anchor").map(s => [s.key, draft.params[s.key]]));

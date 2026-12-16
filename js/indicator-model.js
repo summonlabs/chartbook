@@ -418,6 +418,11 @@ export function plotColor(inst, plot, ind){
 export const plotStyle = (inst, plot) => plot.style || (STYLES.some(s => s[0] === inst?.style) ? inst.style : "solid");
 /** The plot's line width in px: the instance's (1-4), else the kind's. */
 export const plotWidth = inst => WIDTHS.includes(inst?.width) ? inst.width : (kindOf(inst?.kind)?.width ?? 1.6);
+/** Local: TradingView's "Labels on price scale": does instance `inst` show each line's last value on its price scale, in
+    the line's colour? A pane's lines do by default (the RSI and its average side by side, to see them cross); an
+    overlay's only when asked (`labels`, kept only when it differs from the default). */
+export const labelsDefault = kind => kindOf(kind)?.place === "pane";
+export const scaleLabels = inst => typeof inst?.labels === "boolean" ? inst.labels : labelsDefault(inst?.kind);
 
 /* ---------------- instances ---------------- */
 /** A clean instance from anything (null for an unknown kind or a toggle's id). */
@@ -436,6 +441,7 @@ export function normInstance(x){
     const tf = TF_IDS.filter(g => x.tf.includes(g));
     if(tf.length && tf.length < TF_IDS.length) out.tf = tf;
   }
+  if(typeof x.labels === "boolean" && x.labels !== labelsDefault(x.kind)) out.labels = x.labels;
   if(x.hidden === true) out.hidden = true;
   return out;
 }
@@ -500,7 +506,7 @@ export function instancesOf(m){
 /** An instance's data signature (what its values depend on: kind and parameters). */
 export const dataSig = inst => `${inst.kind}|${JSON.stringify(inst.params || {})}`;
 /** What it looks like (colours, width, style, tone). */
-export const lookSig = inst => `${inst.tone}|${JSON.stringify(inst.colors || {})}|${inst.width ?? ""}|${inst.style ?? ""}`;
+export const lookSig = inst => `${inst.tone}|${JSON.stringify(inst.colors || {})}|${inst.width ?? ""}|${inst.style ?? ""}|${inst.labels ?? ""}`;
 
 /* ---------------- the document <-> the list ---------------- */
 /** A document entry (schema-2 `indicators`) of instance `inst`. */
@@ -509,6 +515,7 @@ export function docEntry(inst){
   if(inst.colors && Object.keys(inst.colors).length) e.colors = { ...inst.colors };
   if(inst.width != null) e.width = inst.width;
   if(inst.style) e.style = inst.style;
+  if(typeof inst.labels === "boolean") e.labels = inst.labels;
   if(inst.tf) e.tf = [...inst.tf];
   if(inst.hidden) e.hidden = true;
   return e;
