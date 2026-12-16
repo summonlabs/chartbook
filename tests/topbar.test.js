@@ -92,8 +92,9 @@ export default function(t){
 
   t.test("timezone: clock, 'as of' and the extended-hours time in a zone", a => {
     const ts = Date.UTC(2026, 10, 19, 21, 0, 1) / 1000;     // Thu 2026-11-19 21:00:01 UTC = 16:00:01 EST
-    a.eq(clockText(ts * 1000, NY), "16:00:01 EST");
-    a.eq(clockText(ts * 1000, "UTC"), "21:00:01 UTC");
+    a.eq(clockText(ts * 1000, NY), "19 Nov 2026 16:00:01 EST");
+    a.eq(clockText(Date.UTC(2026, 10, 20, 3) , NY), "19 Nov 2026 22:00:00 EST", "the zone's own date");
+    a.eq(clockText(ts * 1000, "UTC"), "19 Nov 2026 21:00:01 UTC");
     a.eq(asOfText(ts, NY), "Thu 19 Nov 16:00:01 EST");
     a.ok(/^Thu 19 Nov 21:00:01 GMT(\+0)?$/.test(asOfText(ts, "Europe/London")), "London (Node prints GMT, Chromium GMT+0): " + asOfText(ts, "Europe/London"));
     a.eq(asOfText(undefined, NY), "", "no market time: no text");

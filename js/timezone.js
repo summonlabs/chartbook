@@ -147,7 +147,8 @@ function fmt(kind, zone){
   let f = fmts.get(key);
   if(f === undefined){
     const base = { timeZone: zone || undefined, hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short" };
-    const opt = kind === "asof" ? { ...base, weekday: "short", day: "numeric", month: "short" } : base;
+    const opt = kind === "asof" ? { ...base, weekday: "short", day: "numeric", month: "short" }
+              : kind === "dated" ? { ...base, day: "numeric", month: "short", year: "numeric" } : base;
     try{ f = new Intl.DateTimeFormat("en-US", opt); }
     catch(e){ f = new Intl.DateTimeFormat("en-US", { ...opt, timeZone: "UTC" }); }
     fmts.set(key, f);
@@ -155,10 +156,10 @@ function fmt(kind, zone){
   return f;
 }
 const partsOf = (f, ms) => { const p = {}; for(const x of f.formatToParts(new Date(ms))) p[x.type] = x.value; return p; };
-/** The status-bar clock at `nowMs` in `zone`: "14:05:09 EST" (zone abbreviation as Intl gives it). */
+/** The status-bar clock at `nowMs` in `zone`: "13 Nov 2026 14:05:09 EST" (zone abbreviation as Intl gives it; local: with its date). */
 export function clockText(nowMs, zone){
-  const p = partsOf(fmt("clock", zone), nowMs);
-  return `${p.hour}:${p.minute}:${p.second} ${p.timeZoneName || ""}`.trim();
+  const p = partsOf(fmt("dated", zone), nowMs);
+  return `${p.day} ${p.month} ${p.year} ${p.hour}:${p.minute}:${p.second} ${p.timeZoneName || ""}`.trim();
 }
 /** The quote's "as of" for an instant `ts` (seconds) in `zone`: "Fri 13 Nov 16:00:00 EST". */
 export function asOfText(ts, zone){

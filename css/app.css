@@ -1358,6 +1358,8 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
 .wrow .wx{width:22px; height:22px; display:flex; align-items:center; justify-content:center; font-size:12px;
   color:var(--text-2); background:var(--surface-2); border-radius:var(--radius-1); box-shadow:0 0 0 1px var(--border)}
 .wrow .wx:hover{color:var(--danger)}
+/* local: no ✕ under the pointer on a row that works (a click meant for the symbol removed it): the row's menu and Delete remove it */
+.wrow:not(.nodata) .wx{display:none}
 .wrow.dragging{background:var(--hover); opacity:.75}
 #watchRows.reordering, #watchRows.reordering *{cursor:grabbing !important; user-select:none}
 .wdrop{position:absolute; left:0; right:0; top:0; height:2px; background:var(--accent); pointer-events:none; display:none; z-index:2}
@@ -1506,7 +1508,7 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
 .menu .mi[aria-disabled="true"]{color:var(--text-3); cursor:default}
 .menu .mi[aria-disabled="true"]:hover{background:none}
 .sc-btn.dis:hover{background:none; color:var(--text-2)}
-#clock{font-size:11.5px; color:var(--text-2)}
+#clock{font-size:11.5px; color:var(--text-2); white-space:nowrap}
 #srcPill{display:flex; align-items:center; gap:6px; font-size:11px; color:var(--text-2); padding:3px 9px; border-radius:999px; background:var(--surface-2); min-height:24px}
 #srcPill .dot{width:7px; height:7px; border-radius:50%; background:var(--text-3)}
 #srcPill.ok .dot{background:var(--ok)} #srcPill.bad .dot{background:var(--danger)}
@@ -2499,8 +2501,8 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 #dataBtn{border:1px solid var(--border); min-width:28px; justify-content:center; margin-left:5px}
 #dataBtn[aria-expanded="true"]{color:var(--accent-text); background:var(--selected); border-color:transparent}
 @media(min-width:700px) and (max-width:1160px){#dataBtn span{display:none}}
-@media(min-width:1024px) and (max-width:1119.98px),
-       (pointer:coarse) and (min-width:1240px) and (max-width:1319.98px){
+@media(min-width:1024px) and (max-width:1199.98px),
+       (pointer:coarse) and (min-width:1240px) and (max-width:1399.98px){
   #clock{display:none}
 }
 @media(max-width:360px){#dataBtn{margin-left:0} #dataBtn span{display:none}}

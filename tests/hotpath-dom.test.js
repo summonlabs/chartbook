@@ -980,11 +980,11 @@ export default function(t){
         a.ok(env.$("#tzBtn").dataset.tip.endsWith(". Dates on the time axis mark where the exchange's trading days start. A date alone is where that date's bars begin; "
                + "where trading days run over midnight in this zone (24-hour markets), the mark gives the date and the time it falls on"),
              "fix rounds 1-2: the tooltip says where the axis's dates sit, as the ticks follow it: " + env.$("#tzBtn").dataset.tip);
-        a.eq(env.$("#clock").textContent, "21:30:00 UTC", "clock");
+        a.eq(env.$("#clock").textContent, "19 Nov 2026 21:30:00 UTC", "clock");
         a.eq(env.$("#quoteBox").dataset.tip, "Last price as of Thu 19 Nov 21:00:01 UTC");
         a.eq(env.$("#qExt").children[3].textContent, "23:30", "the extended-hours time follows");
         T.setTimezone("exchange");
-        a.eq(env.$("#clock").textContent, "16:30:00 EST", "Exchange: the exchange's zone, at the case's own time");
+        a.eq(env.$("#clock").textContent, "19 Nov 2026 16:30:00 EST", "Exchange: the exchange's zone, at the case's own time");
         a.eq(env.$("#tzBtn").dataset.tip, "Time zone of the time axis, crosshair and legend: Exchange (America/New_York)");
       }finally{ state.timezone = tz0; Date.now = realNow; }
     });
