@@ -250,13 +250,31 @@ export default function(t){
     const lowY = pe.points[0].y, highY = pe.points[9].y;                 // 30.03 and 39.52
     a.ok(lowY > highY && pe.medianY < lowY && pe.medianY > highY, "y grows downward; the median between");
     a.eq(pe.from, "Jun 10, 2024"); a.eq(pe.to, "Nov 20, 2026");
-    a.ok(pe.aria.includes("now 38.15, median 37.00"), pe.aria);
+    a.ok(pe.aria.includes("to Nov 20, 2026, the last 38.15: median 37.00") && !pe.aria.includes("now"), pe.aria);
+    a.eq(pe.info, "Nov 20, 2026: 38.15 · median 37.00 · range 30.03 – 39.52 · 12 points", "no quote: Yahoo's last point, with its date");
     a.eq(median([3, 1, 2]), 2); a.eq(median([]), null);
     a.eq(peModel(parseTimeseries({ timeseries: { result: [{ meta: { type: [PE_TYPE] }, [PE_TYPE]: [{ asOfDate: "2026-01-02", reportedValue: { raw: -5 } }] }] } })), null,
          "a negative P/E (losses) is not a point");
     const one = peModel(parseTimeseries({ timeseries: { result: [{ meta: { type: [PE_TYPE] }, [PE_TYPE]: [{ asOfDate: "2026-01-02", reportedValue: { raw: 20 } }] }] } }));
     a.eq(one.count, 1); a.eq(one.points[0].x, 50); a.eq(one.medianY, one.last.y);
     a.eq(peModel(parseTimeseries(null)), null);
+  });
+
+  t.test("2026-12-15: today's trailing P/E (the key-stats strip's) ends the line and heads it; Yahoo's last point keeps its own date (SNDK: 23.59 on Sep 30, 2026 against 5.26 today)", a => {
+    const pts = rows => rows.map(([d, v]) => ({ asOfDate: d, periodType: "3M", reportedValue: { raw: v } }));
+    const sndk = parseTimeseries({ timeseries: { result: [{ meta: { symbol: ["SNDK"], type: [PE_QUARTER_TYPE] }, timestamp: [],
+      [PE_QUARTER_TYPE]: pts([["2025-03-31", 14.924765], ["2026-06-30", 77.707792], ["2026-09-30", 23.58853]]) }] } });
+    const at = Date.UTC(2026, 11, 15, 22, 42), m = peModel(sndk, { value: 5.258951, at });
+    a.eq(m.last.text, "5.26", "the headline is the strip's figure"); a.eq(m.last.now, true); a.eq(m.count, 3, "Yahoo's points");
+    a.eq(m.points.length, 4); a.eq(m.points[3].x, 100); a.eq(m.points[0].x, 0); a.eq(m.to, "Now"); a.eq(m.from, "Mar 31, 2025");
+    a.ok(m.points[3].y > m.points[0].y && m.points[3].y < 100, "below every point, inside the box");
+    a.eq(m.info, "Now 5.26 · Sep 30, 2026: 23.59 · median 23.59 · range 14.92 – 77.71 · 3 points");
+    a.ok(m.aria.startsWith("Trailing P/E now 5.26; 3 points from Mar 31, 2025 to Sep 30, 2026, the last 23.59"), m.aria);
+    a.eq(m.median, 23.58853, "the median of Yahoo's points only"); a.eq(m.rangeText, "14.92 – 77.71");
+    const old = peModel(sndk); a.eq(old.last.text, "23.59"); a.eq(old.last.now, false); a.eq(old.to, "Sep 30, 2026"); a.eq(old.points.length, 3);
+    a.eq(peModel(sndk, { value: null, at }).points.length, 3, "no quote yet: Yahoo's points only");
+    a.eq(peModel(sndk, { value: -3, at }).points.length, 3, "a loss has no P/E");
+    a.eq(peModel(sndk, { value: 5, at: Date.UTC(2026, 8, 30, 12) }).points.length, 3, "a quote of the last point's own day adds nothing");
   });
 
   t.test("final audit DOCS fix round 1: Yahoo's trailing P/E empty (as on 2026-12-03), the line comes from its quarter-end P/E; trailing points, when there are any, still win", a => {

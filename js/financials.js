@@ -389,7 +389,7 @@ function paintPe(m){
   setVar(r.medLabel, "--y", m.medianY);
   setText(r.medLabel, `median ${m.medianText}`);
   setText(r.a0, m.from); setText(r.a1, m.to);
-  setText(r.info, `Now ${m.last.text} · median ${m.medianText} · range ${m.rangeText} · ${m.count} points`);
+  setText(r.info, m.info);
 }
 function paintEarnings(e){
   const r = dom.earn;

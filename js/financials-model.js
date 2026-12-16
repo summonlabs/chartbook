@@ -211,26 +211,39 @@ export function median(vs){
 }
 /** The P/E line: points above 0 (a loss has no P/E) in a 0..100 box (x by date, y down), the
     median's y, the last point, the range and the words. null when there is no point. Final audit DOCS fix round 1:
-    Yahoo's trailing P/E points, else its quarter-end ones (PE_QUARTER_TYPE). */
-export function peModel(parsed){
+    Yahoo's trailing P/E points, else its quarter-end ones (PE_QUARTER_TYPE).
+    2026-12-15: `now` = {value, at (ms)} is today's trailing P/E, keyFigures().pe (the key-stats strip's figure: the
+    price over the last four quarters' EPS). It ends the line after Yahoo's dated points and is the headline and the
+    dot. Yahoo's last point is a quarter's end, never today: SNDK's was 23.59 on Sep 30, 2026 ($217.49 over the EPS
+    reported by then), shown as "Now" beside the strip's 5.26 ($82.25 over $15.64, the September quarter in). The
+    median and the range are those of Yahoo's points; the box takes today's in too. */
+export function peModel(parsed, now = null){
   const of = type => (parsed?.types?.[type] || []).filter(p => p.value > 0);
   const trailing = of(PE_TYPE), pts = trailing.length ? trailing : of(PE_QUARTER_TYPE);
   if(!pts.length) return null;
   const vals = pts.map(p => p.value), med = median(vals);
   const lo = Math.min(...vals), hi = Math.max(...vals);
-  const d0 = dayNum(pts[0].end), d1 = dayNum(pts[pts.length - 1].end);
-  const pad = (hi - lo) * 0.12 || Math.max(hi * 0.05, 0.5);
-  const top = hi + pad, bot = lo - pad;
+  const last = pts[pts.length - 1], d0 = dayNum(pts[0].end), dLast = dayNum(last.end);
+  const nowDay = fin(now?.at) ? Math.floor(now.at / 86400000) : NaN;
+  const today = fin(now?.value) && now.value > 0 && nowDay > dLast ? { value: now.value, day: nowDay } : null;
+  const d1 = today ? today.day : dLast;
+  const bLo = today ? Math.min(lo, today.value) : lo, bHi = today ? Math.max(hi, today.value) : hi;
+  const pad = (bHi - bLo) * 0.12 || Math.max(bHi * 0.05, 0.5);
+  const top = bHi + pad, bot = bLo - pad;
   const y = v => round4((top - v) / (top - bot) * 100);
   const x = d => d1 > d0 ? round4((d - d0) / (d1 - d0) * 100) : 50;
   const xy = pts.map(p => ({ x: x(dayNum(p.end)), y: y(p.value) }));
-  const last = pts[pts.length - 1];
+  if(today) xy.push({ x: x(today.day), y: y(today.value) });
+  const lastText = fmtNum(last.value, 2), lastDay = longDay(last.end), medText = fmtNum(med, 2);
+  const head = today ? { ...xy[xy.length - 1], value: today.value, text: fmtNum(today.value, 2), end: null, now: true }
+                     : { ...xy[xy.length - 1], value: last.value, text: lastText, end: last.end, now: false };
   return {
     points: xy, line: xy.map(p => `${p.x},${p.y}`).join(" "), medianY: y(med),
-    last: { ...xy[xy.length - 1], value: last.value, text: fmtNum(last.value, 2), end: last.end },
-    median: med, medianText: fmtNum(med, 2), lo, hi, rangeText: `${fmtNum(lo, 2)} – ${fmtNum(hi, 2)}`,
-    from: longDay(pts[0].end), to: longDay(last.end), count: pts.length,
-    aria: `Trailing P/E, ${pts.length} points from ${longDay(pts[0].end)} to ${longDay(last.end)}: now ${fmtNum(last.value, 2)}, median ${fmtNum(med, 2)}, range ${fmtNum(lo, 2)} to ${fmtNum(hi, 2)}`,
+    last: head,
+    median: med, medianText: medText, lo, hi, rangeText: `${fmtNum(lo, 2)} – ${fmtNum(hi, 2)}`,
+    from: longDay(pts[0].end), to: today ? "Now" : lastDay, count: pts.length,
+    info: (today ? `Now ${head.text} · ` : "") + `${lastDay}: ${lastText} · median ${medText} · range ${fmtNum(lo, 2)} – ${fmtNum(hi, 2)} · ${pts.length} points`,
+    aria: `Trailing P/E${today ? ` now ${head.text}` : ""}; ${pts.length} points from ${longDay(pts[0].end)} to ${lastDay}, the last ${lastText}: median ${medText}, range ${fmtNum(lo, 2)} to ${fmtNum(hi, 2)}`,
   };
 }
 
@@ -434,7 +447,7 @@ export function finModel(src){
     sym, period, status: ts.status, notes, sub,
     title: sym ? (s.name ? `${sym} · ${s.name}` : sym) : "",
     loading: ts.status === "pending" ? "Loading…" : "",
-    charts, pe: parsed ? peModel(parsed) : null,
+    charts, pe: parsed ? peModel(parsed, fin(f.pe) ? { value: f.pe, at: fin(s.now) ? s.now : Date.now() } : null) : null,
     earnings: { status: sm.status, note: sumNote || (mods && !earnRows.length ? "Yahoo has no earnings history for it." : ""), rows: earnRows, next },
     analysts: { status: sm.status, note: sumNote || (mods && !trend.length && !target && !upgrades.length ? "No analyst coverage in Yahoo's data." : ""),
                 rating, trend, target, upgrades },
