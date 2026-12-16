@@ -310,3 +310,12 @@ export function fitBounds(b, scr){
   const x = Math.min(Math.max(b.x, L), L + W - w), y = Math.min(Math.max(b.y, T), T + H - h);
   return { x, y, w, h };
 }
+
+/** A link's address that the default browser should open from the app's own window: http(s) on
+    another origin. null for the app's own pages and anything else (javascript:, blob:, mailto:). */
+export function outsideLink(href, origin){
+  let u;
+  try{ u = new URL(href); }catch{ return null; }
+  if(u.protocol !== "http:" && u.protocol !== "https:") return null;
+  return u.origin === origin ? null : u.href;
+}

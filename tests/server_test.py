@@ -3466,6 +3466,70 @@ class LiveAccess(unittest.TestCase):
 
 
 
+class LiveOpenLink(unittest.TestCase):
+    """Local: POST /api/open-link {url, background} from an app window opens the address in the
+    default browser (server/links.py). Guarded like /api/window; only http(s) addresses with a host
+    are opened. CHARTDESK_TEST_OPEN_LOG makes links.open_link write the address down instead."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stub, cls.base = start_stub()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.stub.shutdown()
+        cls.stub.server_close()
+
+    def test_outside_url(self):
+        from server import links
+        self.assertEqual(links.outside_url("https://www.sec.gov/x?y=1#z"), "https://www.sec.gov/x?y=1#z")
+        self.assertEqual(links.outside_url("http://example.com"), "http://example.com")
+        for bad in ("file:///C:/Windows/notepad.exe", "javascript:alert(1)", "https://", "C:\\x.exe",
+                    " https://a.b", "https://a.b/\nx", "https://a.b/\x7f", "https://[bad/", 5, None,
+                    "https://a.b/" + "x" * links.MAX_URL):
+            self.assertIsNone(links.outside_url(bad), bad)
+
+    def test_guard_bad_bodies_and_opening(self):
+        log = os.path.join(scratch_dir(), "opened.txt")
+        before = os.environ.get("CHARTDESK_TEST_OPEN_LOG")
+        os.environ["CHARTDESK_TEST_OPEN_LOG"] = log
+        httpd = start_app_server(ROOT, self.base)
+        port = httpd.server_address[1]
+        good = {"X-ChartDesk": "1", "Content-Type": "application/json"}
+
+        def ask(body, headers=good):
+            return LiveShutdown.req(port, "POST", "/api/open-link", headers,
+                                    body=body if isinstance(body, bytes) else json.dumps(body).encode())
+        try:
+            self.assertEqual(ask({"url": "https://example.com/a"}, headers={})[0].status, 403)
+            self.assertEqual(LiveShutdown.req(port, "GET", "/api/open-link", {"X-ChartDesk": "1"})[0].status, 405)
+            for bad in ({"url": "file:///C:/Windows/notepad.exe"}, {"url": "javascript:alert(1)"}, {},
+                        {"url": "https://example.com", "background": "yes"}, ["https://example.com"], b"{"):
+                self.assertEqual(ask(bad)[0].status, 400, bad)
+            r, b = ask({"url": "https://example.com/a"})
+            self.assertEqual((r.status, json.loads(b)), (200, {"ok": True}))
+            r, _ = ask({"url": "https://example.com/b", "background": True})
+            self.assertEqual(r.status, 200)
+            with open(log, encoding="utf-8") as f:
+                self.assertEqual(f.read().splitlines(), ["https://example.com/a", "background https://example.com/b"])
+        finally:
+            httpd.shutdown(); httpd.server_close()
+            if before is None:
+                os.environ.pop("CHARTDESK_TEST_OPEN_LOG", None)
+            else:
+                os.environ["CHARTDESK_TEST_OPEN_LOG"] = before
+
+    @unittest.skipUnless(os.name == "nt", "Windows")
+    def test_default_browser_is_found_without_raising_anything(self):
+        """Reads only: the default browser's program and its front window (nothing is opened or
+        brought forward)."""
+        from server import links
+        w = links._Win.get()
+        exe = w.default_browser()
+        self.assertTrue(exe and os.path.isfile(exe), exe)
+        w.front_window_of(exe, skip=w.foreground())        # runs; None when the browser is not open
+
+
 class LiveWindowPresence(unittest.TestCase):
     """Local (close-with-app): POST /api/window {id, state}. Guarded like /api/shutdown; without
     --close-with-app the server only takes note; with it, it stops once the last window closed and

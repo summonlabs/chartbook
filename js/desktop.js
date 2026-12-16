@@ -29,7 +29,7 @@ import { storeApi, STORE_HEADERS } from "./sync.js";
 import { modalOpened, modalClosed, trapTab } from "./modal.js";
 import { appWindowState, APP_SESSION_KEY, detectBrowser, detectOs, installHelp, createdText,
          removedText, existingText, hasShortcut, madeAlready, shortcutError, shortcutCopy, pythonNote,
-         desktopOffer, WINDOW_BOUNDS_KEY, parseBounds, fitBounds } from "./desktop-logic.js";
+         desktopOffer, WINDOW_BOUNDS_KEY, parseBounds, fitBounds, outsideLink } from "./desktop-logic.js";
 
 const ROUTE = "/api/desktop-shortcut";
 const STANDALONE_QUERIES = ["(display-mode: standalone)", "(display-mode: window-controls-overlay)",
@@ -128,6 +128,31 @@ export function initWindowPresence(){
   say("open");
   window.addEventListener("pagehide", () => say("close"));
   window.addEventListener("pageshow", e => { if(e.persisted) say("open"); });
+}
+
+/* ---------------- local: outside links ----------------
+   In the app's own window a link to another site (News, filings, credits) opens in the default
+   browser: the server opens it (POST /api/open-link, server/links.py), so it does not open in the
+   browser the window runs in. Ctrl or the middle button asks for a background tab. A browser tab
+   keeps its own link handling, and if the server cannot open it the link opens as before. */
+const LINK_ROUTE = "/api/open-link";
+export function initOutsideLinks(){
+  const take = e => {
+    if(!mode.inApp || e.defaultPrevented) return;
+    if(e.type === "click" ? e.button !== 0 : e.button !== 1) return;
+    const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+    const url = a ? outsideLink(a.href, location.origin) : null;
+    if(!url) return;
+    e.preventDefault();
+    const background = e.type === "auxclick" || e.ctrlKey || e.metaKey;
+    fetch(LINK_ROUTE, { method: "POST", cache: "no-store",
+      headers: { ...STORE_HEADERS, "Content-Type": "application/json" },
+      body: JSON.stringify({ url, background }) })
+      .then(r => { if(!r.ok) throw new Error(String(r.status)); })
+      .catch(() => { window.open(url, "_blank", "noopener"); });
+  };
+  document.addEventListener("click", take, true);
+  document.addEventListener("auxclick", take, true);
 }
 
 function setMode(st){

@@ -1,7 +1,7 @@
 /* Item 53: js/desktop-logic.js ("Get the desktop app" rules). Runs in Node and in the browser. */
 import { appWindowState, detectBrowser, detectOs, installHelp, createdText, removedText, existingText,
          hasShortcut, madeAlready, shortcutError, shortcutCopy, pythonNote, desktopOffer, PYTHON_MAC_URL,
-         parseBounds, fitBounds } from "../js/desktop-logic.js";
+         parseBounds, fitBounds, outsideLink } from "../js/desktop-logic.js";
 
 // real user-agent strings (desktop, 2025-2026 versions) and their UA-CH brands
 const UA = {
@@ -275,5 +275,17 @@ export default function(t){
     assert.eq(JSON.stringify(fitBounds({ x: 3000, y: 500, w: 1400, h: 900 }, scr)), '{"x":520,"y":140,"w":1400,"h":900}');
     assert.eq(JSON.stringify(fitBounds({ x: -50, y: -20, w: 2600, h: 1400 }, scr)), '{"x":0,"y":0,"w":1920,"h":1040}');
     assert.eq(fitBounds(null, scr), null);
+  });
+
+  t.test("outside links: http(s) on another origin go to the default browser; the app's own pages and other schemes do not", assert => {
+    const app = "http://127.0.0.1:8086";
+    assert.eq(outsideLink("https://www.sec.gov/cgi-bin/browse-edgar?CIK=AAPL", app), "https://www.sec.gov/cgi-bin/browse-edgar?CIK=AAPL");
+    assert.eq(outsideLink("http://example.com", app), "http://example.com/");
+    assert.eq(outsideLink("http://127.0.0.1:8086/?app=1", app), null);
+    assert.eq(outsideLink("http://127.0.0.1:9999/", app), "http://127.0.0.1:9999/");
+    assert.eq(outsideLink("javascript:alert(1)", app), null);
+    assert.eq(outsideLink("mailto:a@b.c", app), null);
+    assert.eq(outsideLink("blob:http://127.0.0.1:8086/x", app), null);
+    assert.eq(outsideLink("not a url", app), null);
   });
 }

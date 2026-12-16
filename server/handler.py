@@ -19,7 +19,7 @@ import time
 import traceback
 import urllib.parse
 
-from . import access
+from . import access, links
 from .guards import (APP_CSP, DATA_CSP, FRAME_OPTIONS, canonical_url, classify_host, cross_site_blocked,
                      localhost_move_page, state_change_allowed, static_file_allowed,
                      static_path_allowed, wants_move_page, yahoo_path_allowed)
@@ -36,6 +36,8 @@ SHUTDOWN_PATH = "/api/shutdown"        # final audit STOP: POST stops this serve
 WINDOW_PATH = "/api/window"            # local: POST {id, state: open|close} from each app window (close-with-app)
 WINDOW_GRACE_S = 10.0                  # local: the last window closed this long ago, none reopened: stop
 WINDOW_MAX_BODY = 256
+LINK_PATH = "/api/open-link"           # local: POST {url, background} from an app window: the default browser opens it
+LINK_MAX_BODY = 4096
 CLOSE_WAIT_S = 2.0                     # server_close waits at most this long for the handler threads
 STOPPING_BODY = b'{"error": "stopping", "detail": "ChartDesk was stopped from the app"}'
 
@@ -46,6 +48,10 @@ def is_shutdown_path(path):
 
 def is_window_path(path):
     return path == WINDOW_PATH
+
+
+def is_link_path(path):
+    return path == LINK_PATH
 
 
 def linger(sock, seconds=LINGER_S, max_bytes=LINGER_BYTES, clock=time.monotonic):
@@ -198,6 +204,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.shutdown_request_route()    # guarded, then 405 (POST only)
             if is_window_path(urllib.parse.urlsplit(self.path).path):
                 return self.window_request_route()      # guarded, then 405 (POST only)
+            if is_link_path(urllib.parse.urlsplit(self.path).path):
+                return self.link_request_route()        # guarded, then 405 (POST only)
             if access.is_access_path(urllib.parse.urlsplit(self.path).path):
                 return self.access_request()            # guarded, then 405 (POST only)
             return self.api_get()
@@ -219,6 +227,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.shutdown_request_route()
         if self.is_api_path() and is_window_path(urllib.parse.urlsplit(self.path).path):
             return self.window_request_route()
+        if self.is_api_path() and is_link_path(urllib.parse.urlsplit(self.path).path):
+            return self.link_request_route()
         if self.is_api_path() and access.is_access_path(urllib.parse.urlsplit(self.path).path):
             return self.access_request()
         if self.is_data_path():
@@ -235,8 +245,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def other_method(self):
         """PUT/POST/DELETE/PATCH/OPTIONS: only the user-data and key routes (item 10), the
-        desktop-shortcut route (item 53) and POST /api/shutdown (final audit STOP) accept any of
-        them, always behind state_change_allowed(); everything else is 405."""
+        desktop-shortcut route (item 53), POST /api/shutdown (final audit STOP), /api/window and
+        /api/open-link accept any of them, always behind state_change_allowed(); everything else
+        is 405."""
         if self.is_api_path() and is_store_path(urllib.parse.urlsplit(self.path).path):
             return self.store_request()
         if self.is_api_path() and is_desktop_path(urllib.parse.urlsplit(self.path).path):
@@ -245,6 +256,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.shutdown_request_route()
         if self.is_api_path() and is_window_path(urllib.parse.urlsplit(self.path).path):
             return self.window_request_route()
+        if self.is_api_path() and is_link_path(urllib.parse.urlsplit(self.path).path):
+            return self.link_request_route()
         if self.is_api_path() and access.is_access_path(urllib.parse.urlsplit(self.path).path):
             return self.access_request()
         return self.method_not_allowed()
@@ -399,6 +412,39 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             seen(wid, state)
         out = {"ok": True, "closeWithApp": bool(getattr(self.server, "close_with_app", False))}
         self.send_bytes(200, json.dumps(out).encode("utf-8"), JSON_CT, no_store)
+
+    # ---- POST /api/open-link (local: outside links in the default browser) ----------------------
+    def link_request_route(self):
+        """An app window's link to another site: {"url": "https://...", "background": false}. The
+        default browser opens it (server/links.py), not the browser the window runs in. The same
+        guard as POST /api/window; only http(s) addresses are opened."""
+        parts = urllib.parse.urlsplit(self.path)
+        no_store = {"Cache-Control": "no-store"}
+        if not state_change_allowed(self.headers, self.port):
+            self.drop_unread_body()
+            return self.send_json_error(403, "refused (header X-ChartDesk: 1, same origin)", no_store)
+        if self.locked():
+            return
+        if self.command != "POST":
+            self.drop_unread_body()
+            return self.send_json_error(405, "method not allowed", {"Allow": "POST", **no_store})
+        body = self.read_body(LINK_MAX_BODY, parts.path)
+        if body is None:
+            return
+        try:
+            msg = json.loads(body.decode("utf-8"))
+            url = links.outside_url(msg["url"])
+            background = msg.get("background", False)
+            if url is None or not isinstance(background, bool):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, AttributeError, UnicodeDecodeError):
+            return self.send_bytes(400, b'{"error": "bad_request", "detail": "send {url: an http(s) address, background}"}',
+                                   JSON_CT, no_store)
+        try:
+            links.open_link(url, background)
+        except OSError as e:
+            return self.send_json_error(502, "the default browser did not open it: " + str(e), no_store)
+        self.send_bytes(200, b'{"ok": true}', JSON_CT, no_store)
 
     def drop_unread_body(self):
         if self.headers.get("Content-Length", "0") != "0" or self.headers.get("Transfer-Encoding"):

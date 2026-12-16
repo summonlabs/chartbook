@@ -81,7 +81,7 @@ import { initIndSettings, isIndSettingsOpen, cancelIndSettings } from "./ind-set
 import { initVolumeProfile } from "./volume-profile.js";                                       // item 36 part 2
 import { initAnchorTool } from "./avwap-tool.js";                                              // item 36 part 2
 import { captureInstallPrompt, initAppMode, appMode, initDesktop, isDesktopOpen, closeDesktopDialog,
-         registerOfflineWorker, initWindowPresence } from "./desktop.js";
+         registerOfflineWorker, initWindowPresence, initOutsideLinks } from "./desktop.js";
 import { initStream } from "./stream.js";                                                    // item 26
 
 const VIEW_KEYS = ["symbol", "interval", "range", "type", "scaleLog", "scalePct", "scaleIdx", "scaleInvert", "scaleLock", "fredLog", "totalReturn", "prepost", "watchOpen", "legendCollapsed",
@@ -337,6 +337,7 @@ async function boot(){
   startPolling();
   initSettings();
   initDesktop();                        // item 53: "Get the desktop app" (hidden in the app window)
+  initOutsideLinks();                   // local: the app window's outside links in the default browser
   setThemeAttrs();                      // item 42: data-theme + data-scheme on <html>
   renderSymbolButton();                 // item 43 fix round 1: text and badges together
   // item 44: the sidebar's tabs (only the ones whose feature exists; later items register theirs
