@@ -165,6 +165,15 @@ export const fetchTrending = (count, opts) => call(trendingReq(count), opts);
 /** Item 25: a FRED series: {data: rows ({date, value | null}, ascending; shared, never to be changed), cache, age, source,
     at (ms: when FRED sent it)}. The local server handles any optional key. Fresh data is held for 6 h. */
 export const fetchFred = (id, opts) => call({ fred: id }, opts);
+/** 2026-12-15: ask the server to load these FRED series all at once (server/api.py fred_warm) before the Macro tab
+    asks for them one by one; nothing waits for its answer (an older server's 404 included). */
+export function warmFredServer(ids){
+  if(!ids || !ids.length || typeof fetch !== "function") return;
+  try{
+    Promise.resolve(fetch("/api/fredwarm?ids=" + ids.map(encodeURIComponent).join(","), { headers: { ...storeHeaders }, redirect: "error", cache: "no-store" }))
+      .then(r => r && typeof r.text === "function" ? r.text() : null).catch(() => {});
+  }catch(e){ /* nobody waits for it */ }
+}
 /** Is `id` held (asked less than 6 h ago)? / What is kept of it, held or not: {rows, at, fresh} | null. */
 export const fredHeld = id => fredStore.fresh(id);
 export const peekFred = id => fredStore.peek(id);

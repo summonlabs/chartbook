@@ -12900,7 +12900,7 @@ async function macroPage(fn){
       now = end; await drain();
     } };
     // FRED by id: opt.rows(id) -> rows | {status}; opt.headers(id) -> {cache, age}
-    const asked = [], other = [], at = [], opt = { headers: () => ({}), hold: null,
+    const asked = [], other = [], at = [], warm = [], opt = { headers: () => ({}), hold: null,
       rows: id => id === "CPIAUCSL" ? TM.monthly("2024-10", Array.from({ length: 25 }, (_, i) => i === 12 ? null : 300 + i))
         : id === "UNRATE" ? TM.monthly("2024-10", Array.from({ length: 25 }, (_, i) => i === 12 ? null : 4 + (i % 5) / 10))
         : id === "ZZZ9" ? { status: 404 } : /^(DGS|T10|DFF)/.test(id) ? TM.business("2025-06-02", "2026-11-23", (d, i) => Math.round((id.length + (i % 40) / 100) * 100) / 100, ["2026-11-11"]) : { status: 404 } };
@@ -12918,6 +12918,7 @@ async function macroPage(fn){
           return Number.isInteger(r?.status) ? reply(r.status, { error: r.error || "upstream_error", detail: "FRED answered with an error" }) : reply(200, r, { "X-CD-Cache": h.cache || "miss", "X-CD-Age": String(h.age ?? 0) });
         }finally{ flying--; }
       }
+      if(u.pathname === "/api/fredwarm"){ warm.push(u.searchParams.get("ids")); return reply(202, { ok: true }); }
       other.push(u.pathname + u.search);
       if(u.pathname === "/api/chart") return reply(200, env.chart(u.searchParams) || { chart: { result: null, error: { code: "Not Found" } } });
       return reply(404, { error: "not_found" });
@@ -12933,7 +12934,7 @@ async function macroPage(fn){
     const seen = async () => { for(const f of env.dom.doc.listeners.visibilitychange || []) f({}); await drain(); };
     // a load has landed: the requests it waited for (the switch's settle), the chart's frames
     const land = async () => { await clock.advance(1000); a25(!Lo.chartView().busy); RAF.flush(); };
-    await fn({ land, env, clock, asked, at, other, opt, drain, tab, sec, text, seen, SB, MC, MM, FM, API, Lo, T, TM, S, mk,
+    await fn({ land, env, clock, asked, at, other, warm, opt, drain, tab, sec, text, seen, SB, MC, MM, FM, API, Lo, T, TM, S, mk,
       start(){ SB.registerSidebarTab({ id: "watch", label: "Watchlist", icon: "", order: 0, panel: env.$("#watch") }); MC.initMacro(); SB.initSidebar(); } });
   }); }finally{
     Date.now = realNow; state.prefs = kept.prefs;
@@ -12943,10 +12944,11 @@ async function macroPage(fn){
 }
 function item25(t){
   t.test("item 25: the Macro tab: nothing asked until it is seen; then each of the twelve series once, one at a time and spaced; its figures, units and dates; an unchanged repaint writes nothing; shown again within six hours nothing is asked", async a => {
-    await macroPage(async ({ env, clock, asked, at, other, opt, tab, sec, text, SB, MC, MM, start, seen, drain }) => {
-      start(); await clock.advance(60000); a.eq(asked.length, 0, "the Watchlist is shown"); a.eq(tab().children.length, 0, "not even mounted");
+    await macroPage(async ({ env, clock, asked, at, other, warm, opt, tab, sec, text, SB, MC, MM, start, seen, drain }) => {
+      start(); await clock.advance(60000); a.eq(asked.length, 0, "the Watchlist is shown"); a.eq(tab().children.length, 0, "not even mounted"); a.eq(warm.length, 0);
       a.eq(SB.listSidebarTabs().map(x => x.id).join(), "watch,macro"); const all = SB.allSidebarTabs(); a.eq(all[all.length - 1].id, "macro", "after every other tab: no Alt+digit moves");
-      SB.selectTab("macro"); await drain(); a.eq(asked.length, 1, "the first at once"); a.eq(text("ff", "mc-note"), "Loading…"); a.ok(sec("ff").querySelector(".mc-chart").hidden, "no empty chart"); a.eq(tab().querySelector(".mc-src").children.at(-1).textContent, "Loading…");
+      SB.selectTab("macro"); await drain(); a.eq(asked.length, 1, "the first at once");
+      a.eq(warm.join("|"), MM.MACRO_IDS.join(), "2026-12-15: the server is first asked to load all twelve at once"); a.eq(text("ff", "mc-note"), "Loading…"); a.ok(sec("ff").querySelector(".mc-chart").hidden, "no empty chart"); a.eq(tab().querySelector(".mc-src").children.at(-1).textContent, "Loading…");
       await clock.advance(MM.GAP_MS - 1); a.eq(asked.length, 1); await clock.advance(1); a.eq(asked.length, 2, "the next one a quarter of a second later");
       await clock.advance(10000); a.eq(asked.join(), MM.MACRO_IDS.join(), "each once, in order"); a.eq(opt.most, 1, "never two at a time"); a.ok(at.every((x, i) => !i || x - at[i - 1] >= MM.GAP_MS));
       a.eq(other.length, 0, "nothing else is asked"); a.eq(MC.macroStats.asks, 12);
@@ -12970,6 +12972,7 @@ function item25(t){
       // not seen: nothing, however long
       SB.setSidebarOpen(false); await clock.advance(13 * 3600e3); a.eq(asked.length, 24, "the sidebar is closed"); env.dom.doc.hidden = true; SB.setSidebarOpen(true); await seen(); await clock.advance(60000); a.eq(asked.length, 24, "the page is hidden");
       env.dom.doc.hidden = false; await seen(); await clock.advance(10000); a.eq(asked.length, 36, "seen again");
+      a.eq(warm.length, 2, "seen again with every series due: all at once again"); a.eq(warm[1], MM.MACRO_IDS.join());
       env.dom.doc.hidden = true; await seen(); await clock.advance(7 * 3600e3); a.eq(asked.length, 36); a.eq(MC.macroInfo().wakeAt, null, "no timer on a hidden page");
     });
   });
@@ -12999,10 +13002,11 @@ function item25(t){
       // back: everything again
       opt.rows = good; await clock.advance(120000); a.ok(MC.macroInfo().entries.every(e => e.status === "ok" && e.held));
     });
-    await macroPage(async ({ clock, asked, opt, tab, SB, MC, start, env, sec, drain }) => {
+    await macroPage(async ({ clock, asked, opt, tab, SB, MC, start, env, sec, drain, warm }) => {
       // nothing at all from the start
       const good = opt.rows; opt.rows = () => "down"; start(); SB.selectTab("macro"); await clock.advance(1000); a.eq(asked.length, 2, "two failures end the round"); a.ok(!tab().querySelector(".mc-empty").hidden, "and nothing is here: the empty state");
       await clock.advance(3600e3); a.eq(new Set(asked).size, 12, "they go round"); a.ok(asked.length <= 2 * 61 && asked.length >= 100, `an hour with nothing: ${asked.length}`);
+      a.eq(warm.length, 1, "2026-12-15: all at once only before the first failure");
       const box = tab().querySelector(".mc-empty"); a.ok(!box.hidden && tab().querySelector(".mc-body").hidden); a.eq(box.querySelector(".es-title").textContent, "Macro data isn't available");
       // its button asks at once; the figures take its place
       opt.rows = good; const n = asked.length; click(box.querySelector(".es-act")); await drain(); a.eq(asked.length, n + 1, "at once"); await clock.advance(10000); a.ok(box.hidden && !tab().querySelector(".mc-body").hidden); a.eq(asked.length, n + 12); a.ok(MC.macroInfo().entries.every(e => e.status === "ok")); void env; void sec;
@@ -13013,6 +13017,15 @@ function item25(t){
       start(); SB.selectTab("macro"); await clock.advance(600); a.ok(MC.macroInfo().entries[0].rows > 0 && MC.macroInfo().entries[0].status === "failed", "a stale copy counts as a failure");
       await clock.advance(20 * 60000); a.ok(text("unrate", "mc-val") !== "", "and is shown"); a.ok(asked.length < 70); opt.headers = () => ({}); await clock.advance(20 * 60000); const n = asked.length; await clock.advance(1800e3); a.eq(asked.length, n, "all held now; DFF is not asked again");
       a.eq(text("ff", "mc-note"), "FRED has no such series."); a.eq(asked.filter(x => x === "DFF").length, 1);
+    });
+  });
+
+  t.test("2026-12-15: the Macro tab's series that the server holds (its cache, or the load it started for all of them) follow each other with no gap, still one at a time", async a => {
+    await macroPage(async ({ clock, asked, at, warm, opt, SB, MM, start, drain }) => {
+      opt.headers = () => ({ cache: "hit", age: 5 });
+      start(); SB.selectTab("macro"); await drain(); await clock.advance(1);
+      a.eq(asked.join(), MM.MACRO_IDS.join(), "all twelve, in turn"); a.eq(opt.most, 1, "never two at a time"); a.ok(at.every(x => x === at[0]), "no gap");
+      a.eq(warm.length, 1);
     });
   });
 

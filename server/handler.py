@@ -453,7 +453,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not _ROUTE.fullmatch(route):
             return self.send_bytes(404, b'{"error": "unknown_route"}', JSON_CT, {"Cache-Control": "no-store"})
         try:
-            if route == "fred":
+            if route in ("fred", "fredwarm"):
                 allowed = (state_change_allowed(self.headers, self.port)
                            and access.token_ok(self.headers, self.app.token))
                 status, body, headers = self.app.handle(route, parts.query, allow_fred_key=allowed)

@@ -6,7 +6,7 @@ import { logOnFred } from "../js/state.js";
 import { cleanRows, lastValue, lastTwo, addDays, addMonths, fredFrequency, fredView, fredRange, fredDecimals, fredBars, rangeStart, fredAnswer, fredTitle, fredUnits,
          inPercent, fredKind, fredPage, obsWords, dayWords, barWords, fredResults, createFredStore, FRED_SERIES, FRED_OFF, FRED_SUGGEST_MAX, HOLD_MS, RETRY_MS } from "../js/fred-model.js";
 import { CURVE, MACRO_CHARTS, MACRO_IDS, MACRO_RANGES, valueOn, lastDayWithValue, curveModel, curveView, yearOverYear, cutRange, chartPoints, chartModel, figure, stepText,
-         stateOf, nextAsk, noneHere, GAP_MS, FAIL_MAX } from "../js/macro-model.js";
+         stateOf, nextAsk, noneHere, warmIds, GAP_MS, FAIL_MAX, WARM_GAP_MS } from "../js/macro-model.js";
 import { parseCandles, mergeLive, liveRangeFor } from "../js/candles.js";
 import { quoteFigures, pricePrec, fmtStep, fredChange, figuresChange, changeTone } from "../js/format.js";
 import { legendReadout, legendTitle, legendLayout } from "../js/legend-model.js";
@@ -418,7 +418,11 @@ export default function(t){
     E.set("A", { tried: 3000, status: "failed" }); E.set("B", { tried: 2000, status: "failed" }); E.set("C", { tried: 2500, status: "failed" }); a.eq(next(3000 + RETRY_MS).id, "B"); E.set("B", { tried: 3000 + RETRY_MS, status: "failed" }); a.eq(next(3000 + RETRY_MS).id, "C"); E.delete("A"); a.eq(next(3000 + RETRY_MS).id, "A", "never asked: first");
     const all = s => new Map(MACRO_IDS.map(id => [id, { status: s }])); a.ok(noneHere(all("failed"))); a.ok(!noneHere(all(null))); const one = all("failed"); one.set("DFF", { status: "failed", rows: [] }); a.ok(!noneHere(one), "one is here");
     const few = n => new Map(MACRO_IDS.slice(0, n).map(id => [id, { status: "failed" }])); a.ok(!noneHere(few(FAIL_MAX - 1))); a.ok(noneHere(few(FAIL_MAX)), "the round has ended with nothing");
-    a.eq(MACRO_IDS.join(), "DGS1MO,DGS3MO,DGS6MO,DGS1,DGS2,DGS5,DGS10,DGS30,T10Y2Y,DFF,CPIAUCSL,UNRATE", "the plan's series"); a.ok(GAP_MS > 0 && FAIL_MAX >= 1);
+    a.eq(MACRO_IDS.join(), "DGS1MO,DGS3MO,DGS6MO,DGS1,DGS2,DGS5,DGS10,DGS30,T10Y2Y,DFF,CPIAUCSL,UNRATE", "the plan's series");
+    // 2026-12-15: what the server is asked to load all at once: due now, not out, neither failed nor missing at FRED
+    const W = new Map([["B", { tried: 0, status: "ok", at: 0, inflight: true }], ["C", { tried: 1000, status: "failed" }], ["D", { tried: 1000, status: "nodata" }],
+                       ["E", { tried: 0, status: "ok", at: 0 }], ["F", { tried: 1000, status: "ok", at: 1000 }]]);
+    a.eq(warmIds([..."ABCDEF"], id => W.get(id) || null, id => id === "F", HOLD_MS + 500).join(), "A,E"); a.eq(WARM_GAP_MS, 60000); a.ok(GAP_MS > 0 && FAIL_MAX >= 1);
     a.eq(PREF_DEFAULTS.macroRange, "5y"); a.eq(normPrefs({ macroRange: "9y" }).macroRange, "5y"); a.eq(withPref(null, "macroRange", "max").macroRange, "max"); a.eq(defaultDoc().settings.macroRange, "5y");
   });
 

@@ -640,6 +640,24 @@ class CacheTests(unittest.TestCase):
 
 
 class RouteTests(unittest.TestCase):
+    def test_fred_warm_starts_every_series_at_once_and_their_requests_are_hits(self):
+        # 2026-12-15: FRED took about 10.5 s before its first byte per series, so the Macro tab's twelve one
+        # after another took two minutes. /api/fredwarm starts them all at once and answers at once.
+        app, fake, client, _ = make_app()
+        status, d, h = call(app, "fredwarm", "ids=DGS10,DGS2,DGS10")
+        self.assertEqual((status, d), (202, {"ok": True, "ids": ["DGS10", "DGS2"]}))
+        for t in threading.enumerate():
+            if t.name.startswith("fred-warm-"):
+                t.join(5)
+        def fred():
+            return sorted(u for u, _ in client.agents if "fredgraph" in u)
+        self.assertEqual(len(fred()), 2, fred())
+        for sid in ("DGS10", "DGS2"):
+            self.assertEqual(call(app, "fred", "id=" + sid)[2]["X-CD-Cache"], "hit", sid)
+        self.assertEqual(len(fred()), 2, "no second call")
+        for bad in ("", "ids=", "ids=DGS10;x", "id=DGS10", "ids=" + ",".join("S%d" % i for i in range(17))):
+            self.assertEqual(call(app, "fredwarm", bad)[0], 400, bad)
+
     def test_fred_only_complete_series_can_replace_history(self):
         clock = Clock()
         good = b"observation_date,DGS10\n2026-01-01,-0.5\n2026-01-02,.\n2026-01-03,0\n"

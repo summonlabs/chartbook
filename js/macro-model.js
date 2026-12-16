@@ -172,6 +172,15 @@ function dueAt(e, fresh, now){
   if(e.status === "nodata") return e.tried + HOLD_MS;
   return fresh ? Math.max(e.tried + RETRY_MS, (e.at ?? e.tried) + HOLD_MS) : Math.max(now, e.tried + RETRY_MS);
 }
+/** 2026-12-15: the series due now that are not out and have neither failed nor been missing at FRED: what the server
+    is asked to load all at once before the round (macro.js warmDue), at most once every WARM_GAP_MS. */
+export const WARM_GAP_MS = 60000;
+export function warmIds(ids, entryOf, freshOf, now){
+  return ids.filter(x => {
+    const e = entryOf(x);
+    return !(e && (e.inflight || e.status === "failed" || e.status === "nodata")) && dueAt(e, freshOf(x), now) <= now;
+  });
+}
 /** The series to ask now (of the due ones the one never asked, else the one asked longest ago, so that an outage's few
     requests go round) and when the next one is due: {id: string | null, wake: ms}. entryOf(id), freshOf(id). */
 export function nextAsk(ids, entryOf, freshOf, now){

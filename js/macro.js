@@ -6,14 +6,17 @@
    the main chart ("FRED:DGS10").
    Data: asked only while the tab is seen (selected, the sidebar open, the page visible), one request per series, one
    at a time GAP_MS apart (macro-model.js nextAsk), from api.js's store, which holds a series six hours and shares it
-   with the main chart. A failure is asked again a minute later; FAIL_MAX in a row end the round until then, so a
+   with the main chart. 2026-12-15: FRED took about 10.5 s before its first byte for each series, so twelve in turn
+   took two minutes. When two or more series are due and none has failed, the server is first asked to load them all
+   at once (warmDue, api.js warmFredServer); each request then joins its load or is a hit, and a hit is followed by
+   the next request with no gap. A failure is asked again a minute later; FAIL_MAX in a row end the round until then, so a
    server or a FRED that does not answer is asked once or twice a minute. What is held stays on screen meanwhile. One
    timer of the tab's own (the gap, the next retry, the six hours), dropped on onHide and when the page is hidden.
    Requests run on the channel "macro" (not a feed stream: the pill never moves).
    Hot path: every text, class and attribute is written only when it differs, a chart gets its points only when they
    changed. Every network string is written with textContent. */
 import { state } from "./state.js";
-import { fetchFred, fredHeld, peekFred, warmFred, isAbortError } from "./api.js";
+import { fetchFred, fredHeld, peekFred, warmFred, warmFredServer, isAbortError } from "./api.js";
 import { registerSidebarTab } from "./sidebar.js";
 import { setPref } from "./toolbar.js";
 import { setTip } from "./tooltip.js";
@@ -24,17 +27,17 @@ import { showChartView } from "./layout.js";
 import { createCurveChart, createMacroChart } from "./chart.js";
 import { fredPage, obsWords } from "./fred-model.js";
 import { clockAt } from "./staleness.js";
-import { MACRO_CHARTS, MACRO_IDS, MACRO_RANGES, CURVE, CURVE_DATES, GAP_MS, FAIL_MAX, chartModel, curveView, figure, nextAsk, noneHere, stateOf } from "./macro-model.js";
+import { MACRO_CHARTS, MACRO_IDS, MACRO_RANGES, CURVE, CURVE_DATES, GAP_MS, FAIL_MAX, WARM_GAP_MS, chartModel, curveView, figure, nextAsk, noneHere, stateOf, warmIds } from "./macro-model.js";
 
 const pageHidden = () => typeof document !== "undefined" && !!document.hidden;
 const range = () => normPrefs(state.prefs).macroRange;
 /** Measurement hook (tests, the checker): requests asked, paints, charts given points, timer wakes. */
-export const macroStats = { asks: 0, renders: 0, charts: 0, wakes: 0 };
+export const macroStats = { asks: 0, renders: 0, charts: 0, wakes: 0, warms: 0 };
 
 /* ---------------- data ---------------- */
 // series id -> {rows | null, at (ms: when FRED sent them), status: null | "ok" | "failed" | "nodata", tried, inflight}
 const entries = new Map();
-let started = false, shown = false, gapUntil = 0, pauseUntil = 0, failsInRow = 0, busy = false, visit = 0, warmed = false;
+let started = false, shown = false, gapUntil = 0, pauseUntil = 0, failsInRow = 0, busy = false, visit = 0, warmed = false, warmAt = -Infinity;
 /** A series' entry (one object for good, so an answer on its way finds it). What the chart's own request brought is
     the tab's too. */
 function entryOf(id){
@@ -53,7 +56,16 @@ function pump(now = Date.now()){
   const hold = Math.max(gapUntil, pauseUntil);
   if(now < hold){ arm(hold); return; }
   const n = nextAsk(MACRO_IDS, entryOf, fredHeld, now);
-  if(n.id) ask(n.id, now); else arm(n.wake);
+  if(n.id){ warmDue(now); ask(n.id, now); } else arm(n.wake);
+}
+/** The server loads every due series at once (see the header); not while any series has failed (an outage keeps to
+    its one or two requests a minute). */
+function warmDue(now){
+  if(now - warmAt < WARM_GAP_MS || MACRO_IDS.some(id => entryOf(id).status === "failed")) return;
+  const ids = warmIds(MACRO_IDS, entryOf, fredHeld, now);
+  if(ids.length < 2) return;
+  warmAt = now; macroStats.warms++;
+  warmFredServer(ids);
 }
 function ask(id, now){
   const e = entryOf(id);
@@ -62,7 +74,9 @@ function ask(id, now){
   macroStats.asks++;
   clearWake();
   const v = visit;
+  let hit = false;
   fetchFred(id, { channel: "macro" }).then(a => {
+    hit = a.cache === "hit";
     if(!e.rows || a.at >= (e.at ?? 0)){ e.rows = a.data; e.at = a.at; e.source = a.source; }
     e.status = a.cache === "stale" ? "failed" : "ok";       // FRED did not answer the server: its old copy, asked again
   }).catch(err => {
@@ -73,7 +87,7 @@ function ask(id, now){
     e.inflight = false; busy = false;
     const t = Date.now();
     failsInRow = e.status === "failed" ? failsInRow + 1 : 0;
-    gapUntil = t + GAP_MS;
+    gapUntil = t + (hit ? 0 : GAP_MS);                       // a hit cost FRED nothing
     if(failsInRow >= FAIL_MAX){ pauseUntil = e.tried + 60000; failsInRow = 0; }
     scheduleRender();
     pump(t);
@@ -281,7 +295,7 @@ export function macroInfo(){
 /** Tests: forget everything (a fresh page). */
 export function resetMacroForTests(){
   entries.clear(); clearWake();
-  started = false; shown = false; dom = null; busy = false; gapUntil = pauseUntil = failsInRow = 0; visit++;
+  started = false; shown = false; dom = null; busy = false; gapUntil = pauseUntil = failsInRow = 0; warmAt = -Infinity; visit++;
   if(renderTimer){ clearTimeout(renderTimer); renderTimer = null; }
   for(const k of Object.keys(macroStats)) macroStats[k] = 0;
 }

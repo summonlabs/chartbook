@@ -51,6 +51,7 @@ TTL_TRENDING = 300
 TTL_SIMILAR = 24 * 3600
 TTL_FRED = 6 * 3600
 FRED_CSV_TIMEOUT = 16.0   # a full public daily series can take longer than Yahoo's 8 s
+FRED_WARM_MAX = 16        # /api/fredwarm: the Macro tab's twelve, with room
 # SPARK: item 8 kept 15 s while the spark close was the watchlist price (polled every 30 s). Since
 # item 13 the prices come from /api/quote and spark draws the sparklines only (every 5 min), so
 # the plan's 60 s. Without a crumb the watchlist falls back to spark prices, which are then up to
@@ -897,6 +898,29 @@ class App:
             self.vlog(f"[no call]  {plan.route:<10} {note.get('status')}          {served.cache:<5} {plan.path}")
         return served
 
+    def fred_warm(self, qs, authorized):
+        """GET /api/fredwarm?ids=A,B (2026-12-15): start every series' load at once, each on a thread of its
+        own, and answer at once (202) with the ids taken. FRED took about 10.5 s before its first byte for
+        each series (checked 2026-12-15 with curl on the public CSV), so the Macro tab's twelve, asked one
+        after another, took two minutes; together they took 10.6 s. Each load is /api/fred's own
+        (serve_fred: its cache keys, its key rule), so the tab's request for a series joins the load in
+        flight (the cache's de-duplication) or is a hit."""
+        q = Query(qs, {"ids"})
+        ids = list(dict.fromkeys(s.strip() for s in q.v.get("ids", "").split(",") if s.strip()))
+        if not ids or len(ids) > FRED_WARM_MAX or not all(FRED_ID_RE.match(s) for s in ids):
+            raise BadRequest(f"ids: 1 to {FRED_WARM_MAX} FRED series ids, comma-separated")
+        now = self.clock()
+        for sid in ids:
+            threading.Thread(target=self._fred_warm_one, args=(r_fred("id=" + sid, now), authorized),
+                             name="fred-warm-" + sid, daemon=True).start()
+        return ids
+
+    def _fred_warm_one(self, plan, authorized):
+        try:
+            self.serve_fred(plan, authorized)
+        except Exception as e:  # noqa: BLE001 - nobody waits for it: the tab's own request sees a failure
+            self.vlog(f"[fredwarm]  {plan.path}: {type(e).__name__}")
+
     def serve_fred(self, plan, authorized):
         """Only unlocked app requests can use the stored key. Keep credentials out of
         Plans, logs, cache keys, exceptions and response bodies, including provider errors."""
@@ -934,6 +958,11 @@ class App:
         """GET /api/<route>?<qs> -> (status, body bytes, extra headers)."""
         if route == "health":
             return 200, json.dumps(self.health(qs)).encode("utf-8"), {}
+        if route == "fredwarm":
+            try:
+                return 202, json.dumps({"ok": True, "ids": self.fred_warm(qs, allow_fred_key)}).encode("utf-8"), {}
+            except BadRequest as e:
+                return 400, error_body("bad_request", str(e)), {}
         if perps:      # local addition: a perp (SNDKUSDC.P) in the request: server/hyperliquid.py answers it
             r = hl_handle(self, route, qs, lambda q2: self.handle(route, q2, perps=False))
             if r is not None:
