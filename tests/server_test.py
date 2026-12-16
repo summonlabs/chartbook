@@ -208,6 +208,11 @@ class PureGuards(unittest.TestCase):
         self.assertIn("script-src 'sha256-", csp)
         self.assertNotIn('"><x>', text)                       # the request path is escaped
         self.assertIn("http://127.0.0.1:8186/?q=&quot;&gt;&lt;x&gt;", text)
+        # the app's icon, from 127.0.0.1 only: a shortcut to the localhost address shows it
+        self.assertIn('<link rel="icon" href="http://127.0.0.1:8186/icons/chartdesk.svg" type="image/svg+xml">', text)
+        self.assertIn("img-src http://127.0.0.1:8186;", csp)
+        self.assertTrue(csp.startswith("default-src 'none';"))
+        self.assertIn('<img src="http://127.0.0.1:8186/icons/chartdesk.svg"', text)    # the load waits for it
 
 
 # ==== item 8: unit tests against an injected fake upstream (no sockets) =========================

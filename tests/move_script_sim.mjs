@@ -30,7 +30,12 @@ for(const v of input.visits){
   let replaced = null;
   const location = { port: u.port, pathname: u.pathname, search: u.search, hash: u.hash,
                      replace: x => { replaced = x; } };
-  vm.runInNewContext(input.script, { location, window: { localStorage: local } });
+  // the page's load and the 150 ms after it (server/guards.py MOVE_SCRIPT) run at once here
+  const loads = [];
+  vm.runInNewContext(input.script, { location, setTimeout: (f, ms) => { if(ms !== 150) throw new Error("wait " + ms); f(); },
+                                     window: { localStorage: local, addEventListener: (type, f) => { if(type === "load") loads.push(f); } } });
+  if(replaced !== null) throw new Error("moved before the page's load");
+  for(const f of loads) f();
   let result = null;
   if(replaced){
     const t = new URL(replaced);

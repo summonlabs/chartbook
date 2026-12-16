@@ -188,6 +188,9 @@ def static_file_allowed(fs_path, root):
 # document.referrer is this port's localhost origin, writes the keys it does not already have,
 # and only then records cd.carryDone there, after which later payloads are ignored.
 # cd.carriedTo127 is the flag an earlier build set on the localhost side; it is never carried.
+# Local: it moves on 150 ms after its load (the app's icon, which the page shows), not at once: Firefox loads a page's
+# icon in that page's process and cancels it when the page goes, so a page that leaves at once never has its icon
+# stored, and a New Tab shortcut or bookmark to localhost:<port> shows a letter in its place.
 MOVE_SCRIPT = (
     "(function(){var L='cd.carriedTo127',P='#cd-carry=',p=location.port,"
     "t='http://127.0.0.1'+(p?':'+p:'')+location.pathname+location.search,"
@@ -196,17 +199,23 @@ MOVE_SCRIPT = (
     "for(var i=0;i<s.length;i++){var x=s.key(i);"
     "if(x&&x.indexOf('cd.')===0&&x!==L){k[x]=s.getItem(x);n++;}}"
     "if(n)d=JSON.stringify({v:1,keys:k});}catch(e){}"
-    "location.replace(t+(d?P+encodeURIComponent(d):h));})();"
+    "var u=t+(d?P+encodeURIComponent(d):h);"
+    "window.addEventListener('load',function(){setTimeout(function(){location.replace(u);},150);});})();"
 )
 
 
 def localhost_move_page(port, path):
-    """(body bytes, CSP) for the carry-over page. Without JavaScript it still redirects."""
+    """(body bytes, CSP) for the carry-over page. Without JavaScript it still redirects.
+    Local: it names the app's icon on 127.0.0.1 (img-src allows that origin and nothing else), so the browser keeps the
+    icon for http://localhost:<port>/ as well: a shortcut or bookmark to that address shows it, not a letter."""
     target = html.escape(canonical_url(port, path), quote=True)
+    origin = server_origin(port)
     script_hash = base64.b64encode(hashlib.sha256(MOVE_SCRIPT.encode("utf-8")).digest()).decode()
     body = ("<!doctype html><html><head><meta charset=\"utf-8\"><title>ChartDesk</title>"
+            f"<link rel=\"icon\" href=\"{origin}/icons/chartdesk.svg\" type=\"image/svg+xml\">"
             f"<noscript><meta http-equiv=\"refresh\" content=\"0;url={target}\"></noscript>"
             f"<script>{MOVE_SCRIPT}</script></head>"
-            f"<body>Opening <a href=\"{target}\">ChartDesk</a>…</body></html>").encode("utf-8")
-    csp = f"default-src 'none'; script-src 'sha256-{script_hash}'; base-uri 'none'"
+            f"<body><img src=\"{origin}/icons/chartdesk.svg\" alt=\"\" width=\"32\" height=\"32\"> "
+            f"Opening <a href=\"{target}\">ChartDesk</a>…</body></html>").encode("utf-8")
+    csp = f"default-src 'none'; img-src {origin}; script-src 'sha256-{script_hash}'; base-uri 'none'"
     return body, csp
