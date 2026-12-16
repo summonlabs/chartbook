@@ -43,6 +43,7 @@ import { fetchTimeseries, isAbortError } from "./api.js";
 import { isFeedFailure } from "./staleness.js";
 import { registerSidebarTab } from "./sidebar.js";
 import { setPref } from "./toolbar.js";
+import { openResearch } from "./research.js";
 import { setTip } from "./tooltip.js";
 import { heldSummary, onSummary, summaryStatusFor } from "./keystats.js";
 import { heldQuote, onQuotes } from "./quote-store.js";
@@ -262,7 +263,10 @@ function mount(panel){
   // scrolling body itself takes focus: keyboard users scroll it with the arrow keys
   scroll.tabIndex = 0; scroll.setAttribute("role", "region"); scroll.setAttribute("aria-label", "Financial figures");
   const title = el("div", "dt-title"), name = el("b", "dt-name"), sub = el("span", "dt-sub");
-  title.append(name, sub);
+  // local: the Research drawer's statements, under the company's name (the header has no room beside Quarterly / Annual)
+  const all = el("button", "dt-link fn-all", "All statements ›"); all.type = "button"; all.addEventListener("click", () => openResearch("statements"));
+  setTip(all, "Ten years and more of statements, comparison, fair value and filings");
+  title.append(name, sub, all);
   const note = el("p", "dt-note"); note.setAttribute("role", "status"); note.hidden = true;
   const loading = el("p", "fn-small fn-loading"); loading.hidden = true;
   scroll.append(title, note, loading);

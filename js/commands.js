@@ -28,6 +28,7 @@ import { exportCsv, copyTsv } from "./export.js";                       // item 
 import { openExplorer } from "./explorer.js";
 import { stepWatchSymbol, watchReadOnly, addToWatch, isWatchMember } from "./watchlist.js";
 import { selectList, openListMenu as openWatchlistMenu, addToList } from "./watchlists.js";
+import { openResearch } from "./research.js";
 import { toggleWatchTable, isWatchTableOpen } from "./watch-table.js";
 import { activeOf } from "./watchlists-model.js";
 import { toggleSidebar, isSidebarOpenNow, sidebarMode, sidebarReturn, selectTab, selectedTab, allSidebarTabs, onSidebarTabsChange } from "./sidebar.js";
@@ -306,6 +307,11 @@ function registerPalette(){
   C("search.open", "Symbol", "Change symbol", () => openSearch("set"), { keywords: "open ticker" });
   C("search.local", "Symbol", "Search watchlist and saved symbols", () => openSearch("set","@"), { keywords:"local cache offline ticker find recently viewed" });
   C("watch.add", "Symbol", "Add a symbol to the watchlist", () => openSearch("add"), { when: () => !watchReadOnly() });
+  C("research.statements", "Research", "Financial statements", () => openResearch("statements"), { keywords: "income balance sheet cash flow sec 10-k annual quarterly" });   // local
+  C("research.compare", "Research", "Compare companies", () => openResearch("compare"), { keywords: "side by side ratios peers valuation growth margins debt" });
+  C("research.valuation", "Research", "Fair value", () => openResearch("valuation"), { keywords: "valuation dcf discounted cash flow intrinsic worth dividend model" });
+  C("research.filings", "Research", "Filings, insiders and owners", () => openResearch("filings"), { keywords: "sec 10-k 10-q 8-k form 4 insider institutions" });
+  C("research.screener", "Research", "Screen the US market", () => openResearch("screener"), { keywords: "screener fundamentals p/e margin growth roe debt dividend filter" });
   C("compare.add", "Chart", "Compare with a symbol", () => openSearch("compare"), { keywords: "overlay ratio" });
   C("compare.clear", "Chart", "Remove every compare symbol", () => clearCompares(), { when: () => cm().compares.length > 0 });
   C("image.copy", "Chart", "Copy the chart image", () => { copyChartImage(); }, { keys: ["Ctrl+Shift+S"], keywords: "screenshot clipboard png" });

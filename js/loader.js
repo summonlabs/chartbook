@@ -44,6 +44,7 @@ import { renderKeyStats, noteQuotes, noteQuoteFailed, keyStatsTick } from "./key
 import { performanceTick } from "./performance.js";      // item 14: the Performance tab follows the symbol and its live price
 import { financialsTick } from "./financials.js";        // item 15: the Financials tab follows the symbol (and its kind)
 import { newsTick } from "./news.js";                    // item 21: the News tab and the N markers follow the symbol
+import { researchTick } from "./research.js";            // local: the Research drawer follows the chart's symbol
 import { insightsTick } from "./insights.js";            // item 23: Auto levels / Analyst targets follow the bars on screen
 import { optionsTick } from "./options.js";              // item 24: the implied move's band follows the bars on screen
 import { portfolioTick } from "./portfolio.js";          // item 28: a held symbol's average cost, trades and P/L on the chart
@@ -684,6 +685,7 @@ function afterShown(inst, opts = {}){
     financialsTick();                                     // item 15: the rail follows the symbol's kind; the tab repaints while shown
   }
   newsTick();                                             // item 21: the N markers on these bars (the symbol's headlines)
+  researchTick();
   insightsTick();                                         // item 23: this symbol's levels / targets on its bars (asked when wanted)
   optionsTick();                                          // item 24: its implied move's band on its bars
   portfolioTick();                                        // item 28: its average cost, trades and P/L on these bars
@@ -1668,6 +1670,7 @@ function showSymbol(inst, sym, opts){
     financialsTick();                  // item 15: the Financials tab (its statements after a settle; off the rail for a non-stock)
   }
   newsTick();                          // item 21: the News tab (the new symbol's headlines after a settle)
+  researchTick();
   insightsTick();                      // item 23: the settle starts; the old symbol's lines stay on its bars until the new ones
   portfolioTick();                     // item 28: the new symbol's position (drawn only on its own bars)
   alertsTick();                        // item 30: the new symbol's alert levels (drawn only on its own bars)

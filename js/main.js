@@ -35,6 +35,7 @@ import { isPaletteOpen, onPaletteKey } from "./palette.js";
 import { isHelpOpen, closeHelp } from "./help-overlay.js";
 import { topModal } from "./modal.js";
 import { initWatchlists, watchlistsRemote } from "./watchlists.js";                // item 32
+import { initResearch } from "./research.js";                                        // local
 import { initWatchTable } from "./watch-table.js";                                  // item 32
 import { renderIntervalButtons, renderRangeButtons, renderTypeBtn,
          closeMenus, isMenuOpen, applyTheme, followThemeColor, renderTrBtn, showTotalReturn,
@@ -362,6 +363,7 @@ async function boot(){
   initMacro();                          // item 25: the Macro tab (order 90)
   initStream();                         // item 26: the Coinbase stream for a crypto chart (Settings > Data row; opened once its bars are shown)
   initWatchlists();                     // item 32: the list picker, a row's menu, the first-run sections
+  initResearch();                       // local: statements, comparison, valuation, filings, screener (the bottom drawer)
   initWatchTable();                     // item 32: the table / heatmap view (the bottom drawer)
   presentSidebar();                     // item 25 fix round 1: docked, overlay or the phone's view, before the saved tab is shown (a tab asks for its data when it is)
   initSidebar();

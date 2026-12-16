@@ -42,6 +42,11 @@ export function quoteReq(symbols){
 export function summaryReq(symbol, modules){
   return { api: `summary?symbol=${enc(symbol)}&modules=${modules.map(enc).join(",")}`, yahoo: null };
 }
+/** Local: the SEC's statements and filings of a company, and the fundamental screener (server/sec.py; /api only). */
+export const companyReq = symbol => ({ api: `company?symbol=${enc(symbol)}`, yahoo: null });
+export const filingsReq = symbol => ({ api: `filings?symbol=${enc(symbol)}`, yahoo: null });
+export const screenReq = ({ f = "", sector = "", sort = "mcap", dir = "desc", offset = 0 } = {}) =>
+  ({ api: `screen?f=${enc(f)}&sector=${enc(sector)}&sort=${enc(sort)}&dir=${enc(dir)}&offset=${offset}`, yahoo: null });
 /** Item 15: fundamentals-timeseries (no crumb, but /api only: the server caches it 12 h; its own
     period1 = 0 and period2 = the end of today, so the key changes once a day). Yahoo's answer is
     passed through as it is ({timeseries: {result: [{meta: {type: [name]}, timestamp, <name>: [...]}]}}). */

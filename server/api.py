@@ -24,6 +24,7 @@ from .cache import TTLCache, Served, error_body, is_failure
 from .hyperliquid import HL_INFO, Hyperliquid, handle as hl_handle
 from .hlhistory import History
 from .intervals import DERIVED, combine as derived
+from .sec import Sec, handle as sec_handle
 from .upstream import TOOL_UA, ClockOffset, CrumbManager, CrumbUnavailable, UpstreamError
 
 YAHOO_BASE = "https://query1.finance.yahoo.com/"
@@ -725,6 +726,7 @@ class App:
         # local addition: Hyperliquid perpetuals (server/hyperliquid.py) in Yahoo's shapes
         self.hl = Hyperliquid(client, self.cache, clock, base=hl_base, log=self.vlog, yahoo_splits=self._yahoo_splits,
                               history=History(userdata_dir) if userdata_dir else None)
+        self.sec = Sec(self)            # local addition: SEC statements and filings, the market screener (server/sec.py)
         self.verbose = verbose
         self._print = log or (lambda line: print(line, flush=True))
         self.crumbs = CrumbManager(client, cookie_url, yahoo_base + "v1/test/getcrumb",
@@ -936,6 +938,9 @@ class App:
             r = hl_handle(self, route, qs, lambda q2: self.handle(route, q2, perps=False))
             if r is not None:
                 return r
+        r = sec_handle(self, route, qs)
+        if r is not None:
+            return r
         fn = ROUTES.get(route)
         if fn is None:
             return 404, error_body("unknown_route", f"/api/{route[:40]}"), {}

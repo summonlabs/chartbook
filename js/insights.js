@@ -26,6 +26,8 @@ import { activeChart, charts, forEachChart } from "./chart-instance.js";
 import { redrawDrawings } from "./drawings.js";
 import { heldSummary, onSummary, registerDetailsSection, detailsVisible, renderKeyStats } from "./keystats.js";
 import { heldQuote } from "./quote-store.js";
+import { getDoc } from "./sync.js";
+import { fairLine } from "./research-model.js";
 import { instrumentKind } from "./keystats-model.js";
 import { isQuoteless } from "./userdata.js";
 import { pricePrec } from "./format.js";
@@ -171,11 +173,12 @@ const my = inst => inst.layer(LAYER, () => ({ sentKey: null }));
     choices ask. */
 export function chartLevelsNow(sym = shownSymbol(), m = am()){
   const ind = m.ind || {};
-  if(!ind.levels && !ind.targets) return [];
+  const line = fairLine(getDoc()?.valuations, sym), fair = line ? [line] : [];                // local: the Valuation page's line (js/research.js)
+  if(!ind.levels && !ind.targets) return fair;
   const insights = ind.levels ? entries.get(sym)?.data || null : null;
   const kind = ind.targets ? kindOf(sym) : null;
   const summary = ind.targets && kind === "equity" ? heldSummary(sym) : null;
-  return chartLevels({ insights, summary, levelsOn: !!ind.levels, targetsOn: !!ind.targets });
+  return [...chartLevels({ insights, summary, levelsOn: !!ind.levels, targetsOn: !!ind.targets }), ...fair];
 }
 /** Hand chart `inst` the lines of the symbol on its screen (when they differ from what it has). */
 export function syncChartLevels(inst){

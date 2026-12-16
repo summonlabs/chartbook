@@ -16,7 +16,7 @@
    it (staleness.js chartLoadAction / staleNotOlder) before using it, and record a copy they did
    put on screen with noteStaleShown so the pill's age is the age of that data. */
 import { createRequester, createSource, isAbortError } from "./requests.js";
-import { chartReq, sparkReq, searchReq, quoteReq, summaryReq, timeseriesReq, newsReq, screenerReq, trendingReq, insightsReq, optionsReq, fredReq } from "./api-routes.js";
+import { chartReq, sparkReq, searchReq, quoteReq, summaryReq, timeseriesReq, newsReq, screenerReq, trendingReq, insightsReq, optionsReq, fredReq, companyReq, filingsReq, screenReq } from "./api-routes.js";
 import { createFeedHealth, servedStaleError } from "./staleness.js";
 import { parseRatio, ratioAnswer } from "./compare-model.js";               // item 20
 import { parseFred, isFred, isQuoteless } from "./userdata.js";           // item 25
@@ -136,6 +136,10 @@ export function fetchQuote(symbols, opts){
     needs /api (503 while unavailable or crumbless). Items 20 and 25: a ratio and a FRED series answer 404 with no
     request, here and below. */
 export const fetchSummary = (symbol, modules, opts) => isQuoteless(symbol) ? quotelessRefused(symbol) : call(summaryReq(symbol, modules), opts);
+/** Local (server/sec.py): {symbol, name, cik, currency, annual, quarterly} | {..., filings} | {total, rows}. */
+export const fetchCompany = (symbol, opts) => isQuoteless(symbol) ? quotelessRefused(symbol) : call(companyReq(symbol), opts);
+export const fetchFilings = (symbol, opts) => isQuoteless(symbol) ? quotelessRefused(symbol) : call(filingsReq(symbol), opts);
+export const fetchScreen = (query, opts) => call(screenReq(query), opts);
 /** Item 15: fundamentals-timeseries JSON (Yahoo's own shape); no crumb, but /api only. Item 20: a
     ratio answers 404 with no request. */
 export const fetchTimeseries = (symbol, types, opts) => isQuoteless(symbol) ? quotelessRefused(symbol) : call(timeseriesReq(symbol, types), opts);

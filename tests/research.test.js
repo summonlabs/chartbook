@@ -1,0 +1,80 @@
+/* Local: js/research-model.js (statements, ratios, comparison, fair value, filings, insiders, screener filters) and
+   js/planning-model.js (targets, stress tests, net worth) on small made-up companies whose answers are worked by hand. */
+import * as R from "../js/research-model.js";
+import * as P from "../js/planning-model.js";
+import { withLevels } from "../js/chart.js";
+
+const year = (y, o = {}) => ({ end: `${y}-12-31`, revenue: 1000, gross: 400, opinc: 200, pretax: 190, tax: 38, netinc: 100, fcf: 80, da: 50, divpaid: 40, shares: 10, equity: 500, debt: 200, cash: 50,
+  assets: 1200, curassets: 300, curliab: 150, interest: 10, ...o });
+const company = () => ({ currency: "USD", annual: [2019, 2020, 2021, 2022, 2023, 2024].map((y, i) => year(y, { revenue: 1000 * 1.1 ** i, netinc: 100 * 1.1 ** i, fcf: 80 * 1.1 ** i })), quarterly: [] });
+const days = (from, n, close) => Array.from({ length: n }, (_, i) => ({ time: new Date(Date.parse(from + "T00:00:00Z") + i * 86400000).toISOString().slice(0, 10), close: close(i) }));
+const r = (v, d = 4) => v == null ? null : +v.toFixed(d);
+
+export default t => {
+  t.test("research: a statement table is newest first, with each line's change from a year earlier and the ratios worked out", a => {
+    const m = R.statementTable(company(), "income", "annual", 3), rev = m.rows.find(x => x.id === "revenue"), net = m.rows.find(x => x.id === "netm");
+    a.eq(m.cols.map(c => c.label).join(), "Dec 2024,Dec 2023,Dec 2022");
+    a.eq(rev.cells.map(c => r(c.g)).join(), "0.1,0.1,0.1"); a.eq(r(net.cells[0].v), 0.1); a.eq(net.cells[0].g, null);
+    a.ok(!m.rows.some(x => x.id === "rnd"), "a line nobody filed is left out");
+    a.eq(R.yoyOf([year(2020, { netinc: -5 }), year(2021)], 1, "netinc"), null, "no change from a loss");
+  });
+  t.test("research: the last four quarters make the latest year; three, or a newer year, do not", a => {
+    const q = (end, v) => ({ end, revenue: v, equity: v * 2 }), c = company();
+    c.quarterly = [q("2024-06-30", 10), q("2024-09-30", 20), q("2024-12-31", 30), q("2025-03-31", 40)];
+    const l = R.latestYear(c); a.eq(l.revenue, 100); a.eq(l.equity, 80, "the balance sheet is the last one's"); a.eq(l.annual, false); a.eq(r(l.netinc), r(100 * 1.1 ** 5), "a line filed yearly");
+    c.quarterly = c.quarterly.slice(1); a.eq(R.latestYear(c).annual, true);
+    a.eq(R.latestYear({ annual: [], quarterly: [] }), null);
+  });
+  t.test("research: today's multiples, and the past years' from the closes at their ends", a => {
+    const bars = days("2019-12-01", 1900, () => 100), f = R.companyFigures(company(), { price: 200, marketCap: 2000 }, { bars });
+    a.eq(f.shares, 10); a.eq(r(f.now.pe), r(2000 / (100 * 1.1 ** 5))); a.eq(r(f.now.revg5, 3), 0.1);
+    a.eq(f.past.length, 6); a.eq(f.past[0].pe, 10, "100 a share x 10 shares / 100"); a.eq(R.closeOn(bars, "2018-01-01"), null);
+    a.eq(R.companyFigures(company(), { price: 200, marketCap: 2000 }, { bars, fx: 2 }).past[0].pe, 5, "the filing's currency at 2");
+    const t2 = R.compareTable(["A", "B"], { A: f, B: null }), pe = t2[0].rows[0];
+    a.ok(pe.cells[0].usual > 0); a.eq(pe.cells[0].best, false, "one company alone is not the best"); a.eq(pe.cells[1].v, null);
+    const g = { ...f, now: { ...f.now, pe: 5, roe: 0.01 } }, rows = R.compareTable(["A", "B"], { A: f, B: g }).flatMap(x => x.rows);
+    a.eq(rows.find(x => x.id === "pe").cells.map(c => c.best).join(), "false,true", "the lower P/E"); a.eq(rows.find(x => x.id === "roe").cells.map(c => c.best).join(), "true,false", "the higher ROE");
+  });
+  t.test("research: fair value: a flat cash flow is worth c / r, the growth the price expects gives the price back, and the chart line", a => {
+    a.eq(r(R.presentValue(100, 0, 0.1, 0), 6), 1000); a.eq(R.presentValue(100, 0, 0.02, 0.03), null, "never below the long-run growth");
+    const f = R.companyFigures(company(), { price: 200, marketCap: 2000 }, { bars: days("2019-12-01", 1900, () => 100) }), as = { ...R.defaultAssumptions(f), pe: 10, pfcf: 10 }, v = R.fairValues(f, as);
+    a.eq(r(v.multiples), r((100 + 80) / 2 * 1.1 ** 5)); a.eq(R.defaultUse(v).join(), "dcf,multiples"); a.eq(R.blended(v, ["multiples"]), v.multiples); a.eq(R.blended(v, []), null);
+    const ig = R.impliedGrowth(f, as); a.ok(Math.abs(R.fairValues(f, { ...as, growth: ig }).dcf - 200) < 2, "at " + ig);
+    const s = R.sensitivity(f, as); a.eq(r(s.rows[2].cells[2]), r(v.dcf)); a.ok(s.rows[0].cells[2] > s.rows[4].cells[2]);
+    a.eq(R.cleanAssumption("discount", "9,5 %"), 9.5); a.eq(R.cleanAssumption("discount", "99"), 25); a.eq(R.cleanAssumption("discount", "x"), null);
+    a.eq(R.fairLine({ A: { line: true, value: 12.5 } }, "A").price, 12.5); a.eq(R.fairLine({ A: { line: true, value: 12.5 } }, "A").fit, true);
+    const info = { priceRange: { minValue: 280, maxValue: 360 } };
+    a.ok(withLevels(info, [216]) === info, "an auto level that far stays off screen"); a.eq(withLevels(info, [216], [216]).priceRange.minValue, 216, "the fair value is taken in");
+    a.eq(withLevels(info, null, [500]).priceRange.maxValue, 500); a.ok(withLevels(info, null, null) === info); a.eq(R.fairLine({ A: { line: false, value: 12.5 } }, "A"), null); a.eq(R.fairLine({}, "constructor"), null);
+  });
+  t.test("research: filings in words, what is new, insiders' trades and the screener's filters", a => {
+    a.eq(R.formWords("10-K"), "Annual report"); a.eq(R.itemWords("2.02,9.01,5.02"), "Results, Directors or officers changed");
+    const l = [{ id: "c", date: "2025-03-01", form: "8-K", items: "2.02" }, { id: "b", date: "2025-02-01", form: "4" }, { id: "a", date: "2025-01-01", form: "10-K" }];
+    a.eq(R.newFilings(l, { id: "a", date: "2025-01-01" }).map(f => f.id).join(), "c", "a Form 4 is no alert"); a.eq(R.newFilings(l, null).length, 0); a.eq(R.newFilings(l, { id: "gone", date: "2025-02-15" }).length, 1);
+    a.eq(R.filingText("KO", l[0]), "KO filed a 8-K: Results".replace("a 8", "an 8"));
+    const tr = R.insiderTrades({ insiderTransactions: { transactions: [{ startDate: 86400, filerName: "DOE JANE", transactionText: "Sale at price 10", shares: 5, value: 50 }, { startDate: 172800, filerName: "X", transactionText: "Stock Gift" }, { startDate: 259200, filerName: "Y", transactionText: "Purchase at price 1" }] } });
+    a.eq(tr.map(x => x.side).join(), "buy,,sell"); a.eq(tr[2].name, "Doe Jane"); a.eq(tr[2].price, 10); a.eq(R.insiderMarks(tr).map(x => x.kind).join(), "ibuy,isell");
+    a.eq(R.filterParam([["mcap", "gt", 0.3], ["pe", "lt", 15], ["nope", "gt", 1], ["pe", "eq", 1]]), "mcap:gt:300000000,pe:lt:15");
+  });
+  t.test("planning: trades to the targets; buying only shares out the cash there is", a => {
+    const rows = [{ sym: "A", value: 600, last: 10 }, { sym: "B", value: 300, last: 30 }], p = P.rebalance(rows, 100, { A: 50, B: 40, C: 10 }, { prices: { C: 5 } });
+    a.eq(p.rows.map(x => x.sym + x.trade).join(), "A-100,B100,C100"); a.eq(p.rows[2].shares, 20); a.eq(p.cashAfter, 0); a.eq(p.sum, 100);
+    const b = P.rebalance(rows, 100, { A: 50, B: 40, C: 10 }, { buyOnly: true });
+    a.eq(b.rows.map(x => x.trade).join(), "0,50,50"); a.eq(b.cashAfter, 0);
+    a.eq(P.rebalance(rows, 100, { A: 60 }).rows[1].trade, 0, "no target: left alone"); a.eq(JSON.stringify(P.cleanTargets({ A: 5, B: -1, C: "x", D: 101 })), '{"A":5}');
+  });
+  t.test("planning: stress tests: the real fall where the history reaches, the beta's estimate where not", a => {
+    const wave = i => 100 * Math.exp(0.05 * Math.sin(i / 9)), spx = days("2018-01-01", 2900, i => i < 779 || i > 812 ? wave(i) : 60);
+    const own = days("2022-11-01", 1100, i => 100 * Math.exp(0.1 * Math.sin((i + 1765) / 9)));        // twice the index's moves
+    const s = P.slope(own, spx); a.ok(s > 1.9 && s < 2.15, "beta " + s); a.eq(P.slope(days("2025-01-01", 100, wave), spx), null, "too short");
+    a.eq(P.changeBetween(days("2020-02-01", 60, i => i < 30 ? 100 : 70), "2020-02-19", "2020-03-23"), -30.000000000000004); a.eq(P.changeBetween(own, "2020-02-19", "2020-03-23"), null);
+    const x = P.stressTests([{ sym: "OWN", value: 1000 }, { sym: "NEW", value: 500 }], 500, { OWN: own }, spx, []).find(c => c.id === "2020");
+    a.eq(x.rows[0].est, true); a.ok(Math.abs(x.change - 10 * s * -33.9) < 1e-6); a.eq(r(x.pct), r(x.change / 20)); a.eq(x.missing.join(), "NEW");
+  });
+  t.test("planning: net worth and its daily record", a => {
+    const w = P.netWorth(1000, [{ id: "1", type: "property", value: 500 }, { id: "2", type: "mortgage", value: 300 }, { id: "3", type: "property", value: 100 }, { id: "4", type: "cash", value: -5 }]);
+    a.eq([w.assets, w.debts, w.net].join(), "1600,300,1300"); a.eq(w.parts.map(p => p.label).join(), "Portfolio,Property,Mortgage");
+    const l = P.recordWorth([["2025-01-01", 5]], "2025-01-02", 7.4); a.eq(JSON.stringify(l), '[["2025-01-01",5],["2025-01-02",7]]'); a.ok(P.recordWorth(l, "2025-01-02", 7) === l);
+    a.eq(["250,000", "$1.2m", "40k", "x", ""].map(P.parseAmount).join(), "250000,1200000,40000,,");
+  });
+};

@@ -66,6 +66,7 @@ import logo from "./logo.test.js";                        // final audit LOGO
 import watchExport from "./watch-export.test.js";         // final audit NEWS
 import tvSymbols from "./tv-symbols.test.js";            // final audit TVSYM
 
+import research from "./research.test.js";
 import customIndicators from "./custom-indicators.test.js";   // local: the user's own indicators
 export const SUITES = [
   ["indicators.test.js", indicators],
@@ -132,5 +133,6 @@ export const SUITES = [
   ["logo.test.js", logo],                              // final audit LOGO
   ["watch-export.test.js", watchExport],               // final audit NEWS
   ["tv-symbols.test.js", tvSymbols],                   // final audit TVSYM
+  ["research.test.js", research],                       // local
   ["custom-indicators.test.js", customIndicators],     // local
 ];

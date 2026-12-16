@@ -639,6 +639,7 @@ a{color:var(--accent-text)}
 .dt-row dd{margin:0; color:var(--text); font-weight:600; text-align:right; min-width:0; overflow-wrap:anywhere}
 .dt-link{color:var(--accent-text); text-decoration:none; font-weight:600}
 .dt-link:hover{text-decoration:underline}
+.fn-all{align-self:flex-start; margin-top:2px; padding:0; font-size:11.5px}
 .dt-desc{margin:8px 0 0; font-size:12.5px; line-height:1.5; color:var(--text); display:-webkit-box; -webkit-box-orient:vertical;
   -webkit-line-clamp:4; line-clamp:4; overflow:hidden}
 .dt-desc.open{display:block; -webkit-line-clamp:unset; line-clamp:none; overflow:visible}
@@ -2612,3 +2613,43 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
   .dx-top,.scr-tools{max-height:none}
   .dx-work,.scr-empty,.wt-heat,.wt-scroll{min-height:160px}
 }
+
+/* ---------------- local: the Research and Plan drawers (js/research.js, js/planning.js) ---------------- */
+.rs-bar{border-bottom:1px solid var(--border)}
+.rs-tools{display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; font-size:12px}
+.rs-page{position:relative; flex:1; min-height:0; overflow:auto; scrollbar-width:thin; padding:0 12px 12px}
+.rs-table{width:auto; min-width:min(100%, 520px)}
+.rs-table thead th{white-space:nowrap}
+.rs-table tbody th{font-weight:500; white-space:nowrap; padding-right:20px}
+.rs-table td{white-space:nowrap}
+.rs-table td.na{color:var(--text-2)}
+.rs-table td small{display:block; font-size:10.5px; line-height:12px; color:var(--text-2)}
+.rs-table td:has(small){padding-block:3px}
+.rs-group th{padding-top:10px; font-size:10.5px; font-weight:700; letter-spacing:.6px; text-transform:uppercase; color:var(--text-2)}
+.rs-ratio th{color:var(--text-2)}
+.rs-best{font-weight:700; background:var(--selected)}
+.rs-note{max-width:80ch; margin:10px 0; font-size:12px; color:var(--text-2)}
+.rs-add{display:flex; gap:6px} .rs-add .scr-field{width:110px}
+.rs-co{display:inline-flex; align-items:center; gap:2px}
+.rs-x{min-width:24px; min-height:24px; border-radius:var(--radius-1); font-size:10px; color:var(--text-2)}
+.rs-x:hover{color:var(--danger); background:var(--hover)}
+.rs-table td.rs-name{max-width:190px; overflow:hidden; text-overflow:ellipsis; font-size:11px; color:var(--text-2)}
+.rs-page h3{margin:14px 0 6px; font-size:12.5px; font-weight:700}
+.rs-val,.rs-two{display:flex; flex-wrap:wrap; gap:0 32px; align-items:flex-start}
+.rs-inputs{flex:0 1 300px} .rs-out{flex:1 1 420px; min-width:0; overflow-x:auto}
+.rs-in{display:flex; align-items:center; gap:8px; margin-bottom:6px; font-size:12px}
+.rs-in > span{flex:1} .rs-in .scr-field{width:76px; text-align:right} .rs-in i{width:40px; font-style:normal; font-size:11px; color:var(--text-2)}
+.rs-fair{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin:12px 0; font-size:12.5px} .rs-fair b{font-size:22px}
+.rs-check{display:inline-flex; align-items:center; gap:6px; font-size:12px; cursor:pointer}
+.rs-line{margin:12px 0; font-size:12.5px}
+.rs-col{flex:2 1 460px; min-width:0; overflow-x:auto} .rs-side{flex:1 1 320px}
+.rs-cut{overflow:hidden; text-overflow:ellipsis} .rs-side .dt-row dt.rs-cut{flex:0 1 auto; min-width:0}
+.rs-table td.rs-what{text-align:left; white-space:normal} .rs-table td.rs-form{text-align:left; color:var(--text-2)}
+.rs-table td.rs-who{max-width:170px; overflow:hidden; text-overflow:ellipsis; text-align:left}
+.rs-filters{display:flex; flex-wrap:wrap; gap:6px 10px; padding:10px 0 2px}
+.rs-filter{display:inline-flex; align-items:center; gap:6px; padding:3px 4px 3px 10px; border:1px solid var(--border); border-radius:var(--radius-2); font-size:12px}
+.rs-filter input.scr-field{width:64px; text-align:right} .rs-filter i{font-style:normal; font-size:11px; color:var(--text-2)}
+.rs-mini{padding:2px 7px; min-height:24px; border-radius:var(--radius-1); font-size:11px; font-weight:600; color:var(--accent-text)}
+.rs-mini:hover{background:var(--hover)}
+.rs-moreb{display:block; margin:10px auto}
+@media (pointer:coarse){ .rs-x,.rs-mini,.rs-check{min-height:40px; min-width:40px} }

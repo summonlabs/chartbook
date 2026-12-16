@@ -356,15 +356,14 @@ export function alertLineOptions(spec, t, lw){
     425 stay off screen over 1h bars of 305-367 or 5m bars around 345, as any price line outside
     the range is (the Details rows give their values). null (no bars in view) stays null. */
 export const LEVEL_BARS_SHARE = 0.6, LEVEL_FLAT_MIN = 0.002;
-export function withLevels(info, prices){
-  if(!info || !info.priceRange || !prices || !prices.length) return info;
+export function withLevels(info, prices, fit = null){
+  if(!info || !info.priceRange || (!prices?.length && !fit?.length)) return info;
   const lo0 = info.priceRange.minValue, hi0 = info.priceRange.maxValue;
   if(!Number.isFinite(lo0) || !Number.isFinite(hi0)) return info;
   const h = Math.max(hi0 - lo0, LEVEL_FLAT_MIN * Math.max(Math.abs(lo0), Math.abs(hi0)));
   const room = h * (1 / LEVEL_BARS_SHARE - 1);             // how much the range may grow, below and above together
   const out = [];
-  for(const p of prices) if(Number.isFinite(p) && (p < lo0 || p > hi0)) out.push(p);
-  if(!out.length) return info;
+  for(const p of prices || []) if(Number.isFinite(p) && (p < lo0 || p > hi0)) out.push(p);
   const dist = p => p < lo0 ? lo0 - p : p - hi0;
   out.sort((a, b) => dist(a) - dist(b));
   let lo = lo0, hi = hi0;
@@ -372,6 +371,7 @@ export function withLevels(info, prices){
     const nlo = Math.min(lo, p), nhi = Math.max(hi, p);
     if((lo0 - nlo) + (nhi - hi0) <= room * (1 + 1e-9)){ lo = nlo; hi = nhi; }
   }
+  for(const p of fit || []) if(Number.isFinite(p)){ lo = Math.min(lo, p); hi = Math.max(hi, p); }   // local: a line asked for always shows
   if(lo === lo0 && hi === hi0) return info;
   return { ...info, priceRange: { minValue: lo, maxValue: hi } };
 }
@@ -1966,10 +1966,12 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
   const scalePrices = () => [...(levelLines.length ? levels.list.map(l => l.price) : []), ...(posLine && position.spec ? [position.spec.price] : []),
                              ...[...alertPLs.values()].map(pl => pl._cdPrice), ...(refPLs.length ? refSpec.list.map(l => l.price) : []),
                              ...(moveInView() ? [move.spec.lo, move.spec.hi].filter(p => p > 0) : [])];       // item 24: the band, while it is in view
+  /** Local: a level marked `fit` (the Valuation page's fair value, research-model.js fairLine) is taken in however far. */
+  const fitPrices = () => levelLines.length ? levels.list.filter(l => l.fit).map(l => l.price) : [];
   const levelAutoscale = original => {
     let info = original();
     if(mainType === "columns") info = columnsInfo(info, drawn, main.chart.timeScale().getVisibleLogicalRange());   // item 38
-    return lockOn() ? lockedInfo(info) : withLevels(info, scalePrices());
+    return lockOn() ? lockedInfo(info) : withLevels(info, scalePrices(), fitPrices());
   };
   /* --- item 38: lock price to bar ratio ---
      While it is on (auto and log scales; in percent and indexed the library scales nothing by hand) the
