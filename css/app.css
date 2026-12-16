@@ -2398,6 +2398,8 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 .is-sw{display:flex; flex-wrap:wrap; gap:5px}
 .is-chip{width:24px; height:24px; border-radius:var(--radius-1); background:var(--chip); border:2px solid transparent; box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)}
 .is-chip.theme{background:linear-gradient(135deg, var(--chip) 0 50%, transparent 50%); border-color:var(--border-strong)}
+/* local: None (a bar colour row's no colour): the usual slashed swatch */
+.is-chip.none{background:linear-gradient(to top right, transparent calc(50% - 1px), var(--danger) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)); border-color:var(--border-strong)}
 .is-chip[aria-checked="true"]{border-color:var(--text); box-shadow:inset 0 0 0 2px var(--surface-1)}
 .is-custom{width:40px; height:26px; padding:0 2px; border:1px solid var(--border-strong); border-radius:var(--radius-1); background:var(--surface-2); cursor:pointer}
 .is-custom.on{outline:2px solid var(--text); outline-offset:1px}

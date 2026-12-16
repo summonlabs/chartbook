@@ -403,6 +403,11 @@ export const pickedColor = (inst, slot) => {
   const d = kindOf(inst?.kind)?.slots.find(x => x.id === slot)?.color;
   return typeof d === "string" && HEX.test(d) ? d.toLowerCase() : null;
 };
+/** Local: "None", a colour row's choice of no colour, offered where the colour paints the chart's own bars (a kind's
+    barColor slots, Pine's barcolor): the bars in that state keep the chart's colours, as barcolor(na) leaves them. */
+export const NONE = "none";
+export const noneOk = (kind, slot) => Object.values(kindOf(kind)?.barColor?.slots || {}).includes(slot);
+export const isNone = (inst, slot) => inst?.colors?.[slot] === NONE && noneOk(inst?.kind, slot);
 /** The theme token (IND_TOKENS key) slot `slot` of `inst` is drawn in without a picked colour. */
 export function slotTone(inst, slot){
   const k = kindOf(inst?.kind), s = k ? k.slots.find(x => x.id === slot) : null;
@@ -463,7 +468,11 @@ export function normInstance(x){
   const k = kindOf(x.kind);
   const out = { id, kind: x.kind, params: normParams(x.kind, x.params), tone: TONES.includes(x.tone) ? x.tone : k.tones[0] };
   const colors = {};
-  if(isObj(x.colors)) for(const s of k.slots){ const c = x.colors[s.id]; if(typeof c === "string" && HEX.test(c)) colors[s.id] = c.toLowerCase(); }
+  if(isObj(x.colors)) for(const s of k.slots){
+    const c = x.colors[s.id];
+    if(typeof c === "string" && HEX.test(c)) colors[s.id] = c.toLowerCase();
+    else if(c === NONE && noneOk(x.kind, s.id)) colors[s.id] = NONE;            // local: a bar colour's None
+  }
   if(Object.keys(colors).length) out.colors = colors;
   if(WIDTHS.includes(x.width)) out.width = x.width;
   if(STYLES.some(s => s[0] === x.style) && x.style !== "solid") out.style = x.style;

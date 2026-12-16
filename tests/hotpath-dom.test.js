@@ -1414,6 +1414,51 @@ export default function(t){
     }); }finally{ S.getDoc().indicators = keptInd; S.getDoc().settings = keptSet; }
   });
 
+  t.test("local: None on a bar colour row (MACD Crossover's): only those rows offer it; the bars in that state keep the chart's own colours at once; OK saves it, a reload keeps it", async a => {
+    const S = await startSync();
+    const keptInd = JSON.parse(JSON.stringify(S.getDoc().indicators));
+    try{ await withPage({}, async env => {
+      const doc = env.dom.doc;
+      const col = doc.createElement("div"); col.id = "chartCol"; doc.body.appendChild(col);
+      const hid0 = state.indHidden;
+      try{
+        state.indHidden = {};
+        showBars(bars(300), { sma20: false, sma50: false, bb: false, rsi: false, macd: false });
+        state.indicators = []; rebuildIndicators(); RAF.flush();
+        const L = await import("../js/legend.js"), T = await import("../js/toolbar.js"), U = await import("../js/userdata.js");
+        const IM = await import("../js/indicator-model.js");
+        L.attachLegend(pc());
+        const IS = await fresh("ind-settings.js"); IS.initIndSettings();
+        const id = T.addIndicator("hpmacd").id; RAF.flush(); L.renderLegend(pc(), state.candles[299]);
+        const candles = () => LWC.charts.filter(c => !c.removed)[0].series.find(s => s.kind === "Candlestick" && !s.removed);
+        const slotColor = sid => IM.kindOf("hpmacd").slots.find(s => s.id === sid).color;
+        const before = candles().data.map(p => p.color);
+        const under = before.map((c, i) => c === slotColor("bdn") ? i : -1).filter(i => i >= 0);
+        a.ok(under.length > 20 && before.some(c => c === slotColor("bup")), "red under the signal, green over it");
+        const noneOf = r => r.querySelectorAll(".is-chip").find(b => b.dataset.color === "none");
+        const rows = () => env.$("#isDlg").querySelectorAll(".is-colors");
+        const btn = text => env.$("#isDlg").querySelectorAll(".btn").find(b => b.textContent === text);
+        IS.openIndicatorSettings(pc(), id, null);
+        a.eq(rows().map(r => !!noneOf(r)).join(), "false,false,true,true,true", "None on the three bar rows, not on the Signal or the MACD line");
+        const nb = noneOf(rows()[3]);
+        a.eq(nb.getAttribute("aria-label"), "None: the chart's own colours"); a.eq(nb.getAttribute("aria-checked"), "false");
+        click(nb);
+        a.eq(nb.getAttribute("aria-checked"), "true", "chosen");
+        const after = candles().data.map(p => p.color);
+        a.ok(under.every(i => after[i] === undefined), "the bars under the signal: the chart's own colours at once");
+        a.ok(after.every((c, i) => under.includes(i) || c === before[i]), "the others keep theirs");
+        click(btn("OK"));
+        a.eq(JSON.stringify(state.indicators.find(x => x.id === id).colors), '{"bdn":"none"}', "kept");
+        a.eq(JSON.stringify(S.getDoc().indicators.find(x => x.id === id).colors), '{"bdn":"none"}', "and saved");
+        const back = U.stateFromDoc(U.normalizeDoc(JSON.parse(JSON.stringify(S.getDoc())))).indicators.find(x => x.id === id);
+        a.eq(JSON.stringify(back.colors), '{"bdn":"none"}', "a reload keeps it");
+        IS.openIndicatorSettings(pc(), id, null);
+        a.eq(noneOf(rows()[3]).getAttribute("aria-checked"), "true", "opened again: None is the choice");
+        click(btn("Cancel"));
+      }finally{ state.indHidden = hid0; state.indicators = []; rebuildIndicators(); (await import("../js/legend.js")).setIndicatorSettings(null); }
+    }); }finally{ S.getDoc().indicators = keptInd; }
+  });
+
   t.test("item 36 fix round 2: another tab's new pane through main.js applyRemote (not full): this tab follows the list, not the view's heights, and its view's save keeps that pane's height; the instance removed there, the height goes", async a => {
     const S = await startSync();
     const { stateFromDoc, normalizeDoc } = await import("../js/userdata.js");

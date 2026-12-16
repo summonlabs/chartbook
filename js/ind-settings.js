@@ -3,7 +3,8 @@
    (on the main pane: the overlay line under the pointer, chart.js indicatorAt; in a sub-pane: that pane's
    instance), or from the Indicators dialog's "On the chart" list. It edits ONE instance of one chart:
    - Inputs: the kind's parameters (number fields within their min / max; js/indicator-model.js clamps);
-   - Style: a colour per slot (Theme = the theme's token, which follows the theme; 12 swatches; a custom colour),
+   - Style: a colour per slot (Theme = the theme's token, which follows the theme; 12 swatches; a custom colour; local:
+     None on a row that colours the chart's bars, which keep the chart's own colours in that state),
      the line width (the kind's default, 1-4 px) and style (solid, dashed, dotted), and (local) "Labels on price
      scale": each line's last value on its scale (on for a pane's lines, off for an overlay's, as they were);
    - Show on: the interval groups (minutes, hours, days, weeks, months; at least one).
@@ -13,7 +14,7 @@
    Item 46's modal rules: everything behind is inert (js/modal.js), Tab stays inside, focus goes back to the opener. */
 import { persist, persistView, replaceInstance } from "./state.js";
 import { activeChart, forEachChart } from "./chart-instance.js";
-import { kindOf, instancesOf, instName, normInstance, normParams, clampParam, paramError, slotTone, pickedColor, SWATCHES, STYLES, WIDTHS, TF_GROUPS,
+import { kindOf, instancesOf, instName, normInstance, normParams, clampParam, paramError, slotTone, pickedColor, NONE, noneOk, isNone, SWATCHES, STYLES, WIDTHS, TF_GROUPS,
          defaultParams, anchorText, labelEntries, labelKeyOn, labelsDefault } from "./indicator-model.js";
 import { startAnchoring } from "./avwap-tool.js";                 // item 36 part 2: "Choose another bar"
 import { modalOpened, modalClosed, trapTab } from "./modal.js";
@@ -168,21 +169,23 @@ function render(){
   for(const s of k.slots){
     const row = el("div", "is-colors"), lab = el("span", "pfo-lab", s.label); lab.id = "is-c-" + s.id;
     const sw = el("div", "is-sw"); sw.setAttribute("role", "radiogroup"); sw.setAttribute("aria-labelledby", lab.id);
-    const picked = () => pickedColor(draft, s.id);
+    const picked = () => isNone(draft, s.id) ? NONE : pickedColor(draft, s.id);
     const btns = [];
     const mk = (color, label) => {
       const b = el("button", "is-chip"); b.type = "button"; b.dataset.color = color || "";
       b.setAttribute("role", "radio"); b.setAttribute("aria-label", label); setTip(b, label);
-      if(color) b.style.setProperty("--chip", color); else { b.classList.add("theme"); b.style.setProperty("--chip", t.ind[slotTone(draft, s.id)] || t.line); }
+      if(color === NONE) b.classList.add("none");
+      else if(color) b.style.setProperty("--chip", color); else { b.classList.add("theme"); b.style.setProperty("--chip", t.ind[slotTone(draft, s.id)] || t.line); }
       b.addEventListener("click", () => { choose(color); });
       btns.push(b); sw.append(b);
       return b;
     };
+    if(noneOk(draft.kind, s.id)) mk(NONE, "None: the chart's own colours");        // local: Pine's barcolor(na)
     mk(null, "Theme colour (follows the theme)");
     SWATCHES.forEach((c, i) => mk(c, `Colour ${i + 1}: ${c}`));
     const custom = el("input", "is-custom"); custom.type = "color"; custom.id = "is-cc-" + s.id;
     custom.setAttribute("aria-label", `${s.label}: a colour of your own`); setTip(custom, "A colour of your own");
-    const now = picked() || normHex(t.ind[slotTone(draft, s.id)]) || "#2962ff";
+    const now = pickedColor(draft, s.id) || normHex(t.ind[slotTone(draft, s.id)]) || "#2962ff";
     custom.value = now;
     custom.addEventListener("input", () => choose(custom.value.toLowerCase()));
     function choose(color){

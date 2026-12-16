@@ -131,7 +131,7 @@ import { libLabelText, parseColor, formatColor } from "./color.js";
 import { barsToExpiry, daySession } from "./options-model.js";       // item 24
 import { panRange, endRange, zoomRange, MIN_SPACING } from "./chart-keys.js";      // item 40; item 18: MIN_SPACING
 import { instancesOf, kindOf, plotColor, plotStyle, plotWidth, labelOn, shownOn, dataSig, lookSig, instName, argsText, fredWhy,
-         slotTone, pickedColor, plotsOf, calcOf, fillsOf, plotSig, calcParamsOf, legendPlots,
+         slotTone, pickedColor, isNone, plotsOf, calcOf, fillsOf, plotSig, calcParamsOf, legendPlots,
          marksOf, segsOf, tintsBars } from "./indicator-model.js";   // item 36
 import { projectAnchor, tradeDateRule, isUsMarketHoliday } from "./time.js";  // item 36 part 2: anchored VWAP's bar; fix round 1: trade dates
 
@@ -1957,8 +1957,9 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
       if(!inst || !tintsBars(inst) || !trackers[key]) continue;
       if(overlays[key] ? !overlayDrawn(key) : (isHidden(key) || cold[key])) continue;
       const bc = kindOf(inst.kind).barColor, colors = {};
-      for(const [v, slot] of Object.entries(bc.slots)) colors[v] = plotColor(inst, { slot }, t.ind) || t.line;
-      list.push({ key, part: bc.part, colors });
+      // local: a state set to None colours nothing (Pine's barcolor(na)): an earlier instance's colour, else the chart's own
+      for(const [v, slot] of Object.entries(bc.slots)) colors[v] = isNone(inst, slot) ? null : plotColor(inst, { slot }, t.ind) || t.line;
+      if(Object.values(colors).some(Boolean)) list.push({ key, part: bc.part, colors });
     }
     const was = tints.length; tints = list;
     if(loading || (!list.length && !was)) return;

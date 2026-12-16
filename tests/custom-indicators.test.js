@@ -2,7 +2,7 @@
    out line by line here (Pine's na as NaN: a comparison with it is false, max / min with it is na), a live tick against
    a full recompute, and what each draws on the chart (labels, fills, gradients, the bars MACD Crossover colours). */
 import { CUSTOM_KINDS, PINE } from "../js/custom-indicators.js";
-import { kindOf, dialogGroups, pickTone, plotsOf, newInstance } from "../js/indicator-model.js";
+import { kindOf, dialogGroups, pickTone, plotsOf, newInstance, normInstance, noneOk } from "../js/indicator-model.js";
 import { track, updateLast } from "../js/indicators.js";
 import { createChartView } from "../js/chart.js";
 import { mergeLive } from "../js/candles.js";
@@ -275,6 +275,25 @@ export default function(t){
     I.params = { ...I.params, bars: false }; v.syncIndicators?.();
     a.ok(main.data.every(p => p.color !== PINE.blue), "off: the theme's candles again");
     v.dispose();
+  });
+
+  t.test("local: None on a bar colour: those bars keep the chart's own colours (Pine's barcolor(na)); only a bar colour takes it", a => {
+    const cs = walk(300), I = { ...inst("m1", "hpmacd"), colors: { bdn: "none" } }, { v, chart } = view([I], cs);
+    const main = chart.series.find(s => s.kind === "Candlestick"), ref = macdxPine(cs);
+    let under = 0;
+    for(let i = 26; i < 300; i++){
+      const p = main.data[i];
+      if(ref.pos[i] === -1){ under++; a.eq(p.color, undefined, "the chart's own colour at " + i); }
+      else a.eq(p.color, ref.pos[i] === 1 ? PINE.green : PINE.blue, "tinted at " + i);
+    }
+    a.ok(under > 20, "bars under the signal: " + under);
+    I.colors = { bup: "none", bdn: "none", bmid: "none" }; v.syncIndicators?.();
+    a.ok(main.data.every(p => p.color === undefined), "all three None: the chart's own candles");
+    v.dispose();
+    a.eq(JSON.stringify(normInstance({ ...I, colors: { signal: "none", macd: "#ABCDEF", bdn: "none" } }).colors), '{"macd":"#abcdef","bdn":"none"}',
+         "None stays on a bar colour only");
+    a.eq(normInstance({ ...inst("s1", "kst"), colors: { up: "none" } }).colors, undefined, "a line's colour has no None");
+    a.ok(noneOk("hpmacd", "bmid") && !noneOk("hpmacd", "macd") && !noneOk("kst", "up"));
   });
 
   t.test("local: CVD's pane: translucent lines, the buy / sell band, columns green over 0 and red under; RSI's gradients and divergence labels", a => {
