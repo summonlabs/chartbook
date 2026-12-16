@@ -405,7 +405,7 @@ a{color:var(--accent-text)}
   z-index:1; background:var(--chart-bg)}
 /* final audit A9 (the owner's request): the ChartDesk mark (chart.js makeMark / updateMark: one per chart, in the main
    pane or a maximised sub-pane) where lightweight-charts drew its TradingView logo, which is off on every chart (the
-   attribution is text: #sideFoot, Settings > About, the chart image's footer). 22 px, the logo's 35 x 19 footprint;
+   attribution is text: Settings > About, the chart image's footer). 22 px, the logo's 35 x 19 footprint;
    10 px from the plot's bottom left corner as the logo was: 10 px from the pane's foot, and above the time axis when
    the pane shows it (.on-axis: the axis is 28 px at the chart's 11 px font; tests/mark.test.js checks the place against
    the library's own logo on a real chart). Over the chart (as the logo's z-index 3), under the drawing overlay (11), the legend and pane
@@ -593,10 +593,6 @@ a{color:var(--accent-text)}
 #sideTabs{flex:1; min-height:0; display:flex; flex-direction:column}
 .side-tab{flex:1; min-height:0; display:flex; flex-direction:column}
 .side-tab[hidden]{display:none}
-#sideFoot{padding:7px 12px; border-top:1px solid var(--border); font-size:10.5px; color:var(--text-2)}
-#sideFoot .credit{margin-top:3px}     /* item 43: the chart library's text credit (final audit A9: the attribution, no chart shows the library's logo) */
-#sideFoot a{color:var(--accent-text); text-decoration:none}
-#sideFoot a:hover{text-decoration:underline}
 /* the rail: one button per tab (the selected one with an accent edge toward the panel), a count
    badge where a tab gives one, the collapse button at the bottom */
 #sideRail{width:40px; flex:none; display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px 0;
