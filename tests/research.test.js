@@ -78,6 +78,13 @@ export default t => {
     const l = P.recordWorth([["2025-01-01", 5]], "2025-01-02", 7.4); a.eq(JSON.stringify(l), '[["2025-01-01",5],["2025-01-02",7]]'); a.ok(P.recordWorth(l, "2025-01-02", 7) === l);
     a.eq(["250,000", "$1.2m", "40k", "x", ""].map(P.parseAmount).join(), "250000,1200000,40000,,");
   });
+  t.test("2026-12-15: planning: targets from the weights now, typed percents, the net worth line", a => {
+    a.eq(JSON.stringify(P.currentWeights([{ sym: "A", value: 600 }, { sym: "B", value: 300 }, { sym: "C", value: null }], 100)), '{"A":60,"B":30}');
+    a.eq(["", "12.5", "12.5%", " 7 % ", "5.", ".5", "101", "-1", "x", "1e2"].map(P.parsePercent).map(String).join(), "null,12.5,12.5,7,5,0.5,undefined,undefined,undefined,undefined");
+    const p = P.worthPath([["2026-12-01", 100], ["2026-12-02", 300], ["2026-12-04", 200]], 30, 10);
+    a.eq(p.d, "M0.0 8.0L10.0 2.0L30.0 5.0"); a.eq([p.min, p.max, p.first.join(), p.last.join()].join("|"), "100|300|2026-12-01,100|2026-12-04,200");
+    a.eq(P.worthPath([["2026-12-01", 5], ["2026-12-03", 5]], 30, 10).d, "M0.0 5.0L30.0 5.0", "flat: the middle"); a.eq(P.worthPath([["2026-12-01", 5]], 30, 10), null);
+  });
   t.test("research: a check of followed filings alerts only those after the newest seen, once, and counts from the newest", a => {
     const l = [{ id: "c", date: "2025-03-01", form: "8-K", items: "2.02" }, { id: "b", date: "2025-02-01", form: "4" }, { id: "a", date: "2025-01-01", form: "10-K" }];
     const first = R.filingCheck("KO", l, null, new Set(), 5);

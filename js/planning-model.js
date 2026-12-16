@@ -31,6 +31,21 @@ export function rebalance(rows, cash, targets, { add = 0, buyOnly = false, price
   return { total, sum: Object.values(t).reduce((a, b) => a + b, 0), cashAfter: cash + add - out.reduce((s, x) => s + x.trade, 0), rows: out };
 }
 
+/** Each priced holding's weight now (percent of the holdings and the cash, to 0.1): the targets to start from. */
+export function currentWeights(rows, cash){
+  const priced = (rows || []).filter(r => fin(r.value) && r.value > 0), total = priced.reduce((s, r) => s + r.value, 0) + Math.max(0, fin(cash) ? cash : 0), out = {};
+  if(total > 0) for(const r of priced) out[r.sym] = Math.round(r.value / total * 1000) / 10;
+  return out;
+}
+/** A typed target: "" -> null (none), "12.5" or "12.5%" -> 12.5 (from 0 to 100, to 0.01), anything else -> undefined. */
+export function parsePercent(text){
+  const s = String(text ?? "").trim().replace(/\s*%$/, "");
+  if(s === "") return null;
+  if(!/^(\d+\.?\d*|\.\d+)$/.test(s)) return undefined;
+  const v = Number(s);
+  return v <= 100 ? Math.round(v * 100) / 100 : undefined;
+}
+
 /* ---------------- stress tests ---------------- */
 /** The past falls replayed: from the market's top to its bottom (S&P 500, percent). */
 export const CRISES = [
@@ -129,6 +144,14 @@ export function recordWorth(log, day, net){
   const l = (Array.isArray(log) ? log : []).filter(x => Array.isArray(x) && typeof x[0] === "string" && fin(x[1])), v = Math.round(net), last = l[l.length - 1];
   if(last && last[0] === day && last[1] === v) return log;
   return [...l.filter(x => x[0] !== day), [day, v]].sort((a, b) => a[0] < b[0] ? -1 : 1).slice(-WORTH_LOG_MAX);
+}
+/** The record's line in a w x h box, x by date: {d (an SVG path), first, last ([day, net]), min, max}, or null below two days. */
+export function worthPath(log, w, h){
+  const l = (Array.isArray(log) ? log : []).filter(x => Array.isArray(x) && typeof x[0] === "string" && fin(x[1]));
+  if(l.length < 2) return null;
+  const t = l.map(x => Date.parse(x[0] + "T00:00:00Z")), span = t[t.length - 1] - t[0] || 1, vs = l.map(x => x[1]);
+  const min = Math.min(...vs), max = Math.max(...vs), pad = 2, y = v => max === min ? h / 2 : pad + (max - v) / (max - min) * (h - 2 * pad);
+  return { d: l.map((x, i) => (i ? "L" : "M") + ((t[i] - t[0]) / span * w).toFixed(1) + " " + y(x[1]).toFixed(1)).join(""), first: l[0], last: l[l.length - 1], min, max };
 }
 /** A typed amount: "250,000", "$1.2m", "40k" -> a number, or null. */
 export function parseAmount(text){

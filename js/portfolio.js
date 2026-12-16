@@ -305,7 +305,11 @@ function mount(panel){
   const tbl = el("button", "btn", "Table"); tbl.type = "button"; tbl.setAttribute("aria-expanded", "false");
   setTip(tbl, "All the positions' columns, in a table over the chart");
   tbl.addEventListener("click", () => toggleTable());
-  bar.append(add, imp, tbl);
+  const plan = el("button", "btn", "Plan"); plan.type = "button"; plan.hidden = !planOpener;   // local: the Plan drawer (js/planning.js)
+  setTip(plan, "Target weights, stress tests and net worth");
+  plan.addEventListener("click", () => planOpener?.());
+  planBtn = plan;
+  bar.append(add, imp, tbl, plan);
   const note = el("p", "dt-note"); note.setAttribute("role", "status"); note.hidden = true;
   // summary
   const sg = group(scroll, "pfo-sum", "Summary");
@@ -1075,6 +1079,16 @@ export function initPortfolio(){
 /* ---------------- for later items ---------------- */
 /** Item 33 (the calendar's "Holdings only"): the open positions' symbols, all accounts. */
 export const heldSymbols = () => started ? bookOf("all").positions.map(p => p.sym) : [];
+/** Local (the Plan drawer): the positions priced as in the tab, the cash and the value, all accounts or one:
+    {rows (portfolio-model.js portfolioView's), cash, value, unpriced}; null without transactions. setPlanOpener(fn): the
+    Plan button's action (the button shows once it is set). */
+export function portfolioPlan(acc = "all"){
+  if(!started || !txs().length) return null;
+  const v = portfolioView(bookOf(acc), figuresOf, { year: todayStr().slice(0, 4) });
+  return { rows: v.rows, cash: v.summary.cash, value: v.summary.value, unpriced: v.summary.unpriced };
+}
+let planOpener = null, planBtn = null;
+export function setPlanOpener(fn){ planOpener = typeof fn === "function" ? fn : null; if(planBtn) planBtn.hidden = !planOpener; }
 /** Item 29 (dividend income) and item 35 (account size): the open positions (shares, cost, average
     cost, lots by account) and the cash, all accounts or one. */
 export const portfolioBook = (acc = "all") => bookOf(acc);

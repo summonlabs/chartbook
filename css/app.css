@@ -2649,3 +2649,17 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 .rs-mini:hover{background:var(--hover)}
 .rs-moreb{display:block; margin:10px auto}
 @media (pointer:coarse){ .rs-x,.rs-mini,.rs-check{min-height:40px; min-width:40px} }
+.rs-tools .rs-in{margin:0} .pl-money .scr-field{width:110px}
+.pl-in{width:64px; text-align:right} .pl-unit{margin-left:4px; font-style:normal; font-size:11px; color:var(--text-2)}
+.rs-add .pl-pct{width:64px; text-align:right}
+.rs-table td .scr-field{min-height:26px}
+.pl-pick{padding:2px 6px; margin-left:-6px; border-radius:var(--radius-1); font-weight:500; text-align:left; color:var(--text)}
+.pl-pick:hover{background:var(--hover)}
+.pl-pick[aria-pressed="true"]{color:var(--accent-text); background:var(--selected); font-weight:700}
+.pl-worth{display:flex; flex-wrap:wrap; gap:0 32px; align-items:flex-start}
+.pl-sum{flex:1 1 320px; min-width:0} .pl-items{flex:1 1 470px; min-width:0; overflow-x:auto}
+.rs-table :is(td,th).pl-left{text-align:left} .rs-add select.scr-field{width:auto}
+.pl-name,.rs-add .pl-name{width:160px} .pl-val,.rs-add .pl-val{width:110px; text-align:right}
+.pl-line{display:block; width:100%; max-width:560px; height:120px; margin:4px 0}
+.pl-line path{fill:none; stroke:var(--accent); stroke-width:1.5; vector-effect:non-scaling-stroke}
+@media (pointer:coarse){ .pl-pick{min-height:40px} }
