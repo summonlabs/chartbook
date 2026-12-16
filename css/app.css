@@ -970,11 +970,30 @@ textarea.pfo-in{height:auto; padding:6px 8px; resize:vertical}
   font-size:10px; font-weight:700; line-height:1; color:var(--text)}
 .cal-mark[data-t="ex"]{border-color:var(--info)}
 .cal-mark[data-t="pay"]{border-color:var(--ok)}
-/* local: at 100% the 7 px capital cannot sit in the middle of an 18 px ring (half a pixel either way): a 19 px ring
-   round the letter where it was puts it there, in Firefox and Edge (at 150% the 18 px ring is 27 device px: centred) */
+/* local: ring and letter are two masks on one box (::before, ::after), so they move together: a letter of the font is
+   snapped to device pixels apart from its ring, and in Firefox at 150% some rows had it a pixel low. Drawn on the device
+   grid: at 150% the 18 px ring is 27 px, letters 11 px tall as Edge draws the font; at 100% a 19 px ring, letters 7 px
+   tall. The text stays (unseen) for the tests and for anything without a mask. */
+.cal-mark:is([data-t="earnings"], [data-t="ex"], [data-t="pay"]){position:relative; border:none; color:transparent}
+.cal-mark:is([data-t="earnings"], [data-t="ex"], [data-t="pay"])::before, .cal-mark:is([data-t="earnings"], [data-t="ex"], [data-t="pay"])::after{content:""; position:absolute; inset:0;
+  -webkit-mask:var(--cal-m) 0 0 / 100% 100% no-repeat; mask:var(--cal-m) 0 0 / 100% 100% no-repeat}
+.cal-mark:is([data-t="earnings"], [data-t="ex"], [data-t="pay"])::before{--cal-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Ccircle cx='9' cy='9' r='8' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E"); background:var(--accent-text)}
+.cal-mark[data-t="ex"]::before{background:var(--info)}
+.cal-mark[data-t="pay"]::before{background:var(--ok)}
+.cal-mark:is([data-t="earnings"], [data-t="ex"], [data-t="pay"])::after{background:var(--text)}
+.cal-mark[data-t="earnings"]::after{--cal-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 27 27'%3E%3Cpath d='M10 8H17V10H12V12H16.5V14H12V17H17V19H10Z'/%3E%3C/svg%3E")}
+.cal-mark[data-t="ex"]::after{--cal-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 27 27'%3E%3Cpath fill-rule='evenodd' d='M9 8H13.5A4.5 5.5 0 0 1 13.5 19H9ZM11 10V17H13.5A2.5 3.5 0 0 0 13.5 10Z'/%3E%3C/svg%3E")}
+.cal-mark[data-t="pay"]::after{--cal-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 27 27'%3E%3Cpath fill-rule='evenodd' d='M10 8H14A3 3.5 0 0 1 14 15H12V19H10ZM12 10V13H14A1 1.5 0 0 0 14 10Z'/%3E%3C/svg%3E")}
 @media (max-resolution: 1dppx){
   .cal-open{grid-template-columns:19px minmax(0, 1fr); column-gap:7px}
   .cal-mark{width:19px; height:19px; padding-bottom:1px}
+  .cal-mark:is([data-t="earnings"], [data-t="ex"], [data-t="pay"])::before{--cal-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 19 19'%3E%3Ccircle cx='9.5' cy='9.5' r='8.5' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E")}
+  .cal-mark[data-t="earnings"]::after{--cal-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 19 19'%3E%3Cpath d='M7 6H12V7H8.5V9H11V10H8.5V12H12V13H7Z'/%3E%3C/svg%3E")}
+  .cal-mark[data-t="ex"]::after{--cal-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 19 19'%3E%3Cpath fill-rule='evenodd' d='M6 6H9.5A3.5 3.5 0 0 1 9.5 13H6ZM7.5 7V12H9.5A2.5 2.5 0 0 0 9.5 7Z'/%3E%3C/svg%3E")}
+  .cal-mark[data-t="pay"]::after{--cal-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 19 19'%3E%3Cpath fill-rule='evenodd' d='M7 6H10A2 2 0 0 1 10 10H8.5V13H7ZM8.5 7V9H10A1 1 0 0 0 10 7Z'/%3E%3C/svg%3E")}
+}
+@media (forced-colors: active){
+  .cal-mark:is([data-t="earnings"], [data-t="ex"], [data-t="pay"])::before, .cal-mark:is([data-t="earnings"], [data-t="ex"], [data-t="pay"])::after{forced-color-adjust:none; background:CanvasText}
 }
 .cal-main{display:flex; flex-direction:column; gap:1px; min-width:0}
 .cal-l1{display:flex; align-items:baseline; gap:6px; min-width:0}
