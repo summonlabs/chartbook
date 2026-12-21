@@ -35,8 +35,8 @@ export function sessionBadge(st){
   return { text: st?.short ?? SHORT[label] ?? label, cls: st && st.cls || "closed", title: label === "Open 24/7" ? "Open 24/7 (crypto)" : label };
 }
 
-/** The extended-hours line under the price (item 12 fills it from the quote feed: marketState PRE
-    or POST/POSTPOST with preMarket* / postMarket* fields). `info`: {session: "pre" | "post",
+/** The extended-hours line under the price (item 12 fills it from the quote feed's preMarket* /
+    postMarket* fields outside the regular session: keystats-model.js extInfo). `info`: {session: "pre" | "post",
     price, change, changePct, time (epoch s)} or null; `timeText(ts)` formats the time in the
     display zone. Item 12: `info.hint` (optional) is the quote's priceHint. Returns null (line
     hidden) or {label, short, price, chg, time, cls}; `short` is the label in the phone's narrower

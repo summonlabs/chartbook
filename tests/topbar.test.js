@@ -15,7 +15,7 @@
      removing it restores).
    Runs in Node and in the self-test page. */
 import { TZ_IDS, normTz, zoneFor, wallAt, convertsBars, instantOf, wallText, barTimeText, crossLabel, tickLabel,
-         clockText, asOfText, hhmmText, zoneAbbrev, browserOffset, browserZone, dayTimeTick, sameWallDay } from "../js/timezone.js";
+         clockText, asOfText, hhmmText, stampText, zoneAbbrev, browserOffset, browserZone, dayTimeTick, sameWallDay } from "../js/timezone.js";
 import { symbolBadges, sessionBadge, extLine } from "../js/topbar-model.js";
 import { legendFold, legendReadout, legendLayout, LEGEND_ROWS } from "../js/legend-model.js";
 import { defaultDoc, normalizeDoc, stateFromDoc, writeStateToDoc } from "../js/userdata.js";
@@ -99,6 +99,13 @@ export default function(t){
     a.ok(/^Thu 19 Nov 21:00:01 GMT(\+0)?$/.test(asOfText(ts, "Europe/London")), "London (Node prints GMT, Chromium GMT+0): " + asOfText(ts, "Europe/London"));
     a.eq(asOfText(undefined, NY), "", "no market time: no text");
     a.eq(hhmmText(ts, NY), "16:00"); a.eq(hhmmText(NaN, NY), "");
+    // local: the extended-hours line's time with its day once that day is past, by the zone's own date
+    a.eq(stampText(ts, NY, ts * 1000 + 4 * 3600e3), "16:00", "the same evening");
+    a.eq(stampText(ts, NY, Date.UTC(2026, 10, 22, 2, 13)), "Nov 19 16:00", "Saturday night: Thursday's day before it");
+    a.eq(stampText(ts, NY, Date.UTC(2026, 10, 20, 4, 30)), "16:00", "23:30 in New York: still the 19th there");
+    a.eq(stampText(ts, "UTC", Date.UTC(2026, 10, 20, 4, 30)), "Nov 19 21:00", "but the 20th in UTC");
+    a.eq(stampText(ts, NY, Date.UTC(2027, 10, 19, 21)), "Nov 19 16:00", "a year on: not today");
+    a.eq(stampText(NaN, NY), "");
     a.eq(zoneAbbrev(NY, Date.UTC(2026, 6, 1)), "EDT", "summer"); a.eq(zoneAbbrev("UTC"), "UTC");
     a.ok(clockText(ts * 1000, "Not/AZone").endsWith("UTC"), "an unknown zone falls back to UTC instead of throwing");
   });

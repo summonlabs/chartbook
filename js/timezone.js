@@ -173,6 +173,15 @@ export function hhmmText(ts, zone){
   const p = partsOf(fmt("clock", zone), ts * 1000);
   return `${p.hour}:${p.minute}`;
 }
+/** Local: the extended-hours line's time, "HH:MM" when `ts` (seconds) falls on `nowMs`'s day in `zone`, else with its
+    day before it, "Dec 18 19:59" (the weekend's line shows Friday's after-hours trade; the options panel's stamps
+    read the same way). */
+export function stampText(ts, zone, nowMs = Date.now()){
+  if(!Number.isFinite(ts)) return "";
+  const f = fmt("dated", zone), p = partsOf(f, ts * 1000), n = partsOf(f, nowMs);
+  const hm = `${p.hour}:${p.minute}`;
+  return p.day === n.day && p.month === n.month && p.year === n.year ? hm : `${p.month} ${p.day} ${hm}`;
+}
 /** The zone's abbreviation at `nowMs` ("EST", "GMT+9", "UTC"). */
 export function zoneAbbrev(zone, nowMs = Date.now()){
   return partsOf(fmt("clock", zone), nowMs).timeZoneName || "";

@@ -124,19 +124,26 @@ export function summaryEntry(a, now, fetched = null){
   return { data: ok ? mods : null, at: now, fetched, ok };
 }
 
-/** "pre" | "post" | null: which extended session's fields the line shows for this marketState. */
+/** "pre" | "post" | null: which extended session's fields the line shows for this marketState.
+    Local: CLOSED (the weekend, a holiday) shows the last after-hours trade too, as TradingView's Ext column. */
 function extSession(q){
   const ms = String(q?.marketState || "").toUpperCase();
-  return ms === "PRE" ? "pre" : ms === "POST" || ms === "POSTPOST" || ms === "PREPRE" ? "post" : null;
+  return ms === "PRE" ? "pre" : ms === "POST" || ms === "POSTPOST" || ms === "PREPRE" || ms === "CLOSED" ? "post" : null;
 }
-/** The extended-hours line (quote.js setExtendedLine) from a v7 quote: pre-market while
-    marketState is PRE, after hours while it is POST or POSTPOST (and PREPRE, the night before the
-    next pre-market, which still shows the last after-hours trade, as Yahoo's page does); only
-    when that price is later than the regular session's. null otherwise (the line is hidden). */
+/** The extended-hours line (quote.js setExtendedLine) from a v7 quote, at all times outside the regular session:
+    pre-market while marketState is PRE, after hours while it is POST or POSTPOST, PREPRE (the night before the next
+    pre-market) and CLOSED (the weekend, a holiday: Friday's after-hours trade, which Yahoo keeps in the quote;
+    local, as TradingView's Ext column). Local: in the pre-market before its first trade, the last after-hours trade
+    still stands. Only a price later than the regular session's; null otherwise (the line is hidden, as it is while
+    marketState is REGULAR). */
 export function extInfo(q){
   if(!q) return null;
   const s = extSession(q);
   if(!s) return null;
+  return extFields(q, s) || (s === "pre" ? extFields(q, "post") : null);
+}
+/** extInfo's figures from the quote's preMarket* (`s` "pre") or postMarket* fields, or null. */
+function extFields(q, s){
   const pre = s === "pre";
   const p = pre ? "preMarket" : "postMarket";
   const price = q[p + "Price"], time = q[p + "Time"];

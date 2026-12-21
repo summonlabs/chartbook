@@ -89,9 +89,10 @@ export function rowPlan(shown, d){
 }
 
 /* ---- item 13: rows on the quote feed ---- */
-/** The row's extended-hours move from extInfo (keystats-model.js: pre-market while marketState is
-    PRE, after hours while POST / POSTPOST / PREPRE, only when that price is later than the regular
-    one): {label: "Pre" | "AH", long: "Pre-market" | "After hours", value: "+0.40%", cls}, or null. */
+/** The row's extended-hours move from extInfo (keystats-model.js: at all times outside the regular
+    session, pre-market while marketState is PRE, after hours while POST / POSTPOST / PREPRE / CLOSED,
+    only when that price is later than the regular one): {label: "Pre" | "AH", long: "Pre-market" |
+    "After hours", value: "+0.40%", cls}, or null. */
 export function rowExt(info){
   if(!info || !fin(info.price)) return null;
   let pct = fin(info.changePct) ? info.changePct : null;

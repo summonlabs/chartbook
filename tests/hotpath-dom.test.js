@@ -5304,12 +5304,13 @@ export default function(t){
       const post = { ...FIX.AAPL.quote, marketState: "POST", regularMarketTime: 1795204800, postMarketPrice: 357.1, postMarketChange: 0.83,
                      postMarketChangePercent: 0.23, postMarketTime: 1795219140 };
       KS.noteQuotes([post], Date.now() + 1, Date.now() + 1);
-      a.eq(ext.hidden, false); a.eq(extShown(ext), "After hours|357.10|+0.83 (+0.23%)|18:59", "23:59 UTC");
+      // local: the quote is from Nov 20 2026 and the test runs on the real clock, a later day: the time carries its day
+      a.eq(ext.hidden, false); a.eq(extShown(ext), "After hours|357.10|+0.83 (+0.23%)|Nov 20 18:59", "23:59 UTC");
       w0 = env.dom.writes; KS.renderKeyStats(); a.eq(env.dom.writes - w0, 0, "the line is not written again while it is the same");
       // fix round 1: Yahoo's placeholder copy (the regular close, a change of exactly 0) keeps the move
       KS.noteQuotes([{ ...post, postMarketPrice: post.regularMarketPrice, postMarketChange: 0, postMarketChangePercent: 0, postMarketTime: 1795219150 }],
                     Date.now() + 2, Date.now() + 2);
-      a.eq(extShown(ext), "After hours|357.10|+0.83 (+0.23%)|18:59", "not '+0.00 (+0.00%)'");
+      a.eq(extShown(ext), "After hours|357.10|+0.83 (+0.23%)|Nov 20 18:59", "not '+0.00 (+0.00%)'");
       // fix round 1: the line waits for the symbol's own chart meta (mid-load the meta on screen is the
       // previous symbol's: after BTC-USD its UTC zone printed the time, 23:59, and kept it)
       KS.noteQuotes([{ ...post, marketState: "REGULAR" }], Date.now() + 3, Date.now() + 3);
@@ -5319,7 +5320,7 @@ export default function(t){
       KS.noteQuotes([post], Date.now() + 4, Date.now() + 4);
       a.eq(ext.hidden, true, "not under another symbol's price, in its zone");
       state.meta = aaplMeta; KS.renderKeyStats();
-      a.eq(extShown(ext), "After hours|357.10|+0.83 (+0.23%)|18:59", "its own exchange's zone once its meta is on screen");
+      a.eq(extShown(ext), "After hours|357.10|+0.83 (+0.23%)|Nov 20 18:59", "its own exchange's zone once its meta is on screen");
       KS.noteQuotes([{ ...post, marketState: "REGULAR" }], Date.now() + 5, Date.now() + 5);
       a.eq(ext.hidden, true, "regular session: hidden");
       // a summary superseded by the next symbol's (aborted) is not a try: back on that symbol it is asked again at once

@@ -282,7 +282,9 @@ function renderExt(src){
   // row, so an old session's after-hours line never stays under a new session's price
   const info = src.meta && src.quote && K(src.quote.symbol) === K(src.sym) && quoteSpeaks(heldQuote(src.sym), src.now)
     ? extInfo(src.quote) : null;
-  const key = info ? JSON.stringify(info) : "";
+  // local: with the quarter hour too (every zone's midnight falls on one), so a line left on screen past midnight
+  // takes its time's day (quote.js: "Dec 18 19:59")
+  const key = info ? JSON.stringify(info) + "|" + Math.floor(src.now / 900e3) : "";
   if(key === extKey) return;
   extKey = key;
   setExtendedLine(info);

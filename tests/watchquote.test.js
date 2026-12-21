@@ -89,8 +89,10 @@ export default function(t){
     a.eq(rowCells(quoteRow(Q.EUR)).price, fmtPrice(1.097454, 4));
     a.eq(quoteRow(Q.BTC).ext, null, "crypto: no extended hours");
     a.eq(quoteRow({ symbol: "X" }), null, "no price: nothing");
-    // closed: the AH line goes (extInfo: CLOSED shows none)
-    a.eq(quoteRow({ ...Q.AAPL, marketState: "CLOSED" }).ext, null);
+    // closed (the weekend, a holiday): Friday's after-hours move stays on the row, as TradingView's Ext column (local)
+    const wk = quoteRow({ ...Q.AAPL, marketState: "CLOSED" }).ext;
+    a.eq(wk.label, "AH"); a.eq(wk.value, "+0.67%"); a.eq(wk.cls, "up");
+    a.eq(quoteRow({ ...Q.AAPL, marketState: "REGULAR" }).ext, null, "the regular session: no extended move");
     // pre-market
     const pre = { ...Q.AAPL, marketState: "PRE", preMarketPrice: 341.9, preMarketChange: -0.66, preMarketChangePercent: -0.1927, preMarketTime: 1795262400 };
     const x = quoteRow(pre).ext;

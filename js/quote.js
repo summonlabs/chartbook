@@ -14,7 +14,7 @@ import { parseFred } from "./userdata.js";
 import { classifySession, infoFromMeta, sessions } from "./market.js";
 import { sourceNow } from "./clock.js";                    // final audit A3
 import { symbolBadges, sessionBadge, extLine } from "./topbar-model.js";
-import { zoneFor, asOfText, hhmmText } from "./timezone.js";
+import { zoneFor, asOfText, stampText } from "./timezone.js";
 import { setTip } from "./tooltip.js";
 import { heldQuote } from "./quote-store.js";
 
@@ -164,14 +164,15 @@ export function renderAsOf(){
 
 /** Item 43 hook for item 12: the extended-hours line under the price.
     `info` = {session: "pre" | "post", price, change, changePct, time (epoch s)} from the quote
-    feed's preMarket* / postMarket* fields (marketState PRE, POST or POSTPOST), or null to hide it.
-    Its time is shown in the display time zone. */
+    feed's preMarket* / postMarket* fields (keystats-model.js extInfo: outside the regular session), or
+    null to hide it. Its time is shown in the display time zone, with its day once that day is past
+    (local: "Dec 18 19:59" on the weekend). */
 let extInfoShown = null;
 export function setExtendedLine(info){
   extInfoShown = info || null;
   const box = $("#qExt"); if(!box) return;
   const zone = zoneFor(state.timezone, state.meta);
-  const l = extLine(extInfoShown, ts => hhmmText(ts, zone));
+  const l = extLine(extInfoShown, ts => stampText(ts, zone));
   box.hidden = !l;
   if(!l){ setText(box, ""); return; }
   box.textContent = "";

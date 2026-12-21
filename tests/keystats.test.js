@@ -249,16 +249,23 @@ export default function(t){
     a.eq(dataTime({ cache: "miss", age: 0 }, NOW), NOW); a.eq(dataTime({ cache: "hit", age: 1900 }, NOW), NOW - 1900e3); a.eq(dataTime({ cache: null, age: null }, NOW), NOW);
     a.eq(dataTime({ cache: "stale", age: 7200 }, NOW), NOW - 7200e3); a.eq(answerAt({ cache: "stale", age: 7200 }, NOW), null); a.eq(dataTime({ cache: "stale", age: null }, NOW), null); a.eq(dataTime(null, NOW), null);
   });
-  t.test("item 12: the extended-hours line comes from the quote's preMarket* / postMarket* fields while marketState is PRE, POST, POSTPOST (or PREPRE)", a => {
+  t.test("item 12: the extended-hours line comes from the quote's preMarket* / postMarket* fields at all times outside the regular session: PRE, POST, POSTPOST, PREPRE and (local) CLOSED", a => {
     const base = { regularMarketTime: 1795204800, priceHint: 2, preMarketPrice: 351, preMarketChange: 1.5, preMarketChangePercent: 0.43, preMarketTime: 1795254000,
                    postMarketPrice: 357.1, postMarketChange: 0.83, postMarketChangePercent: 0.23, postMarketTime: 1795219140 };
     a.eq(extInfo({ ...base, marketState: "REGULAR" }), null);
-    a.eq(extInfo({ ...base, marketState: "CLOSED" }), null, "the weekend: the plan's states only");
     const post = extInfo({ ...base, marketState: "POST" });
+    // local: the weekend and a holiday (CLOSED) keep Friday's after-hours trade, as TradingView's Ext column
+    a.eq(JSON.stringify(extInfo({ ...base, marketState: "CLOSED" })), JSON.stringify(post), "the weekend: the last after-hours trade");
+    a.eq(extInfo({ ...base, marketState: "closed" }).session, "post", "any case");
+    a.eq(extInfo({ ...base, marketState: "CLOSED", postMarketTime: base.regularMarketTime - 60 }), null, "an after-hours price older than the regular one: none");
+    a.eq(extInfo({ ...base, marketState: "CLOSED", postMarketPrice: undefined }), null, "no after-hours price (an index, a future): none");
     a.eq(JSON.stringify(post), JSON.stringify({ session: "post", price: 357.1, change: 0.83, changePct: 0.23, time: 1795219140, hint: 2 }));
     a.eq(extInfo({ ...base, marketState: "POSTPOST" }).session, "post"); a.eq(extInfo({ ...base, marketState: "PREPRE" }).session, "post");
     a.eq(extInfo({ ...base, marketState: "PRE" }).price, 351);
-    a.eq(extInfo({ ...base, marketState: "PRE", preMarketTime: 1795000000 }), null, "a pre-market price older than the regular session's: not shown");
+    a.eq(extInfo({ ...base, marketState: "PRE", preMarketTime: 1795000000 }).session, "post", "a pre-market price older than the regular session's: the last after-hours trade stands");
+    a.eq(JSON.stringify(extInfo({ ...base, marketState: "PRE", preMarketPrice: undefined })), JSON.stringify(post), "local: no pre-market trade yet: the last after-hours trade");
+    a.eq(extInfo({ ...base, marketState: "PRE", preMarketPrice: undefined, postMarketPrice: undefined }), null, "neither: no line");
+    a.eq(extInfo({ ...base, marketState: "PRE", preMarketPrice: undefined, postMarketTime: base.regularMarketTime - 60 }), null, "an old after-hours trade does not stand in");
     a.eq(extInfo({ ...base, marketState: "POST", postMarketPrice: undefined }), null, "no price: no line");
     a.eq(extInfo({ symbol: "BTC-USD", marketState: "REGULAR" }), null); a.eq(extInfo(null), null);
     const l = extLine(post, () => "19:59");

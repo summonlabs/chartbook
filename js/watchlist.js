@@ -90,7 +90,7 @@ import { heldQuote, onQuotes, markPending, setQuoteCarrier, quoteRouteDown, quot
 import { noteQuotes, noteQuoteFailed } from "./keystats.js";
 import { RETRY_MS, QUOTE_MAX_AGE } from "./keystats-model.js";
 import { headerFigures } from "./quote.js";
-import { zoneFor, hhmmText } from "./timezone.js";
+import { zoneFor, stampText } from "./timezone.js";
 export { sameRow };
 
 /** sym -> the row's data (watch-model.js: {price, chg, prec, priceAt, src, name, ext, delay,
@@ -1378,7 +1378,7 @@ function tipText(sym){
   const zone = zoneFor(state.timezone, { exchangeTimezoneName: q?.exchangeTimezoneName });
   // item 32: the flag in words (its stripe is not the only sign of it)
   const list = curList(), f = list ? flagOf(list, sym) : null;
-  return rowTip(sym, wlData[sym] || null, q, ts => hhmmText(ts, zone)) + (f ? `\nFlag: ${flagLabel(f)}` : "");
+  return rowTip(sym, wlData[sym] || null, q, ts => stampText(ts, zone)) + (f ? `\nFlag: ${flagLabel(f)}` : "");
 }
 function prepareTip(el){
   tipRow = el || null;
