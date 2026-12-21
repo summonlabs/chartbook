@@ -322,7 +322,7 @@ function pace(on){
 
 const NOTE_FMT = { weekday: "short", hour: "numeric", minute: "2-digit" };
 const every = ms => `polled every ${fmtAge(ms)}`;
-const SESSION_WORDS = { regular: "in session", pre: "pre-market", post: "after hours", unknown: "session unknown" };
+const SESSION_WORDS = { regular: "in session", pre: "pre-market", post: "after hours", overnight: "overnight", unknown: "session unknown" };
 /** Tooltip notes: the chart's session and cadence, the watchlist's members in session. */
 function notesFor(cp, wp){
   if(cp.manual){                         // item 47

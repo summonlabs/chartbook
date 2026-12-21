@@ -77,7 +77,7 @@ const am = () => activeChart()?.model ?? state;
 const cur = () => K(am().symbol);
 
 /* ---------------- the price at the moment ---------------- */
-/** The price the app shows for `sym` now (see the header): {price, ext: "pre" | "post" | null}, or null.
+/** The price the app shows for `sym` now (see the header): {price, ext: "pre" | "post" | "overnight" | null}, or null.
     An extended-hours price is the one of the header's line and the row's move (keystats-model.js
     extInfo, while the quote speaks for it); not once the chart has a later price, nor from a quote
     that has been out for a while. */

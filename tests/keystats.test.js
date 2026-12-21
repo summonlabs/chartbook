@@ -267,6 +267,19 @@ export default function(t){
     a.eq(extInfo({ ...base, marketState: "PRE", preMarketPrice: undefined, postMarketPrice: undefined }), null, "neither: no line");
     a.eq(extInfo({ ...base, marketState: "PRE", preMarketPrice: undefined, postMarketTime: base.regularMarketTime - 60 }), null, "an old after-hours trade does not stand in");
     a.eq(extInfo({ ...base, marketState: "POST", postMarketPrice: undefined }), null, "no price: no line");
+    // local: overnight (Yahoo's OVERNIGHT, asked with overnightPrice=true): the overnight trade, until its first one the after-hours trade
+    const on = { ...base, overnightMarketPrice: 358.4, overnightMarketChange: 2.13, overnightMarketChangePercent: 0.6, overnightMarketTime: 1795230000 };
+    const o = extInfo({ ...on, marketState: "OVERNIGHT" });
+    a.eq(`${o.session} ${o.price} ${o.change} ${o.changePct} ${o.time} ${o.hint}`, "overnight 358.4 2.13 0.6 1795230000 2");
+    a.eq(JSON.stringify(extInfo({ ...base, marketState: "OVERNIGHT" })), JSON.stringify(post), "no overnight trade yet: the after-hours one");
+    a.eq(extInfo({ ...on, marketState: "PREPRE" }).session, "overnight");
+    a.eq(extInfo({ ...on, marketState: "PRE" }).session, "pre", "the pre-market's own trade first");
+    a.eq(extInfo({ ...on, marketState: "PRE", preMarketPrice: undefined }).session, "overnight", "before its first trade: the night's last one");
+    a.eq(extInfo({ ...on, marketState: "POST" }).session, "post", "after hours: its own trades only");
+    a.eq(extInfo({ ...on, marketState: "CLOSED" }).session, "post");
+    a.eq(extInfo({ ...on, marketState: "OVERNIGHT", overnightMarketTime: base.regularMarketTime - 60 }).session, "post", "an overnight trade older than the regular one: not shown");
+    const ol = extLine(o, () => "22:18");
+    a.eq([ol.label, ol.short, ol.price, ol.chg, ol.time, ol.cls].join("|"), "Overnight|Night|358.40|+2.13 (+0.60%)|22:18|up");
     a.eq(extInfo({ symbol: "BTC-USD", marketState: "REGULAR" }), null); a.eq(extInfo(null), null);
     const l = extLine(post, () => "19:59");
     a.eq([l.label, l.price, l.chg, l.time, l.cls].join("|"), "After hours|357.10|+0.83 (+0.23%)|19:59|up", "the plan's 'After hours 357.10 +0.83 (+0.23%) 19:59'");
@@ -286,6 +299,8 @@ export default function(t){
     a.eq(quoteDue(q("REGULAR"), null, "unknown", NOW + 2 * 60000), false, "an unknown session is no reason");
     a.eq(quoteDue(q("REGULAR"), NOW + 4 * 60000 + 30000, "regular", NOW + 5 * 60000), false, "asked 30 s ago");
     a.eq(sessionOfMarketState("PREPRE"), "closed"); a.eq(sessionOfMarketState("x"), null);
+    a.eq(sessionOfMarketState("OVERNIGHT"), "overnight", "local: Yahoo's overnight session");
+    a.eq(quoteDue(q("OVERNIGHT"), null, "overnight", NOW + 59000), false); a.eq(quoteDue(q("OVERNIGHT"), null, "overnight", NOW + 60000), true, "overnight: once a minute");
     a.eq(summaryDue(null, null, NOW), true);
     a.eq(summaryDue({ at: NOW, ok: true }, NOW, NOW + SUMMARY_MAX_AGE - 1), false); a.eq(summaryDue({ at: NOW, ok: true }, NOW, NOW + SUMMARY_MAX_AGE), true);
     a.eq(summaryDue({ at: NOW, ok: false }, NOW, NOW + RETRY_MS - 1), false); a.eq(summaryDue({ at: NOW, ok: false }, NOW, NOW + RETRY_MS), true);

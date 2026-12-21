@@ -247,7 +247,7 @@ export function onDailyHistory(fn, id = fn){ historyListeners.set(id, fn); }
     that close is final until the next regular open. Futures, FX and crypto have no extended
     sessions (their closed state's `since` is the close). */
 function priceSession(s){
-  if((s.state === "pre" || s.state === "post" || s.state === "closed") && s.lastClose != null)
+  if((s.state === "pre" || s.state === "post" || s.state === "overnight" || s.state === "closed") && s.lastClose != null)
     return { ...s, state: "closed", since: s.lastClose };
   return s;
 }

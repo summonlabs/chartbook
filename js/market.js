@@ -40,7 +40,7 @@
    The kind comes from the quote's quoteType or the chart meta's instrumentType; before either is
    known, from Yahoo's symbol conventions (=F future, =X currency, XXX-USD crypto).
 
-   classifySession() returns {state: "regular"|"pre"|"post"|"closed"|"unknown", kind,
+   classifySession() returns {state: "regular"|"pre"|"post"|"overnight"|"closed"|"unknown", kind,   (overnight: local)
      since:    closed: when it closed (ms), else null,
      until:    closed: the next open; active: the end of the current part (pre/regular/post); ms,
      openedAt: active: when this session opened (ms), else null,
@@ -271,6 +271,7 @@ function fromMarketState(ms_){
   if(s === "REGULAR") return "regular";
   if(s === "PRE") return "pre";
   if(s === "POST") return "post";
+  if(s === "OVERNIGHT") return "overnight";     // local: 20:00-04:00 New York (server/api.py r_quote asks for it)
   return s ? "closed" : null;          // CLOSED, PREPRE, POSTPOST: no trading on Yahoo's feed
 }
 
@@ -299,7 +300,7 @@ export function classifySession(info, nowMs, sym){
     // or the day's next part begins. Not on a holiday found by an answer.
     const xs = ex.state === "closed" && !ex.holiday && info.marketStateAt != null && nowMs - info.marketStateAt < MARKET_STATE_MS
              ? fromMarketState(info.marketState) : null;
-    if(xs === "pre" || xs === "post"){
+    if(xs === "pre" || xs === "post" || xs === "overnight"){
       return { state: xs, kind: kind || "exchange", since: null, until: null, openedAt: null, projected: ex.projected, fromMarketState: true,
                lastClose: ms(ex.lastClose), validUntil: Math.min(info.marketStateAt + MARKET_STATE_MS, ms(ex.until ?? Infinity)) };
     }
@@ -462,6 +463,9 @@ export function chartCadence(session, { intraday = false, prepost = false, now =
     case "closed": return settling(session, now, delayMs) ? CHART_MS.extended
                         : awaitingFinal(session, now, delayMs) ? CHART_MS.final : null;
     case "pre": case "post": return intraday && prepost ? CHART_MS.extendedIntraday : CHART_MS.extended;
+    // local: Yahoo has no overnight bars; the poll carries the strip's quote (loader.js keyStatsTick), so the
+    // line under the price moves for a symbol that is not on the watchlist too
+    case "overnight": return CHART_MS.extended;
     default: return intraday ? CHART_MS.regularIntraday : CHART_MS.regularDaily;      // regular, unknown
   }
 }
@@ -470,7 +474,7 @@ export function chartCadence(session, { intraday = false, prepost = false, now =
 export function watchCadence(session, { now = 0, delayMs = 0, noData = false } = {}){
   switch(session.state){
     case "closed": return settling(session, now, delayMs) ? WATCH_MS.extended : WATCH_MS.closed;
-    case "pre": case "post": return WATCH_MS.extended;
+    case "pre": case "post": case "overnight": return WATCH_MS.extended;
     // fix round 3: a symbol Yahoo answered without data (delisted, renamed, mistyped) has no
     // session to learn; asking every 30 s would only repeat the 404. Ask at the closed pace.
     case "unknown": return noData ? WATCH_MS.closed : WATCH_MS.regular;

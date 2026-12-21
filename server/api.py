@@ -439,7 +439,9 @@ def r_chart(qs, now):
 def r_quote(qs, now):
     q = Query(qs, {"symbols"})
     syms = q.symbols("symbols", QUOTE_MAX)
-    return Plan("quote", "yahoo", "v7/finance/quote?symbols=" + ",".join(map(qsym, syms)),
+    # local: overnightPrice=true has Yahoo answer the overnight session (20:00-04:00 New York): marketState OVERNIGHT
+    # and the overnightMarket* fields; without it the night reads CLOSED with none (checked 2026-12-20)
+    return Plan("quote", "yahoo", "v7/finance/quote?symbols=" + ",".join(map(qsym, syms)) + "&overnightPrice=true",
                 TTL_QUOTE, crumb=True)
 
 

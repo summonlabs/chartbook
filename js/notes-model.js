@@ -26,8 +26,8 @@ export const THESIS_FIELDS = [
 ];
 
 /** What a price of an extended session is called after it ("at 195.00 after hours"). */
-export const EXT_WORDS = { pre: "pre-market", post: "after hours" };
-const extOf = v => v === "pre" || v === "post" ? v : null;
+export const EXT_WORDS = { pre: "pre-market", post: "after hours", overnight: "overnight" };
+const extOf = v => v === "pre" || v === "post" || v === "overnight" ? v : null;
 
 const DAY = 86400;
 const fin = v => typeof v === "number" && Number.isFinite(v);

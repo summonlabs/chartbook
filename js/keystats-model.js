@@ -32,10 +32,10 @@ export const SUMMARY_MODULES = ["summaryDetail", "defaultKeyStatistics", "financ
 /* ---- how old a quote may be before the strip asks again (ms), by the session the poller sees ----
    The strip refreshes with the chart's own polls (loader.js refreshLive calls keyStatsTick), never
    on a timer of its own: closed markets are not polled at all, so a closed symbol's quote is asked
-   again only when it is shown and older than `closed`. Pre/post market: the extended-hours line
-   moves, so once a minute; the regular session moves only market cap and P/E, which follow the
+   again only when it is shown and older than `closed`. Pre/post market and (local) overnight: the extended-hours
+   line moves, so once a minute; the regular session moves only market cap and P/E, which follow the
    live price anyway (scaled), and the open after the bell (a session change asks at once). */
-export const QUOTE_MAX_AGE = { regular: 5 * 60000, unknown: 5 * 60000, pre: 60000, post: 60000, closed: 30 * 60000 };
+export const QUOTE_MAX_AGE = { regular: 5 * 60000, unknown: 5 * 60000, pre: 60000, post: 60000, overnight: 60000, closed: 30 * 60000 };
 /** Never ask for the same symbol's quote (or after a failure) more often than this. */
 export const QUOTE_MIN_GAP = 60000;
 /** The summary (fundamentals) changes at most daily; the server caches it for 1 h. Counted from
@@ -90,6 +90,7 @@ export function sessionOfMarketState(ms){
     case "PRE": return "pre";
     case "REGULAR": return "regular";
     case "POST": return "post";
+    case "OVERNIGHT": return "overnight";          // local: Yahoo's overnight session (server/api.py r_quote)
     case "POSTPOST": case "PREPRE": case "CLOSED": return "closed";
     default: return null;
   }
@@ -124,32 +125,35 @@ export function summaryEntry(a, now, fetched = null){
   return { data: ok ? mods : null, at: now, fetched, ok };
 }
 
-/** "pre" | "post" | null: which extended session's fields the line shows for this marketState.
-    Local: CLOSED (the weekend, a holiday) shows the last after-hours trade too, as TradingView's Ext column. */
-function extSession(q){
-  const ms = String(q?.marketState || "").toUpperCase();
-  return ms === "PRE" ? "pre" : ms === "POST" || ms === "POSTPOST" || ms === "PREPRE" || ms === "CLOSED" ? "post" : null;
-}
+/** Local: the extended sessions whose fields the line may show for each marketState, the first with a price wins.
+    Overnight (20:00-04:00 New York: Yahoo's OVERNIGHT, asked for by server/api.py r_quote) shows the overnight
+    trades, and until its first one the last after-hours trade; the pre-market before its first trade shows the
+    night's last trade, else the after-hours one; CLOSED (the weekend, a holiday) the last after-hours trade, as
+    TradingView's Ext column. */
+const EXT_ORDER = { PRE: ["pre", "overnight", "post"], POST: ["post"], POSTPOST: ["post"], PREPRE: ["overnight", "post"],
+                    OVERNIGHT: ["overnight", "post"], CLOSED: ["post"] };
+const EXT_PREFIX = { pre: "preMarket", post: "postMarket", overnight: "overnightMarket" };
+const extSessions = q => EXT_ORDER[String(q?.marketState || "").toUpperCase()] || null;
 /** The extended-hours line (quote.js setExtendedLine) from a v7 quote, at all times outside the regular session:
-    pre-market while marketState is PRE, after hours while it is POST or POSTPOST, PREPRE (the night before the next
-    pre-market) and CLOSED (the weekend, a holiday: Friday's after-hours trade, which Yahoo keeps in the quote;
-    local, as TradingView's Ext column). Local: in the pre-market before its first trade, the last after-hours trade
-    still stands. Only a price later than the regular session's; null otherwise (the line is hidden, as it is while
-    marketState is REGULAR). */
+    pre-market while marketState is PRE, after hours while it is POST or POSTPOST, overnight while it is OVERNIGHT or
+    PREPRE (the night before the next pre-market), after hours while it is CLOSED (EXT_ORDER). Only a price later than
+    the regular session's; null otherwise (the line is hidden, as it is while marketState is REGULAR).
+    {session: "pre" | "post" | "overnight", price, change, changePct, time, hint}. */
 export function extInfo(q){
   if(!q) return null;
-  const s = extSession(q);
-  if(!s) return null;
-  return extFields(q, s) || (s === "pre" ? extFields(q, "post") : null);
+  for(const s of extSessions(q) || []){
+    const x = extFields(q, s);
+    if(x) return x;
+  }
+  return null;
 }
-/** extInfo's figures from the quote's preMarket* (`s` "pre") or postMarket* fields, or null. */
+/** extInfo's figures from the quote's preMarket*, postMarket* or overnightMarket* fields (session `s`), or null. */
 function extFields(q, s){
-  const pre = s === "pre";
-  const p = pre ? "preMarket" : "postMarket";
+  const p = EXT_PREFIX[s];
   const price = q[p + "Price"], time = q[p + "Time"];
   if(!fin(price)) return null;
   if(fin(time) && fin(q.regularMarketTime) && time < q.regularMarketTime) return null;
-  return { session: pre ? "pre" : "post", price, change: fin(q[p + "Change"]) ? q[p + "Change"] : null,
+  return { session: s, price, change: fin(q[p + "Change"]) ? q[p + "Change"] : null,
            changePct: fin(q[p + "ChangePercent"]) ? q[p + "ChangePercent"] : null, time: fin(time) ? time : null,
            hint: Number.isInteger(q.priceHint) ? q.priceHint : null };
 }
@@ -162,9 +166,9 @@ function extFields(q, s){
     taken once it is more than EXT_HOLD_MAX after the held move (by Yahoo's times: a real trade at
     the close price). Everything else in `next` is used as it is. */
 export function keepExtended(prev, next){
-  const s = extSession(next);
+  const s = extSessions(next)?.[0];
   if(!prev || !s) return next;
-  const p = s === "pre" ? "preMarket" : "postMarket";
+  const p = EXT_PREFIX[s];
   const P = p + "Price", C = p + "Change", T = p + "Time";
   if(!(next[C] === 0 && fin(next[P]) && next[P] === next.regularMarketPrice)) return next;
   if(!fin(prev[P]) || !fin(prev[C]) || prev[C] === 0) return next;

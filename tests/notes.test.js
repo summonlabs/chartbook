@@ -179,7 +179,7 @@ export default function(t){
     const mk = x => makeEntry({ text: "x", now: 1, rand: () => 0, ...x });
     a.eq(J(mk({ price: 195, prec: 2, ext: "post" })), J({ id: "nrs000", ts: 1, text: "x", price: 195, prec: 2, ext: "post" })); a.eq(mk({ price: 195, ext: "pre" }).ext, "pre");
     for(const x of [{ price: 195, ext: "regular" }, { price: 195, ext: null }, { price: null, ext: "post" }, { price: 195 }, { price: 195, ext: ["pre"] }]) a.ok(!("ext" in mk(x)), J(x));
-    a.eq(J(EXT_WORDS), J({ pre: "pre-market", post: "after hours" }));
+    a.eq(J(EXT_WORDS), J({ pre: "pre-market", post: "after hours", overnight: "overnight" }), "local: Yahoo's overnight session too");
     const n = cleanNotes({ A: [E("1", 1, "a", { ext: "post" }), E("2", 2, "b", { ext: "x" }), E("3", 3, "c", { price: null, ext: "pre" }), E("4", 4, "d", { ext: ["pre"] })] }).A;
     a.eq(n.map(e => e.ext ?? "-").join(), "post,-,-,-", "stored form"); const d = docWith({ A: n }); a.eq(d.notes.A[0].ext, "post", "kept in the document");
     editEntry(d, "A", "1", { text: "a2", now: 9 }); a.eq(findEntry(d, "A", "1").ext, "post", "an edit leaves it");

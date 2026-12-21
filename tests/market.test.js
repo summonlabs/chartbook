@@ -244,6 +244,7 @@ export default function(t){
     a.eq(classifySession(q("REGULAR"), SUN + 60000, "AAPL").state, "regular");
     a.eq(classifySession(q("PRE"), SUN, "AAPL").state, "pre");
     a.eq(classifySession(q("POSTPOST"), SUN, "AAPL").state, "closed"); a.eq(classifySession(q("PREPRE"), SUN, "AAPL").state, "closed");
+    a.eq(classifySession(q("OVERNIGHT"), SUN, "AAPL").state, "overnight", "local: Yahoo's overnight session");
     a.eq(classifySession(q("CLOSED"), SUN + 16 * 60000, "AAPL").state, "unknown", "a marketState is good for 15 minutes");
   });
 
@@ -281,6 +282,8 @@ export default function(t){
     a.eq(chartCadence(closed, { now: SUN + FINAL_MS + 600000, delayMs: 600000 }), null);
     a.eq(chartCadence({ state: "closed", since: null }, { now: SUN }), null);
     a.eq(watchCadence(reg), 30000); a.eq(watchCadence(pre), 60000); a.eq(watchCadence({ state: "post" }), 60000);
+    a.eq(watchCadence({ state: "overnight" }), 60000, "local: overnight polls as an extended session");
+    a.eq(chartCadence({ state: "overnight" }, { intraday: true, prepost: true }), 60000, "local: no overnight bars; the poll carries the strip's quote");
     a.eq(watchCadence(closed, { now: SUN + 1000 }), 60000); a.eq(watchCadence(closed, { now: SUN + SETTLE_MS }), 300000);
     a.eq(watchCadence(closed, { now: SUN + FINAL_MS }), 300000, "closed members: every 5 min, window or not");
     a.ok(settling(closed, SUN, 0) && !settling(closed, SUN + SETTLE_MS, 0));

@@ -131,6 +131,7 @@ export default function(t){
   t.test("top bar: session badge words and the extended-hours line (item 12's hook)", a => {
     const s = l => sessionBadge({ label: l, cls: "x" });
     a.eq(["Market open", "Pre-market", "After hours", "Market closed", "Open 24/7"].map(l => s(l).text).join(), "Open,Pre,After,Closed,Open");
+    a.eq(s("Overnight").text, "Night", "local: Yahoo's overnight session"); a.eq(s("Overnight").title, "Overnight");
     a.eq(s("After hours").title, "After hours", "the full label in the tooltip"); a.eq(s("Open 24/7").title, "Open 24/7 (crypto)");
     a.eq(s("").text, ""); a.eq(sessionBadge(null).cls, "closed");
     a.eq(extLine(null), null, "nothing from the quote feed: no line");

@@ -90,16 +90,17 @@ export function rowPlan(shown, d){
 
 /* ---- item 13: rows on the quote feed ---- */
 /** The row's extended-hours move from extInfo (keystats-model.js: at all times outside the regular
-    session, pre-market while marketState is PRE, after hours while POST / POSTPOST / PREPRE / CLOSED,
-    only when that price is later than the regular one): {label: "Pre" | "AH", long: "Pre-market" |
-    "After hours", value: "+0.40%", cls}, or null. */
+    session, pre-market while marketState is PRE, after hours while POST / POSTPOST / CLOSED, overnight
+    while OVERNIGHT / PREPRE, only when that price is later than the regular one): {label: "Pre" | "AH" |
+    "ON", long: "Pre-market" | "After hours" | "Overnight", value: "+0.40%", cls}, or null. */
+const ROW_EXT = { pre: ["Pre", "Pre-market"], post: ["AH", "After hours"], overnight: ["ON", "Overnight"] };
 export function rowExt(info){
   if(!info || !fin(info.price)) return null;
   let pct = fin(info.changePct) ? info.changePct : null;
   if(pct == null && fin(info.change) && info.price - info.change) pct = info.change / (info.price - info.change) * 100;
   if(pct == null) return null;
-  const pre = info.session === "pre";
-  return { label: pre ? "Pre" : "AH", long: pre ? "Pre-market" : "After hours", value: pctText(pct), cls: pct >= 0 ? "up" : "down" };
+  const [label, long] = ROW_EXT[info.session] || ROW_EXT.post;
+  return { label, long, value: pctText(pct), cls: pct >= 0 ? "up" : "down" };
 }
 /** A row's figures from a v7 quote: the regular price and change (the quote's own day change), its
     precision, Yahoo's time of the price, the name, the extended-hours move and the delay

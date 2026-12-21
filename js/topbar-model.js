@@ -29,23 +29,25 @@ export function symbolBadges(meta, symbol){
 
 /** The session badge: quote.js marketStatus's {label, cls} as the short word the badge shows
     (Open / Pre / After / Closed) with the full label kept for its tooltip. */
-const SHORT = { "Market open": "Open", "Pre-market": "Pre", "After hours": "After", "Market closed": "Closed", "Open 24/7": "Open" };
+const SHORT = { "Market open": "Open", "Pre-market": "Pre", "After hours": "After", "Overnight": "Night", "Market closed": "Closed", "Open 24/7": "Open" };
+/** The extended-hours line's label by session (overnight: local, Yahoo's 20:00-04:00 session). */
+const EXT_LABEL = { pre: "Pre-market", post: "After hours", overnight: "Overnight" };
 export function sessionBadge(st){
   const label = st && st.label || "";
   return { text: st?.short ?? SHORT[label] ?? label, cls: st && st.cls || "closed", title: label === "Open 24/7" ? "Open 24/7 (crypto)" : label };
 }
 
-/** The extended-hours line under the price (item 12 fills it from the quote feed's preMarket* /
-    postMarket* fields outside the regular session: keystats-model.js extInfo). `info`: {session: "pre" | "post",
+/** The extended-hours line under the price (item 12 fills it from the quote feed's preMarket* / postMarket* /
+    overnightMarket* fields outside the regular session: keystats-model.js extInfo). `info`: {session: "pre" | "post" | "overnight",
     price, change, changePct, time (epoch s)} or null; `timeText(ts)` formats the time in the
     display zone. Item 12: `info.hint` (optional) is the quote's priceHint. Returns null (line
     hidden) or {label, short, price, chg, time, cls}; `short` is the label in the phone's narrower
     quote block (item 12 fix round 1): the session badge's word ("Pre", "After"). */
 export function extLine(info, timeText = () => ""){
-  if(!info || !Number.isFinite(info.price) || (info.session !== "pre" && info.session !== "post")) return null;
+  const label = EXT_LABEL[info?.session];
+  if(!info || !Number.isFinite(info.price) || !label) return null;
   const prec = pricePrec(info.price, info.hint);      // item 12: the quote's priceHint, as the price above it
   const chg = Number.isFinite(info.change) ? fmtChg(info.change, info.changePct, prec) : "";
-  const label = info.session === "pre" ? "Pre-market" : "After hours";
   return { label, short: SHORT[label], price: fmtPrice(info.price, prec), chg,
            time: Number.isFinite(info.time) ? timeText(info.time) : "",
            cls: !Number.isFinite(info.change) ? "" : info.change >= 0 ? "up" : "down" };

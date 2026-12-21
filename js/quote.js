@@ -119,6 +119,7 @@ export function marketStatus(m, now = Date.now(), session = null){
     case "regular": return {label:"Market open", cls:"open"};
     case "pre":     return {label:"Pre-market", cls:"pre"};
     case "post":    return {label:"After hours", cls:"post"};
+    case "overnight": return {label:"Overnight", cls:"post"};        // local: Yahoo's 20:00-04:00 session
     case "closed":  return {label:"Market closed", cls:"closed"};
     default:        return {label:"", cls:"closed"};
   }
@@ -163,8 +164,8 @@ export function renderAsOf(){
 }
 
 /** Item 43 hook for item 12: the extended-hours line under the price.
-    `info` = {session: "pre" | "post", price, change, changePct, time (epoch s)} from the quote
-    feed's preMarket* / postMarket* fields (keystats-model.js extInfo: outside the regular session), or
+    `info` = {session: "pre" | "post" | "overnight", price, change, changePct, time (epoch s)} from the quote
+    feed's preMarket* / postMarket* / overnightMarket* fields (keystats-model.js extInfo: outside the regular session), or
     null to hide it. Its time is shown in the display time zone, with its day once that day is past
     (local: "Dec 18 19:59" on the weekend). */
 let extInfoShown = null;

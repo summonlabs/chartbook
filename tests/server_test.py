@@ -745,7 +745,7 @@ class RouteTests(unittest.TestCase):
 
     def test_other_routes_urls_and_ttls(self):
         cases = [
-            (sapi.r_quote, "symbols=AAPL,SPY,BTC-USD,GC%3DF", "v7/finance/quote?symbols=AAPL,SPY,BTC-USD,GC%3DF", 4, True),
+            (sapi.r_quote, "symbols=AAPL,SPY,BTC-USD,GC%3DF", "v7/finance/quote?symbols=AAPL,SPY,BTC-USD,GC%3DF&overnightPrice=true", 4, True),
             (sapi.r_summary, "symbol=AAPL&modules=summaryDetail,assetProfile",
              "v10/finance/quoteSummary/AAPL?modules=assetProfile,summaryDetail", 6 * 3600, True),
             (sapi.r_summary, "symbol=AAPL&modules=calendarEvents", None, 3600, True),
@@ -1428,7 +1428,7 @@ class AppTests(unittest.TestCase):
         n = len(client.calls)
         status, d, h = call(app, "quote", "symbols=AAPL,SPY,BTC-USD")
         self.assertEqual((status, h["X-CD-Cache"], len(client.calls)), (200, "hit", n))
-        self.assertEqual(list(app.cache._entries)[0], "https://yahoo.test/v7/finance/quote?symbols=AAPL,SPY,BTC-USD",
+        self.assertEqual(list(app.cache._entries)[0], "https://yahoo.test/v7/finance/quote?symbols=AAPL,SPY,BTC-USD&overnightPrice=true",
                          "cache key has no crumb")
         self.assertFalse(any(GOOD_CRUMB in line or urllib.parse.quote(GOOD_CRUMB, safe="") in line for line in lines))
         self.assertTrue(any(line.startswith("[upstream] quote") and " miss " in line for line in lines))

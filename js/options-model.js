@@ -209,7 +209,7 @@ export const moveText = m => m ? `±${px(m.abs)} (±${fmtPct(m.pct)})` : DASH;
 export const openedSince = (at, open, now) => fin(at) && fin(open) && at < open && now >= open;
 /** The section for a chain (null: `expiry` is chosen but its chain is not here yet) and its figures:
     {exps: [{id, label, tip, on}], when, rows: [{id, label, value, tip}], closed}. `prec`: the stock's; `opened`:
-    openedSince; `session`: the market's state now ("pre" | "regular" | "post" | "closed"; null: the chain's). */
+    openedSince; `session`: the market's state now ("pre" | "regular" | "post" | "overnight" | "closed"; null: the chain's). */
 export function optionsModel({ expiries, off, expiry, chain = null, figures: f = null, now, prec = 2, opened = false, session = null }){
   const P = v => fmtPrice(v, prec);
   const exps = expiries.map(e => {
@@ -236,7 +236,7 @@ export function optionsModel({ expiries, off, expiry, chain = null, figures: f =
       tip: wait || (f.pain == null ? noOi : "The strike where the options open now would be worth least in total at expiry") },
   ];
   // the prices' session in words, unless it is the one trading now
-  const shut = chain && (chain.closed || ["pre", "post", "closed"].includes(session)), day = chain?.sessionDay ? ` (${fmtDayKey(chain.sessionDay)})` : "";
+  const shut = chain && (chain.closed || ["pre", "post", "overnight", "closed"].includes(session)), day = chain?.sessionDay ? ` (${fmtDayKey(chain.sessionDay)})` : "";
   return { exps, when, rows, closed: !chain ? "" : opened ? `The prices are from before this session opened${day}: Refresh asks for new ones.`
     : shut ? `Market closed: the prices are from the last session${day}.` : "" };
 }

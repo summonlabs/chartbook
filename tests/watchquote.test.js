@@ -93,6 +93,11 @@ export default function(t){
     const wk = quoteRow({ ...Q.AAPL, marketState: "CLOSED" }).ext;
     a.eq(wk.label, "AH"); a.eq(wk.value, "+0.67%"); a.eq(wk.cls, "up");
     a.eq(quoteRow({ ...Q.AAPL, marketState: "REGULAR" }).ext, null, "the regular session: no extended move");
+    // local: overnight (Yahoo's OVERNIGHT): the night's own move, labelled ON
+    const ov = quoteRow({ ...Q.AAPL, marketState: "OVERNIGHT", overnightMarketPrice: 341.9, overnightMarketChange: -0.66,
+                          overnightMarketChangePercent: -0.1927, overnightMarketTime: Q.AAPL.postMarketTime + 3600 }).ext;
+    a.eq(`${ov.label} ${ov.long} ${ov.value} ${ov.cls}`, "ON Overnight -0.19% down");
+    a.eq(quoteRow({ ...Q.AAPL, marketState: "OVERNIGHT" }).ext.label, "AH", "before the night's first trade: the after-hours move");
     // pre-market
     const pre = { ...Q.AAPL, marketState: "PRE", preMarketPrice: 341.9, preMarketChange: -0.66, preMarketChangePercent: -0.1927, preMarketTime: 1795262400 };
     const x = quoteRow(pre).ext;
@@ -197,8 +202,12 @@ export default function(t){
     a.eq(book.session("QTB", fri17 + 16 * 60000).state, "closed", "a POST 16 min old no longer counts");
     book.noteQuote({ symbol: "QTB", marketState: "POSTPOST", regularMarketTime: 1795208402 }, fri17 + 3 * 3600e3, fri17 + 3 * 3600e3);
     a.eq(book.session("QTB", fri17 + 3 * 3600e3).state, "closed", "POSTPOST (after 20:00): closed");
+    // local: Yahoo's OVERNIGHT (20:00-04:00, asked with overnightPrice=true) lifts it too: polled every 60 s all night
+    book.noteQuote({ symbol: "QTB", marketState: "OVERNIGHT", regularMarketTime: 1795208402 }, fri17 + 3.5 * 3600e3, fri17 + 3.5 * 3600e3);
+    const ovs = book.session("QTB", fri17 + 3.5 * 3600e3);
+    a.eq(ovs.state, "overnight"); a.eq(watchCadence(ovs, { now: fri17 + 3.5 * 3600e3 }), WATCH_MS.extended, "every 60 s");
     book.noteQuote({ symbol: "QTB", marketState: "REGULAR", regularMarketTime: 1795208402 }, fri17 + 4 * 3600e3, fri17 + 4 * 3600e3);
-    a.eq(book.session("QTB", fri17 + 4 * 3600e3).state, "closed", "only PRE / POST lift a closed exchange session");
+    a.eq(book.session("QTB", fri17 + 4 * 3600e3).state, "closed", "only PRE / POST / OVERNIGHT lift a closed exchange session");
     // a symbol charted (its meta's periods include post): unchanged
     const b2 = createSessionBook();
     b2.noteMeta("QTC", { instrumentType: "EQUITY", exchangeTimezoneName: "America/New_York", regularMarketTime: 1795208402,
