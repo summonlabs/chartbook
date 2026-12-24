@@ -16,7 +16,7 @@
    The quotes are trimmed live /api/quote answers of Saturday 2026-11-21 (AAPL, GC=F, BTC-USD,
    EURUSD=X), with the after-hours fields of Friday's close session. */
 import { quoteFigures, fmtPrice } from "../js/format.js";
-import { quoteRow, rowExt, rowCells, rowPlan, sparkRow, sameRow, newerPrice, rowTip, sparkState,
+import { quoteRow, rowExt, rowCells, rowPlan, sparkRow, lastSessionSpark, sameRow, newerPrice, rowTip, sparkState,
          sparkTakesPrice, sparkUpdate, fallbackHint, tipQuote, QUOTE_RECENT_MS } from "../js/watch-model.js";
 import { sparkDueSymbols, SPARK_MS, WATCH_MS, createSessionBook, watchCadence } from "../js/market.js";
 import { storeQuotes, heldQuote, onQuotes, markPending, quotePending, clearQuotes, setQuoteCarrier, quoteCarried,
@@ -153,6 +153,15 @@ export default function(t){
     a.eq(e.price, 5, "no closes: the previous close"); a.eq(e.chg, 0); a.eq(e.at, null);
     a.eq(sparkRow({ close: [] }).price, null);
     a.eq(sparkRow(null), null);
+    // local: no bars in the new trading day (^VIX in the night): the last session of a several-day answer
+    const H = 3600, of = (ts, close, x) => lastSessionSpark({ timestamp: ts, close, ...x });
+    const l = of([0, 300, 20 * H, 20 * H + 300, 21.4 * H], [17, 17.3, 16, null, 15.7]);
+    a.eq(l.close.join(), "16,15.7", "a 1.4 h pause (lunch) stays inside it"); a.eq(l.previousClose, 17.3); a.eq(sparkRow(l).chg < 0, true);
+    a.eq(of([0, 300, 20 * H], [1, 2, 3], { chartPreviousClose: 9 }).close.join(), "1,2", "one bar is no line: the session before it");
+    a.eq(of([0, 300], [1, 2], { chartPreviousClose: 9 }).previousClose, 9);
+    const fut = Array.from({ length: 72 }, (_, i) => i * H);
+    a.eq(of(fut, fut.map((_, i) => i)).close.length, 24, "a market that hardly pauses: its last 24 h");
+    a.eq(of([], []), null); a.eq(of([0], [1]), null); a.eq(lastSessionSpark(null), null);
   });
 
   t.test("item 13: rowTip: name, day range, volume and relative volume, the AH trade, the delay, the price's source", a => {

@@ -169,6 +169,26 @@ export function sparkRow(e){
   const price = closes.length ? closes[closes.length - 1] : prev;
   return { closes, prev, at: ts, price: price ?? null, chg: price != null && prev ? (price - prev) / prev * 100 : price != null ? 0 : null };
 }
+/** Local: the last session of a several-day spark entry, as a one-day entry for sparkRow. Yahoo's one-day
+    answer has no bars from the moment it starts a symbol's new trading day until that day's first trades
+    (^VIX in the night, checked 2026-12-24). The session is the last run of two or more closes with no gap
+    over 2 h (a lunch break is shorter), at most 24 h long (a future hardly pauses); its previous close
+    is the close before it. Null without one. */
+const SESSION_GAP_S = 2 * 3600, SESSION_MAX_S = 24 * 3600;
+export function lastSessionSpark(e){
+  const ts = e?.timestamp || [], bars = [];
+  (e?.close || []).forEach((c, i) => { if(fin(c) && fin(ts[i])) bars.push([ts[i], c]); });
+  for(let end = bars.length; end >= 2;){
+    let from = end - 1;
+    while(from > 0 && bars[from][0] - bars[from - 1][0] <= SESSION_GAP_S && bars[end - 1][0] - bars[from - 1][0] < SESSION_MAX_S) from--;
+    if(end - from >= 2){
+      const run = bars.slice(from, end);
+      return { timestamp: run.map(b => b[0]), close: run.map(b => b[1]), previousClose: from > 0 ? bars[from - 1][1] : e.chartPreviousClose ?? null };
+    }
+    end = from;
+  }
+  return null;
+}
 /* ---- fix round 1: rows priced from spark closes (no crumb) ---- */
 /** How long a held quote still speaks for a row whose price is a spark close (ms): its
     extended-hours move and its tooltip figures (day range, volume, the after-hours trade) are

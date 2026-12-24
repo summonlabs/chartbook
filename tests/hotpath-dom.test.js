@@ -5682,6 +5682,30 @@ export default function(t){
     });
   });
 
+  t.test("local: a symbol with no bars in its new trading day (^VIX in the night) shows its last session's line on a fresh page, and keeps a line it already shows", async a => {
+    await quotePage(async ({ env, W, clock }) => {
+      state.watch = ["QTA", "QTF=F"]; state.symbol = "QTC-USD"; state.meta = null; state.candles = [];
+      const full = env.spark, day = 1795200000 - 86400;
+      const empty = sym => ({ symbol: sym, timestamp: [], close: [], start: null, end: null, previousClose: 340, chartPreviousClose: 340 });
+      const five = () => env.requests.filter(r => r.startsWith("/api/spark") && r.includes("range=5d"));
+      env.spark = syms => five().length ? { QTA: { symbol: "QTA", timestamp: [day - 86400, day, day + 300, day + 600], close: [350, 341, 342, 340], chartPreviousClose: 360 } }
+                                        : { ...full(syms), QTA: empty("QTA") };
+      W.renderWatchRows();
+      await W.refreshWatchlist();
+      a.eq(five().length, 1, "five days asked once"); a.ok(five()[0].startsWith("/api/spark?symbols=QTA&"), "for the blank member only: " + five()[0]);
+      a.eq(W.wlData.QTA.closes.join(), "341,342,340"); a.eq(W.wlData.QTA.prev, 350, "against the close before that session");
+      a.eq(cell(env, "QTA", ".wp").textContent, "342.56", "the price stays the quote's");
+      a.eq(W.watchStats.sparkDraws, 2, "both lines drawn");
+      // the next one-day answer is still empty: the line stays, and nothing more is asked
+      env.spark = syms => Object.fromEntries(syms.map(x => [x, empty(x)]));
+      clock.set(T13 + 5 * 60000 + 1000);
+      const n = s13(env).length;
+      await W.refreshWatchlist({ symbols: ["QTA", "QTF=F"] });
+      a.ok(s13(env).length > n, "asked again"); a.eq(five().length, 1);
+      a.eq(W.wlData.QTA.closes.join(), "341,342,340"); a.eq(W.watchStats.sparkDraws, 2, "not cleared");
+    });
+  });
+
   t.test("item 13: without a crumb (/api/quote 503) the prices come from spark, the 503 is not a feed failure, quotes are asked again after a minute", async a => {
     const { feedHealth } = await import("../js/api.js");
     await quotePage(async ({ env, W, clock }) => {
@@ -7364,6 +7388,21 @@ export default function(t){
   const chipOf = (env, sym) => env.$("#msChips").children.find(c => c.dataset.sym === sym);
   const chipText = (env, sym) => { const c = chipOf(env, sym); return c ? `${c.querySelector(".ms-p").textContent} ${c.querySelector(".ms-c").textContent}` : null; };
   const rowText = (env, sym) => { const r = rowEl(env, sym); return r ? `${r.querySelector(".wp").textContent} ${r.querySelector(".wc").textContent}` : null; };
+
+  t.test("local: a market strip symbol added to the watchlist gets its sparkline at once, a closed market's too", async a => {
+    await marketPage(async ({ env, W, MS, clock }) => {
+      state.prefs = { stripSymbols: ["^MSI"] }; state.watch = ["MSA"]; state.symbol = "MSA"; state.meta = null; state.candles = [];
+      W.renderWatchRows(); MS.initMarketStrip();
+      await W.refreshWatchlist();
+      a.eq(s22(env).length, 1); a.ok(s22(env)[0].includes("^MSI"), "asked for its session, no line drawn");
+      state.watch = ["MSA", "^MSI"]; W.renderWatchRows(); clock.set(clock.get() + 20000);
+      await W.refreshWatchlist({ listChanged: true });
+      a.eq(s22(env).length, 2); a.ok(s22(env)[1].startsWith("/api/spark?symbols=^MSI&"), s22(env)[1]);
+      a.ok(W.wlData["^MSI"].closes.length >= 2, "its line");
+      clock.set(clock.get() + 20000); await W.refreshWatchlist();
+      a.eq(s22(env).length, 2, "once");
+    });
+  });
 
   t.test("item 22: the market strip's quotes ride the watchlist's one call, each symbol by its own market cadence; a shared symbol shows exactly the row's texts (quote polls, the header's live price); an unchanged poll writes nothing; off: nothing asked; no crumb: spark closes", async a => {
     await marketPage(async ({ env, W, MS, T, Q2, M, quotes, drain, settle, setCrumb, clock }) => {

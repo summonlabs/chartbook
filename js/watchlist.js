@@ -77,7 +77,7 @@ import { pricePrec } from "./format.js";
 import { normPrefs } from "./prefs.js";
 import { navTarget, navAhead, PREFETCH_DELAY_MS } from "./switching.js";
 import { rowPlan, sparkState, sparkNeedsDraw, sparkGeometry, reconcileRows, sparkSize, normDensity, normChangeStyle,
-         quoteRow, sparkRow, sameRow, newerPrice, rowTip, sparkUpdate, tipQuote, fallbackHint, fourthCell } from "./watch-model.js";
+         quoteRow, sparkRow, lastSessionSpark, sameRow, newerPrice, rowTip, sparkUpdate, tipQuote, fallbackHint, fourthCell } from "./watch-model.js";
 import { moveTo } from "./layout-model.js";
 import { getDoc, commit } from "./sync.js";
 import { flatSymbols, isQuoteless } from "./userdata.js";
@@ -179,6 +179,9 @@ const noData = new Set();
 export const watchNoData = sym => noData.has(sym);
 /* Item 13: when each member's sparkline was last fetched fresh (ms), for sparkDueSymbols. */
 const sparkAt = new Map();
+/* Local: the symbols whose latest sparkline answer came while they were registered only (the market
+   strip's: no line is drawn for those). Added to the watchlist, such a symbol is due at once. */
+const sparkUndrawn = new Set();
 export const watchSparkAt = sym => sparkAt.get(sym) ?? null;
 /* Item 13: where the prices come from. "quote" while /api/quote answers; "spark" once it said it
    is unavailable (503: no crumb, or no /api at all; 404: a server without the route), until
@@ -200,7 +203,7 @@ export const watchFeedInfo = () => ({ source: priceFeed.source, downUntil: price
     marks, the registered symbols' spark rows and the ones seen), as a fresh page would. */
 export function resetWatchFeedForTests(){
   priceFeed.source = null; priceFeed.downUntil = 0; priceFeed.owed = false;
-  fetchedAt.clear(); sparkAt.clear(); noData.clear(); extraRows.clear(); extrasSeen = new Set(); running.clear(); sparkPrices.clear();
+  fetchedAt.clear(); sparkAt.clear(); sparkUndrawn.clear(); noData.clear(); extraRows.clear(); extrasSeen = new Set(); running.clear(); sparkPrices.clear();
 }
 /* Item 30 (fix round 2): the last spark close asked as a PRICE (quotes unavailable) of every symbol
    the poll prices, members and registered ones: {price, chg, prev, at (its last bar's start, s),
@@ -1570,8 +1573,8 @@ function sparkDue(now, streamPeriod){
   // they give the session book their regular session (a quote has no trading periods), so a
   // closed index is asked again at its open, not up to 5 min later
   const members = [...state.watch, ...extraQuoteSymbols()].map(sym => ({ sym, session: sessions.session(sym, now) }));
-  return sparkDueSymbols(members, now, { sparkAtOf: watchSparkAt, delayOf: s => sessions.delayMs(s),
-                                         noDataOf: watchNoData, streamPeriod });
+  return sparkDueSymbols(members, now, { sparkAtOf: s => sparkUndrawn.has(s) && state.watch.includes(s) ? null : watchSparkAt(s),
+                                         delayOf: s => sessions.delayMs(s), noDataOf: watchNoData, streamPeriod });
 }
 
 /** Poll the watchlist. Timer/visibility calls are polls: they skip while the previous poll is
@@ -1687,6 +1690,7 @@ async function pollSpark(syms, { prices, channel, poll, priced = new Set(), miss
     if(prices) paintFeedDown(stale);
     const entry = sym => d[sym] || (d.spark?.result||[]).find(x=>x.symbol===sym)?.response?.[0];
     const pricedNow = [];                                  // item 30: the symbols this answer priced
+    const blank = [];                                      // local: members with no line to show (fillBlankSparks)
     if(prices && at != null) for(const sym of syms){
       const sp = priced.has(sym) ? sparkRow(entry(sym)) : null;
       if(!sp || sp.price == null) continue;
@@ -1697,19 +1701,25 @@ async function pollSpark(syms, { prices, channel, poll, priced = new Set(), miss
       if(!state.watch.includes(sym)){
         // item 22: a registered symbol: its session (and, while quotes are unavailable, its price
         // from the last spark close); no line is drawn for it
-        if(!stale) sparkAt.set(sym, now);
+        if(!stale){ sparkAt.set(sym, now); sparkUndrawn.add(sym); }
         if(prices && priced.has(sym)) extraSpark(sym, entry(sym), { stale, now, at });
         else if(!stale && entry(sym)) sessions.noteSpark(sym, entry(sym), at);
         continue;
       }
       const pricing = prices && priced.has(sym);
       // a stale copy is a feed failure: those symbols stay due, and its trading periods may be old
-      if(!stale){ sparkAt.set(sym, now); if(pricing) fetchedAt.set(sym, now); }
+      if(!stale){ sparkAt.set(sym, now); sparkUndrawn.delete(sym); if(pricing) fetchedAt.set(sym, now); }
       const e = entry(sym);
       if(!e){ if(!stale && pricing){ noteNoData(sym); markNoData(sym); } continue; }
       if(!stale && (pricing || missing.includes(sym))) noData.delete(sym);
       if(!stale) sessions.noteSpark(sym, e, at);             // item 49: the regular session's start/end
-      const sp = sparkRow(e);
+      let sp = sparkRow(e);
+      // local: no bars yet in the symbol's new trading day: the line on screen stays until it has some
+      if(sp.closes.length < 2){
+        const cur = wlData[sym];
+        if(cur?.closes?.length >= 2) sp = sparkRow({ timestamp: [cur.at], close: cur.closes, previousClose: cur.prev });
+        else if(!stale) blank.push(sym);
+      }
       // item 8 (fix round 2): a stale copy (the server's last good body for this exact list, e.g. from
       // before a symbol was added and removed again) never rewinds a row that is newer on screen
       if(stale && wlData[sym] && !staleNotOlder({ lastTs: wlData[sym].at }, { lastTs: sp.at })) continue;
@@ -1719,16 +1729,10 @@ async function pollSpark(syms, { prices, channel, poll, priced = new Set(), miss
       // good), at the precision of the last priceHint known (else fallbackHint: EURUSD=X, ^TNX 4
       // decimals); an old quote's extended-hours move is not kept beside a spark price.
       // Spark entries carry no name: the quote's or the chart load's is kept
-      const chart = chartMetaOf(sym);
-      const next = sparkUpdate(wlData[sym] || null, sp, { pricing, chart, fetched: at, held: heldQuote(sym), now,
-                                                          hint: fallbackHint(sym), name: e.shortName });
-      // item 32: the fourth column, from a held quote only while it may speak for this row (item 13's rule)
-      const hq = heldQuote(sym);
-      next.c4 = col4(sym, tipQuote(next, hq, now, quoteSpeaks(hq, now)), next.price, next.ext);
-      commitRow(sym, next);
-      if(chart) paintChartRow();                           // its price stays the header's
+      commitSpark(sym, sp, { pricing, at, now, name: e.shortName });
     }
     if(pricedNow.length) for(const fn of [...sparkPriceListeners.values()]){ try{ fn(pricedNow); }catch(e){ /* a listener must not stop the others */ } }
+    if(blank.length) await fillBlankSparks(blank, poll);
   }catch(e){
     if(isAbortError(e)) return;
     if(!prices){
@@ -1742,6 +1746,29 @@ async function pollSpark(syms, { prices, channel, poll, priced = new Set(), miss
     if(e && e.status === 404){ const now = Date.now(); for(const sym of syms){ if(!priced.has(sym)) continue; fetchedAt.set(sym, now); noteNoData(sym); markNoData(sym); } }
     else paintFeedDown(true);
   }
+}
+/** Row `sym` after its spark data `sp` (sparkRow), painted. */
+function commitSpark(sym, sp, { pricing = false, at, now, name = "" }){
+  const chart = chartMetaOf(sym), hq = heldQuote(sym);
+  const next = sparkUpdate(wlData[sym] || null, sp, { pricing, chart, fetched: at, held: hq, now, hint: fallbackHint(sym), name });
+  // item 32: the fourth column, from a held quote only while it may speak for this row (item 13's rule)
+  next.c4 = col4(sym, tipQuote(next, hq, now, quoteSpeaks(hq, now)), next.price, next.ext);
+  commitRow(sym, next);
+  if(chart) paintChartRow();                               // its price stays the header's
+}
+/** Local: the last session's line for members whose one-day answer had no bars and whose row shows no line
+    (a page opened after Yahoo started the new trading day), from five days in one call. When that
+    fails their lines stay due, so the next poll asks again. */
+async function fillBlankSparks(syms, poll){
+  try{
+    const ans = await fetchSpark(syms, "5d", "5m", { channel: "spark", poll });
+    const now = Date.now(), at = answerAt(ans, now);
+    for(const sym of syms){
+      const e = lastSessionSpark(ans.data?.[sym]);
+      if(!e || !state.watch.includes(sym) || wlData[sym]?.closes?.length >= 2) continue;
+      commitSpark(sym, sparkRow(e), { at, now });
+    }
+  }catch(e){ if(e?.status !== 404) for(const sym of syms) sparkAt.delete(sym); }
 }
 /** Item 22: a registered symbol's spark entry `e` (or none) while the spark closes are the prices:
     fetched (it waits for its cadence), its session noted, and its figures kept as row data
