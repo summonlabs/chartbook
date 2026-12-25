@@ -25,6 +25,7 @@ import { initDrawingUI } from "./draw-ui.js";                                   
 import { initDrawRail } from "./draw-rail.js";                                              // item 37 part 2
 import { loadChart, setDiskTier, persistShown, askPeriods } from "./loader.js";
 import { startBarCache, chartDiskTier } from "./bar-cache.js";             // item 27
+import { readLastView, applyLastView, initLastView, lastViewChanged } from "./last-view.js";   // local
 import { renderWatchRows, refreshWatchlist, markActiveRow, initWatchNav, applyWatchStyle } from "./watchlist.js";
 import { openSearch, closeSearch, onSearchInput, isSearchOpen, onSearchKey, onSearchPaste } from "./search.js";
 import { initShortcuts, onShortcutKey, cancelLetter } from "./shortcuts.js";       // item 40
@@ -325,7 +326,9 @@ async function boot(){
   /* ---------------- boot ---------------- */
   // item 27: the local history cache (IndexedDB) opens first, while the saved data is fetched, so the first chart can
   // paint from it before the network answers; under the memory cache of item 50 (loader.js setDiskTier)
-  if(startBarCache({ beforeFlush: () => forEachChart(persistShown) })) setDiskTier(chartDiskTier);
+  if(startBarCache({ beforeFlush: () => forEachChart(persistShown) }))
+    setDiskTier({ ...chartDiskTier, put(e){ chartDiskTier.put(e); lastViewChanged(e); } });
+  const last = readLastView();          // local: what the last window showed, whichever browser it was in
   // item 10: the saved data first (data folder, else this browser's copy, else the old cd.* keys).
   // Settings item 6 carried over from localhost are old per-key data too: sync.js says whether
   // they were applied or only kept as a backup (the data folder may already hold other data).
@@ -333,6 +336,8 @@ async function boot(){
   const doc = await initUserData({ carried: !!carryResult?.written.length });
   await prepareWelcome(doc);            // item 52: a start with no saved data marks the welcome (a guest gets the generic seed list)
   adoptDoc(tabDoc(doc));
+  applyLastView(await last);
+  initLastView();
   onRemoteChange(applyRemote);
   startPolling();
   initSettings();

@@ -15,7 +15,7 @@
    come back before the merged record is put). The page going hidden (another tab, minimised) still writes at once
    (flushSaves on visibilitychange: the page is alive then); pagehide tries too. */
 import { createBarStore } from "./bar-store.js";
-import { diskKey, sliceForView, sliceMeta, coversSpan, tailPlan, olderFromRecord } from "./bar-store-model.js";
+import { diskKey, sliceForView, sliceMeta, coversSpan, tailPlan, olderFromRecord, mergeRecord, formingFrom, parseDiskKey } from "./bar-store-model.js";
 import { cacheEntry } from "./switching.js";
 import { atDataStart } from "./history-model.js";
 
@@ -29,7 +29,7 @@ const nowS = () => Date.now() / 1000;
 
 let store = null;
 /** Tests: use this store (or none). */
-export function installBarStore(s){ store = s || null; memo = null; pending.clear(); }
+export function installBarStore(s){ store = s || null; memo = null; pending.clear(); seeds.clear(); }
 /** The store in use, or null. */
 export const barStore = () => store;
 /** Open the browser's store (main.js boot, before anything awaits, so the first chart can paint from it); null without
@@ -57,10 +57,40 @@ let memo = null;                          // {key, rec, at}
 async function record(key, reuse = false){
   if(!store) return null;
   if(reuse && memo && memo.key === key && Date.now() - memo.at < MEMO_MS && !pending.has(key)) return memo.rec;
-  const rec = await store.get(key);
+  const rec = withSeed(key, await store.get(key));
   memo = rec ? { key, rec, at: Date.now() } : null;
   return rec;
 }
+
+/* ---- local: the server's copy of the last window's charts (last-view.js) ---- */
+const seeds = new Map();                  // record key -> {bars, meta, events, dataAt, fetchedAt, atStart}
+/** Take a chart record the server kept: read as this browser's own from now on, where it is newer. */
+export function seedRecord(key, rec){
+  if(key && rec && Array.isArray(rec.bars) && rec.bars.length && parseDiskKey(key)?.sym) seeds.set(key, rec);
+}
+/** This browser's record `rec` (or null) with the server's copy merged in, as a write of it would (mergeRecord). */
+function withSeed(key, rec){
+  const seed = seeds.get(key);
+  if(!seed) return rec;
+  const { interval } = parseDiskKey(key), m = mergeRecord(rec, seed, interval, nowS());
+  if(!m){ seeds.delete(key); return rec; }                // this browser's own is the newer
+  if(!seed.kept){ seed.kept = true; if(!pending.has(key)) saveLater(key, () => seed); }
+  const asOf = Number.isFinite(m.dataAt) ? m.dataAt / 1000 : m.meta?.regularMarketTime;
+  return { ...m, forming: formingFrom(m.bars, interval, asOf) };
+}
+/** The chart entry `e` (switching.js cacheEntry) as such a record: {key, rec} with its view's span, or null. */
+export function seedOf(e){
+  const v = e && e.view;
+  if(!v || !v.symbol || !e.candles || !e.candles.length) return null;
+  const { bars, from } = sliceForView(e.candles, v);
+  if(!bars.length || bars.length > SEED_BARS) return null;
+  return { key: diskKey(v.symbol, v.interval, v.prepost),
+           rec: { bars, meta: e.meta, events: e.events ?? null, dataAt: e.dataAt ?? null, fetchedAt: e.dataAt ?? null,
+                  atStart: from === 0 && startsData(bars, v.interval, e.meta, v.span) } };
+}
+const SEED_BARS = 20000;
+let onCleared = null;
+export function onHistoryCleared(fn){ onCleared = fn; }
 
 /* ---- writes, after a quiet moment ---- */
 const pending = new Map();                // record key -> () => incoming (read when written: the latest bars)
@@ -190,7 +220,7 @@ export const fredDisk = {
 /** {symbols, records, bytes, fred} or null (no cache in this browser). */
 export async function cacheSize(){ return store ? store.size() : null; }
 /** Clear every cached bar (what is on screen stays; it is written again when it changes). */
-export async function clearCache(){ pending.clear(); memo = null; return store ? store.clear() : false; }
+export async function clearCache(){ pending.clear(); seeds.clear(); memo = null; onCleared?.(); return store ? store.clear() : false; }
 /** "12 symbols · 31 charts · 4.2 MB" (or why there is none). */
 export function sizeText(s){
   if(!s) return "Not available in this browser (the charts load from the network)";

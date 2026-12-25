@@ -6,6 +6,7 @@ import time
 
 from .api import BadRequest, Query
 from .keys import MAX_BODY as KEYS_MAX_BODY, SEND_BODY_MAX, KeyStore, valid_provider_id
+from .lastview import LastView, MAX_BYTES as LASTVIEW_MAX_BYTES
 from .storage import (BACKUP_MAX_BYTES, CLIENT_BACKUP_KINDS, MAX_BYTES, StoreError, UserDataStore,
                       parse_etag, quoted)
 
@@ -20,6 +21,8 @@ def body_limit(method, path):
     """Largest request body accepted for this method + path (0: none expected)."""
     if method == "PUT" and path == "/api/userdata":
         return MAX_BYTES
+    if method == "PUT" and path == "/api/lastview":                    # local (server/lastview.py)
+        return LASTVIEW_MAX_BYTES
     if method == "POST" and path == "/api/userdata/backup":
         return BACKUP_MAX_BYTES
     if method == "POST" and path == "/api/userdata/alerts-heartbeat":
@@ -34,12 +37,13 @@ def body_limit(method, path):
 
 
 def is_store_path(path):
-    return path in ("/api/userdata", "/api/keys") or path.startswith(("/api/userdata/", "/api/keys/"))
+    return path in ("/api/userdata", "/api/keys", "/api/lastview") or path.startswith(("/api/userdata/", "/api/keys/"))
 
 
 class StoreRoutes:
     def __init__(self, directory, client, clock=time.time, **key_kwargs):
         self.userdata = UserDataStore(directory, clock)
+        self.last_view = LastView(self.userdata.dir)
         self.keys = KeyStore(directory, client, clock, **key_kwargs)
         self.clock = clock
 
@@ -69,6 +73,15 @@ class StoreRoutes:
                 Query(query, set())
                 return self._put(headers, body)
             return self._allow("GET, PUT")
+        if path == "/api/lastview":
+            Query(query, set())
+            if method == "GET":
+                return 200, self.last_view.read(), dict(JSON_HEADERS)
+            if method == "PUT":
+                return 200, _json(self.last_view.write(body)), dict(JSON_HEADERS)
+            if method == "DELETE":
+                return 200, _json(self.last_view.clear()), dict(JSON_HEADERS)
+            return self._allow("GET, PUT, DELETE")
         if path == "/api/userdata/info":
             if method != "GET":
                 return self._allow("GET")

@@ -21,10 +21,11 @@ import urllib.parse
 
 from . import VERSION, access
 from .cache import TTLCache, Served, error_body, is_failure
-from .hyperliquid import HL_INFO, Hyperliquid, handle as hl_handle
+from .hyperliquid import HL_INFO, Hyperliquid, handle as hl_handle, is_perp
 from .hlhistory import History
 from .intervals import DERIVED, combine as derived
 from .sec import Sec, handle as sec_handle
+from .storage import StoreError
 from .upstream import TOOL_UA, ClockOffset, CrumbManager, CrumbUnavailable, UpstreamError
 
 YAHOO_BASE = "https://query1.finance.yahoo.com/"
@@ -746,6 +747,34 @@ class App:
         self.open_browser = webbrowser.open
         # Across all local tabs, at most one extra worker for batched sparklines.
         self._spark_worker = threading.BoundedSemaphore(1)
+
+    def warm_start(self):
+        """Local: ask what the next window will ask, before it does: the last window's quotes (which gets the crumb
+        too) and, for a perp chart, Hyperliquid's markets and the perp's splits and candles. The page's own requests
+        then join these or find them cached. In the background; a failure costs nothing."""
+        if self.store is None:
+            return []
+        try:
+            view = json.loads(self.store.userdata.read()[0] or b"{}").get("view") or {}
+        except (StoreError, OSError, ValueError, AttributeError):
+            view = {}
+        jobs, ask, sym = [], self.store.last_view.ask(), view.get("symbol")
+        if ask:
+            jobs.append(("quote", {"symbols": ask}))
+        else:
+            self.crumbs.warm()
+        if isinstance(sym, str) and is_perp(sym):
+            jobs.append(("chart", {"symbol": sym, "interval": str(view.get("interval") or "1d"), "range": "1d"}))
+
+        def run(route, q):
+            try:
+                self.handle(route, urllib.parse.urlencode(q))
+            except Exception as e:  # noqa: BLE001 - only a head start
+                self.vlog(f"[warm] {route}: {type(e).__name__}")
+        threads = [threading.Thread(target=run, args=j, name="warm-" + j[0], daemon=True) for j in jobs]
+        for t in threads:
+            t.start()
+        return threads
 
     def _yahoo_splits(self, ticker):
         """Local addition: Yahoo's split list for a ticker -> [(ts, ratio)] (server/hyperliquid.py)."""

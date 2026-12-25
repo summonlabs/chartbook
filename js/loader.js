@@ -185,12 +185,15 @@ export function diskOlder(view, firstTs, fromTs){
 export function persistShown(inst){
   if(!diskTier?.put) return;
   const L = my(inst), m = inst.model;
-  const e = leavingEntry({ view: L.shownView, meta: m.meta, candles: m.candles, events: L.shownEvents,
-                           loadedSeq: m.loadedSeq, loadSeq: m.loadSeq, dataAt: feedHealth.dataAt("chart") });
+  const e = entryShown(L, m);
   if(!e) return;
   L.liveSavedAt = Date.now();                                // fix round 1: the live ticks' next write a minute from now
   try{ diskTier.put(e); }catch(err){ /* a disk tier must never break a load */ }
 }
+const entryShown = (L, m) => leavingEntry({ view: L.shownView, meta: m.meta, candles: m.candles, events: L.shownEvents,
+  loadedSeq: m.loadedSeq, loadSeq: m.loadSeq, dataAt: feedHealth.dataAt("chart") });
+/** Local: the view on chart `inst`'s screen as a cache entry (last-view.js), or null: none, or shorter than its span. */
+export const shownEntry = inst => { const L = my(inst); return L.shortOnScreen ? null : entryShown(L, inst.model); };
 /** Measurement hook (item 50 Accept): per user load, the time from the input event (setSymbol's
     opts.t0, e.g. a keydown's timeStamp; else the loadChart call) to the main series' setData, and
     where the bars came from: "memory" | "disk" | "network". `revalidated` counts how the network

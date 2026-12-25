@@ -136,6 +136,8 @@ def main(argv=None):
     if args.allow_test_dirs:
         print("TEST MODE: --allow-test-dirs; desktop shortcuts go only into the target_dir a "
               "request names", flush=True)
+    if not test and not args.allow_test_dirs:
+        httpd.app.warm_start()              # local: the next window's quotes and perp chart, asked now
     # local: the watchlists' perps' 1m candles are saved while the server runs (server/hlhistory.py)
     if not test and not args.allow_test_dirs:
         Recorder(httpd.app.hl, httpd.app.store.dir, log=httpd.app.vlog).start()

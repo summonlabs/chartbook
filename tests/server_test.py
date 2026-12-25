@@ -2592,6 +2592,39 @@ class LiveStore(unittest.TestCase):
         c.close()
         return r, b
 
+    def test_last_view_is_kept_for_the_next_window(self):
+        """Local (server/lastview.py): one document, its charts merged by key, the last four kept."""
+        path = "/api/lastview"
+        r, b = self.req("GET", path)
+        self.assertEqual((r.status, b), (200, b"{}"))
+        for i in range(6):
+            r, _ = self.req("PUT", path, json.dumps({"at": i, "charts": {f"S{i}|1m|": {"bars": [i]}}, "rows": {"SPY": {"price": i}}, "ask": "SPY,QQQ"}))
+            self.assertEqual(r.status, 200)
+        d = json.loads(self.req("GET", path)[1])
+        self.assertEqual(list(d["charts"]), ["S2|1m|", "S3|1m|", "S4|1m|", "S5|1m|"])
+        self.assertEqual((d["at"], d["rows"]["SPY"]["price"]), (5, 5))
+        self.assertEqual(self.httpd.app.store.last_view.ask(), "SPY,QQQ")
+        many = {f"M{i}|1m|": {} for i in range(6)}
+        self.req("PUT", path, json.dumps({"charts": many}))
+        self.assertEqual(list(json.loads(self.req("GET", path)[1])["charts"]), list(many), "a window's own charts are all kept")
+        for bad in ("[]", "{", '{"charts": []}'):
+            self.assertEqual(self.req("PUT", path, bad)[0].status, 400)
+        self.assertEqual(self.req("GET", path, ok_header=False)[0].status, 403)
+        self.assertEqual(self.req("DELETE", path)[0].status, 200)
+        self.assertEqual(self.req("GET", path)[1], b"{}")
+        with open(os.path.join(self.data, "lastview.json"), "w") as f:
+            f.write("not json")
+        self.assertEqual(self.req("GET", path)[1], b"{}")
+
+    def test_warm_start_asks_the_last_windows_quotes_and_perp_chart(self):
+        app, asked = self.httpd.app, []
+        app.handle = lambda route, qs, **k: asked.append((route, qs))
+        app.store.last_view.write(json.dumps({"ask": "SPY,^VIX,SNDKUSDC.P"}).encode())
+        app.store.userdata.write(json.dumps({"schema": 2, "view": {"symbol": "SNDKUSDC.P", "interval": "1m"}}).encode(), "none")
+        for t in app.warm_start():
+            t.join(5)
+        self.assertEqual(sorted(asked), [("chart", "symbol=SNDKUSDC.P&interval=1m&range=1d"), ("quote", "symbols=SPY%2C%5EVIX%2CSNDKUSDC.P")])
+
     def test_only_unlocked_fred_requests_use_saved_key(self):
         path = "/api/fred?id=DGS10"
         self.assertEqual(self.req("GET", path)[0].getheader("X-CD-FRED"), "csv")
@@ -3370,7 +3403,8 @@ class LiveAccess(unittest.TestCase):
     def test_every_private_route_needs_the_token(self):
         self.assertTrue(self.token)
         ok = {"X-ChartDesk": "1"}
-        routes = [("GET", "/api/userdata"), ("PUT", "/api/userdata"), ("GET", "/api/userdata/info"),
+        routes = [("GET", "/api/lastview"), ("PUT", "/api/lastview"), ("DELETE", "/api/lastview"),
+                  ("GET", "/api/userdata"), ("PUT", "/api/userdata"), ("GET", "/api/userdata/info"),
                   ("GET", "/api/userdata/export?keys=1"), ("GET", "/api/keys"), ("DELETE", "/api/keys/fred"),
                   ("POST", "/api/keys/telegram/send"), ("GET", "/api/desktop-shortcut"),
                   ("POST", "/api/desktop-shortcut"), ("POST", "/api/shutdown"), ("POST", "/api/access/ticket")]

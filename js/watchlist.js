@@ -269,6 +269,24 @@ export function exportFigures(sym){
    row data as wlData's (src "spark", no Yahoo time of its own; `at` its last bar's). */
 const extraRows = new Map();                               // SYM -> row data
 export const watchExtraRow = sym => extraRows.get(K(sym)) || null;
+/* ---------------- local: the last window's prices (last-view.js) ---------------- */
+/** Rows and strip symbols without figures yet start with the ones the last window showed, until their own arrive. The
+    quote store and the alerts' prices are left alone. Before the rows are first drawn (main.js boot). */
+export function seedWatch(members, extras){
+  const row = d => d && Number.isFinite(d.price) ? { ...d, closes: Array.isArray(d.closes) ? d.closes : [], src: "quote" } : null;
+  for(const [sym, d] of Object.entries(members)){ const r = row(d); if(r && !wlData[sym]) wlData[sym] = r; }
+  // no time of its own (`at` null), so any quote replaces it (markets-model.js pickFigures)
+  for(const [sym, d] of Object.entries({ ...members, ...extras })){ const r = row(d); if(r && !extraRows.has(K(sym))) extraRows.set(K(sym), { ...r, closes: [], at: null }); }
+}
+/** The figures on screen for the next window: {rows, extras, ask (the symbols the whole list's quote call asks)}. */
+export function watchSnapshot(){
+  const rows = {}, extras = {}, more = extraQuoteSymbols();
+  for(const sym of state.watch) if(wlData[sym]?.price != null) rows[sym] = wlData[sym];
+  for(const sym of more){ const r = quoteRow(heldQuote(sym)?.q) || extraRows.get(sym); if(r) extras[sym] = { ...r, closes: [] }; }
+  const ask = [...state.watch, ...more], chart = K(state.symbol);
+  if(!ask.some(s => K(s) === chart)) ask.push(chart);
+  return { rows, extras, ask: ask.slice(0, QUOTE_MAX).join(",") };
+}
 let extrasSeen = new Set();
 // Fix round 1: EVERY refreshWatchlist run in flight (promises), not only the latest: a poll that is
 // skipped (the channel busy) settles at once while the run it was skipped for is still out

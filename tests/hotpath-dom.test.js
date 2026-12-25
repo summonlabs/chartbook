@@ -2197,6 +2197,36 @@ export default function(t){
     });
   });
 
+  t.test("local: the server's copy of the last window's charts: this browser's own from then on, only where it is newer", async a => {
+    await withPage({}, async env => {
+      const BC = await import("../js/bar-cache.js"), { createBarStore } = await import("../js/bar-store.js"), { fakeIndexedDB } = await import("./fake-idb.js");
+      const realNow = Date.now, T = Date.UTC(2026, 10, 26, 15, 0) / 1000;
+      Date.now = () => T * 1000;
+      const store = createBarStore({ idb: fakeIndexedDB(), name: "hpSeed" });
+      BC.installBarStore(store);
+      try{
+        const bars = (from, n, px = 100) => Array.from({ length: n }, (_, i) => ({ time: T - from + i * 60, ts: T - from + i * 60, open: px, high: px + 1, low: px - 1, close: px, volume: 1 }));
+        const meta = { symbol: "PSD", regularMarketTime: T - 60 }, view = { symbol: "PSD", interval: "1m", prepost: false, span: "2d", range: "1d" };
+        const whole = bars(2 * 86400, 2 * 1440);
+        const s = BC.seedOf({ view, candles: whole, meta, events: null, dataAt: T * 1000 });
+        a.eq(s.key, diskKeyOf("PSD", "1m")); a.eq(s.rec.bars[s.rec.bars.length - 1].ts, whole[whole.length - 1].ts);
+        a.eq(BC.seedOf(null), null);
+        // never seen in this browser: painted from the server's copy, its newest bars asked, and written here
+        BC.seedRecord(s.key, JSON.parse(JSON.stringify(s.rec)));
+        const e = await BC.chartDiskTier.get(s.key, view);
+        a.ok(e && e.disk.covered && e.disk.tail, "covers the view, with a tail to ask"); a.eq(e.candles.length, s.rec.bars.length);
+        await BC.savesIdle();
+        a.eq((await store.get(s.key)).bars.length, s.rec.bars.length, "kept in this browser");
+        // this browser's own copy is newer: the server's is not used
+        BC.installBarStore(store);
+        BC.seedRecord(s.key, { ...s.rec, bars: s.rec.bars.slice(0, -30), meta: { ...meta, regularMarketTime: T - 1860 }, dataAt: (T - 1800) * 1000 });
+        const e2 = await BC.chartDiskTier.get(s.key, view);
+        a.eq(e2.candles[e2.candles.length - 1].ts, whole[whole.length - 1].ts, "the newer bars stay");
+      } finally { Date.now = realNow; BC.installBarStore(null); }
+    });
+  });
+  const diskKeyOf = (sym, iv) => `${sym}|${iv}`;
+
   t.test("item 27: the full daily history on disk (Performance / Portfolio / calendar): a copy fetched an hour ago asks nothing; an older one asks only its tail; warmDailyHistory holds them with their fetch time", async a => {
     await withPage({}, async env => {
       const BC = await import("../js/bar-cache.js"), { createBarStore } = await import("../js/bar-store.js"), { fakeIndexedDB } = await import("./fake-idb.js");
@@ -7388,6 +7418,23 @@ export default function(t){
   const chipOf = (env, sym) => env.$("#msChips").children.find(c => c.dataset.sym === sym);
   const chipText = (env, sym) => { const c = chipOf(env, sym); return c ? `${c.querySelector(".ms-p").textContent} ${c.querySelector(".ms-c").textContent}` : null; };
   const rowText = (env, sym) => { const r = rowEl(env, sym); return r ? `${r.querySelector(".wp").textContent} ${r.querySelector(".wc").textContent}` : null; };
+
+  t.test("local: the last window's prices show before any answer, give way to the first quote, and never enter the quote store", async a => {
+    await marketPage(async ({ env, W, MS, clock }) => {
+      state.prefs = { stripSymbols: ["^MSI"] }; state.watch = ["MSA"]; state.symbol = "MSA"; state.meta = null; state.candles = [];
+      const { heldQuote } = await import("../js/quote-store.js");
+      W.seedWatch({ MSA: { price: 300, chg: 1, prec: 2, priceAt: 1, name: "Seen", closes: [299, 300], prev: 298, at: 1 }, BAD: { price: null } },
+                  { "^MSI": { price: 6000.5, chg: -2, prec: 2, priceAt: 1, name: "Index", closes: [], at: 1 } });
+      W.renderWatchRows(); MS.initMarketStrip();
+      a.eq(rowText(env, "MSA"), "300.00 +1.00%"); a.eq(chipText(env, "^MSI"), "6,000.50 -2.00%");
+      a.eq(env.requests.length, 0); a.eq(heldQuote("MSA"), null, "alerts read none of it"); a.eq(heldQuote("^MSI"), null); a.eq(W.wlData.BAD, undefined);
+      await W.refreshWatchlist();
+      a.ok(rowText(env, "MSA").startsWith("342.56"), "the quote's: " + rowText(env, "MSA")); a.ok(chipText(env, "^MSI").startsWith("6,910.39"), chipText(env, "^MSI"));
+      const snap = W.watchSnapshot();
+      a.eq(snap.ask, "MSA,^MSI", "the whole list's quote call"); a.eq(snap.rows.MSA.price, 342.56); a.eq(snap.extras["^MSI"].price, 6910.39);
+      delete W.wlData.MSA;
+    });
+  });
 
   t.test("local: a market strip symbol added to the watchlist gets its sparkline at once, a closed market's too", async a => {
     await marketPage(async ({ env, W, MS, clock }) => {
