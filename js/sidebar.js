@@ -29,10 +29,11 @@
    syncOverlaySize), so the chart never shows a frame at a stale width. */
 import { $ } from "./dom.js";
 import { state, persist } from "./state.js";
-import { SIDEBAR, clampSidebarWidth, sidebarDragWidth, sidebarKeyWidth, railTabs, pickTab } from "./layout-model.js";
+import { SIDEBAR, clampSidebarWidth, sidebarDragWidth, sidebarKeyWidth, orderTabs, railTabs, reorderTabs, dropIndex, pickTab } from "./layout-model.js";
 import { menuMove } from "./menu-nav.js";
 import { resizeAllNow, beginLiveResizeAll, endLiveResizeAll } from "./drawings.js";   // item 39: every chart and its overlay
 import { setTip } from "./tooltip.js";
+import { announceSoon } from "./announce.js";
 import { activeColumn } from "./chart-instance.js";   // item 39 part 2: focus goes back to the active chart's column
 
 const tabs = new Map();            // id -> tab record
@@ -83,7 +84,7 @@ const tellTabs = () => { for(const fn of [...tabListeners]){ try{ fn(); }catch(e
 export const sidebarStats = { syncs: 0, frames: 0 };
 
 const side = () => $("#side");
-const ids = () => railTabs([...tabs.values()]).map(t => t.id);
+const ids = () => railTabs([...tabs.values()], state.sidebarOrder).map(t => t.id);
 
 /** Register a sidebar tab; returns {id, setBadge(v), setHidden(on), select(), isShown(), panel()}.
     See the header for the fields. */
@@ -107,10 +108,10 @@ export function registerSidebarTab(spec){
 }
 /** The tabs on the rail in order, [{id, label, icon, badge}] (item 46's phone tab bar can list the
     same tabs and show one with selectTab). */
-export const listSidebarTabs = () => railTabs([...tabs.values()]).map(t => ({ id: t.id, label: t.label, icon: t.icon, badge: t.badge }));
+export const listSidebarTabs = () => railTabs([...tabs.values()], state.sidebarOrder).map(t => ({ id: t.id, label: t.label, icon: t.icon, badge: t.badge }));
 /** Item 40: every registered tab in rail order, the ones off the rail now too ([{id, label, hidden}]): a
     tab keeps its Alt+digit whichever symbol is shown. */
-export const allSidebarTabs = () => [...tabs.values()].sort((a, b) => a.order - b.order || a.seq - b.seq).map(t => ({ id: t.id, label: t.label, hidden: t.hidden }));
+export const allSidebarTabs = () => orderTabs([...tabs.values()], state.sidebarOrder).map(t => ({ id: t.id, label: t.label, hidden: t.hidden }));
 /** The tab the user sees (selected, and the sidebar open), or null. */
 export const shownTab = () => started && openNow() && current ? current : null;
 export const isTabShown = id => shownTab() === id;
@@ -146,7 +147,7 @@ function makeTabButton(t){
 /** The rail's tab buttons in order (created once per tab; hidden tabs are taken off). */
 function renderRail(){
   const list = $("#sideTablist"); if(!list) return;
-  const want = railTabs([...tabs.values()]);
+  const want = railTabs([...tabs.values()], state.sidebarOrder);
   for(const t of tabs.values()) if(t.hidden && t.btn && t.btn.parentNode) t.btn.remove();
   // final audit A5: a panel whose tab is off the rail (Financials for an index) names itself: aria-labelledby would point
   // at a button that is not on the page
@@ -358,14 +359,113 @@ function endDrag(){
 export function applySidebarState(){
   paintWidth();
   paintOpen();
-  if(started){ syncCharts(); settle(); }
+  if(started){ renderRail(); syncCharts(); settle(); }
+}
+/** Apply a changed sidebar icon order (remote sync / Import / Reset). */
+export function applySidebarOrder(){
+  if(!started) return;
+  renderRail();
+  settle();
+}
+/** Move tab `fromId` to visible insertion slot `toVisibleIdx` (0..visible.length). Returns true when changed. */
+export function reorderSidebarTab(fromId, toVisibleIdx){
+  const allIds = allSidebarTabs().map(t => t.id);
+  const visIds = listSidebarTabs().map(t => t.id);
+  const next = reorderTabs(allIds, visIds, fromId, toVisibleIdx);
+  if(next.join() === allIds.join()) return false;
+  state.sidebarOrder = next;
+  renderRail();
+  persist("sidebarOrder");
+  return true;
+}
+/** Restore the default rail icon order. */
+export function resetSidebarOrder(){
+  if(!Array.isArray(state.sidebarOrder) || !state.sidebarOrder.length) return;
+  state.sidebarOrder = [];
+  renderRail();
+  persist("sidebarOrder");
+}
+
+/* ---- dragging rail icons to reorder them ---- */
+let railDrag = null, railDropEl = null, suppressClick = false, suppressTimer = null;
+function ensureDropLine(list){
+  if(railDropEl && railDropEl.parentNode === list) return railDropEl;
+  railDropEl = document.createElement("div");
+  railDropEl.className = "rail-drop-line";
+  railDropEl.setAttribute("aria-hidden", "true");
+  railDropEl.hidden = true;
+  list.append(railDropEl);
+  return railDropEl;
+}
+function clearRailDrag(){
+  if(!railDrag) return;
+  const d = railDrag;
+  railDrag = null;
+  d.btn?.classList?.remove("dragging");
+  d.list?.classList?.remove("reordering");
+  if(railDropEl) railDropEl.hidden = true;
+}
+function placeDropLine(list, btns, idx){
+  if(!btns.length || typeof list.getBoundingClientRect !== "function") return;
+  const lr = list.getBoundingClientRect();
+  const scroll = list.scrollTop || 0;
+  let y;
+  if(idx <= 0) y = btns[0].getBoundingClientRect().top - lr.top + scroll - 1;
+  else if(idx >= btns.length) y = btns[btns.length - 1].getBoundingClientRect().bottom - lr.top + scroll + 1;
+  else {
+    const a = btns[idx - 1].getBoundingClientRect(), b = btns[idx].getBoundingClientRect();
+    y = (a.bottom + b.top) / 2 - lr.top + scroll;
+  }
+  const line = ensureDropLine(list);
+  line.style.top = Math.max(0, Math.round(y)) + "px";
+  line.hidden = false;
 }
 
 /** Wire the rail, the collapse button, the edge, and show the saved tab (main.js boot, after the
     built-in tabs are registered). */
 export function initSidebar(){
   const list = $("#sideTablist"), grip = $("#sideGrip"), tg = $("#sideToggle");
+  list?.addEventListener("pointerdown", e => {
+    if(e.button !== 0 && e.button != null) return;
+    const b = e.target.closest?.(".rail-tab"); if(!b) return;
+    railDrag = { list, btn: b, id: b.dataset.tab, y0: e.clientY ?? 0, pointerId: e.pointerId, active: false, dropIdx: null };
+  });
+  list?.addEventListener("pointermove", e => {
+    if(!railDrag || (railDrag.pointerId != null && e.pointerId != null && e.pointerId !== railDrag.pointerId)) return;
+    const y = e.clientY ?? 0;
+    if(!railDrag.active){
+      if(Math.abs(y - railDrag.y0) < 5) return;
+      railDrag.active = true;
+      try{ railDrag.btn.setPointerCapture?.(e.pointerId); }catch(err){}
+      railDrag.btn.classList?.add("dragging");
+      list.classList?.add("reordering");
+    }
+    const btns = [...list.querySelectorAll(".rail-tab")];
+    const mids = btns.map(el => {
+      if(typeof el.getBoundingClientRect !== "function") return 0;
+      const r = el.getBoundingClientRect();
+      return r.top + r.height / 2;
+    });
+    const idx = dropIndex(mids, y);
+    railDrag.dropIdx = idx;
+    placeDropLine(list, btns, idx);
+  });
+  const finishRailDrag = e => {
+    if(!railDrag) return;
+    if(railDrag.pointerId != null && e?.pointerId != null && e.pointerId !== railDrag.pointerId) return;
+    const d = railDrag;
+    clearRailDrag();
+    if(d.active){
+      suppressClick = true;
+      clearTimeout(suppressTimer);
+      suppressTimer = setTimeout(() => { suppressClick = false; }, 0);
+      if(d.dropIdx != null) reorderSidebarTab(d.id, d.dropIdx);
+    }
+  };
+  list?.addEventListener("pointerup", finishRailDrag);
+  for(const t of ["pointercancel", "lostpointercapture"]) list?.addEventListener(t, clearRailDrag);
   list?.addEventListener("click", e => {
+    if(suppressClick){ suppressClick = false; clearTimeout(suppressTimer); e.preventDefault?.(); return; }
     const b = e.target.closest?.(".rail-tab"); if(!b) return;
     const id = b.dataset.tab;
     // the selected tab of an open sidebar collapses it (as an editor's activity bar); any other opens it
@@ -377,8 +477,22 @@ export function initSidebar(){
     else selectTab(id);
   });
   list?.addEventListener("keydown", e => {
+    if(e.key === "Escape" && railDrag){ e.preventDefault(); clearRailDrag(); return; }
     const b = e.target.closest?.(".rail-tab"); if(!b) return;
     const all = [...list.querySelectorAll(".rail-tab")], i = all.indexOf(b);
+    if(e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")){
+      e.preventDefault();
+      const id = b.dataset.tab;
+      const to = e.key === "ArrowUp" ? i - 1 : i + 2;
+      if(i < 0 || (e.key === "ArrowUp" && i === 0) || (e.key === "ArrowDown" && i === all.length - 1)) return;
+      if(reorderSidebarTab(id, to)){
+        const moved = tabs.get(id);
+        moved?.btn?.focus?.();
+        const pos = listSidebarTabs().findIndex(t => t.id === id) + 1;
+        if(moved && pos > 0) announceSoon("sidebar", `${moved.label} moved to position ${pos}`);
+      }
+      return;
+    }
     const j = menuMove(i, all.length, e.key);
     if(j == null) return;
     e.preventDefault();
@@ -399,7 +513,7 @@ export function initSidebar(){
     grip.setAttribute("aria-valuemin", String(SIDEBAR.min));
     grip.setAttribute("aria-valuemax", String(SIDEBAR.max));
   }
-  globalThis.addEventListener?.("blur", endDrag);
+  globalThis.addEventListener?.("blur", () => { endDrag(); clearRailDrag(); });
   started = true;
   renderRail();
   paintWidth();
@@ -408,4 +522,5 @@ export function initSidebar(){
 }
 /** Tests: forget every tab (a fresh page). */
 export function resetSidebarForTests(){ tabs.clear(); seq = 0; started = false; current = null; hookTab = null; heardKey = null; hold = 0; listeners.clear(); drag = null;
+  clearRailDrag(); clearTimeout(suppressTimer); suppressClick = false; railDropEl = null; state.sidebarOrder = [];
   tabListeners.clear(); mode = "docked"; transientOpen = false; openedFrom = null; }

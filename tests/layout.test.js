@@ -9,7 +9,7 @@
    Runs in Node and in the self-test page. */
 import * as LM from "../js/layout-model.js";
 import { SIDEBAR, PANE, DRAWER, KEY_STEP, KEY_STEP_BIG, clampSidebarWidth, sidebarDragWidth, sidebarKeyWidth, separatorStep,
-         cleanPaneHeight, fitPaneHeights, dragSplit, clampDrawerHeight, railTabs, pickTab, dropIndex, moveTo } from "../js/layout-model.js";
+         cleanPaneHeight, fitPaneHeights, dragSplit, clampDrawerHeight, railTabs, orderTabs, cleanTabOrder, reorderTabs, pickTab, dropIndex, moveTo } from "../js/layout-model.js";
 import { DENSITIES, CHANGE_STYLES, normDensity, normChangeStyle, sparkSize, sparkState, sparkNeedsDraw, sparkGeometry, SPARK_W, SPARK_H } from "../js/watch-model.js";
 import { defaultDoc, normalizeDoc, stateFromDoc, writeStateToDoc } from "../js/userdata.js";
 import { APP_CSS, INDEX_HTML } from "./css-tokens.js";
@@ -105,11 +105,18 @@ export default function(t){
     a.eq(clampDrawerHeight(null, 400, "wltable", 680), 352, "keep the chart's top");
     a.eq(clampDrawerHeight(210, 660, "explorer", 390), 210, "manual height wins");
     a.eq(clampDrawerHeight(null, 800, "explorer", 1250), 360, "wide column");
+    a.eq(clampDrawerHeight(null, 800, "optlab", 1200), 576, "optlab opens tall by default");
   });
 
-  t.test("rail: tabs in order (then registration), hidden ones left out; a saved tab not on the rail shows the first", a => {
+  t.test("rail: tabs in order (then registration), hidden ones left out; custom drag order preserves hidden tabs", a => {
     const tabs = [{ id: "news", order: 40, seq: 2 }, { id: "watch", order: 0, seq: 1 }, { id: "alerts", order: 40, seq: 3 }, { id: "fin", order: 30, seq: 4, hidden: true }];
     a.eq(railTabs(tabs).map(x => x.id).join(), "watch,news,alerts");
+    a.eq(cleanTabOrder(["alerts", "BAD", "alerts", "watch"]).join(), "alerts,watch");
+    a.eq(railTabs(tabs, ["alerts", "watch"]).map(x => x.id).join(), "alerts,watch,news", "saved order first, others keep default order");
+    a.eq(orderTabs(tabs, ["alerts"]).map(x => x.id).join(), "alerts,watch,fin,news");
+    a.eq(reorderTabs(["watch", "fin", "news", "alerts"], ["watch", "news", "alerts"], "alerts", 0).join(), "alerts,watch,fin,news", "hidden tab stays in place");
+    a.eq(reorderTabs(["watch", "fin", "news", "alerts"], ["watch", "news", "alerts"], "watch", 3).join(), "fin,news,alerts,watch", "move to end");
+    a.eq(reorderTabs(["watch", "fin", "news", "alerts"], ["watch", "news", "alerts"], "news", 1).join(), "watch,fin,news,alerts", "dropping on self is a no-op");
     a.eq(pickTab("news", ["watch", "news"]), "news"); a.eq(pickTab("fin", ["watch", "news"]), "watch", "an index has no Financials tab: the first");
     a.eq(pickTab("x", []), null);
   });

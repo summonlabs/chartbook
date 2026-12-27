@@ -70,6 +70,7 @@ export const state = {
   timezone: "exchange", // item 43: display zone of the time axis, crosshair, legend, "as of" and clock: "exchange" | "local" | "utc" (settings.timezone)
   watchOpen: true,     // the sidebar's panel shown (item 44: false leaves only its icon rail; saved in view.sidebarOpen)
   sidebarTab: "watch", // item 44: the sidebar tab last shown (view.sidebarTab; sidebar.js shows the first tab when it is not on the rail)
+  sidebarOrder: [],    // local: custom right-rail icon order (settings.sidebarOrder; empty = default order)
   sidebarWidth: 272,   // item 44: the panel's width, 220-520 px (view.sidebarWidth; layout-model.js clampSidebarWidth)
   drawerHeight: null,  // item 44: the bottom drawer's chosen height (view.drawerHeight; null = 45% of the chart column)
   density: "comfortable", // item 44: watchlist rows "comfortable" (40 px, two lines) | "compact" (30 px, one line) (settings.density)

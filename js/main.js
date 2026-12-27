@@ -50,7 +50,7 @@ import { initLayout, presentSidebar, isMoreOpen } from "./layout.js";
 import { initTopbarFit } from "./topbar-fit.js";            // final audit A5: the top bar measured, never past the window
 import { startView, changedPrefs } from "./prefs.js";
 import { setGrouping } from "./format.js";
-import { registerSidebarTab, initSidebar, applySidebarState, toggleSidebar } from "./sidebar.js";
+import { registerSidebarTab, initSidebar, applySidebarState, applySidebarOrder, toggleSidebar } from "./sidebar.js";
 import { initPanes, layoutPanes, followPanes, paneSizesReplaced } from "./panes.js";
 import { initMonitors, monitorLayoutReplaced } from "./monitors.js";     // local: one layout per monitor
 import { initUserData, setFollower, tabDoc, startPolling, onRemoteChange } from "./sync.js";
@@ -66,6 +66,7 @@ import { initCompare, comparesChanged } from "./compare.js";           // item 2
 import { initNews, newsMarkersChanged } from "./news.js";              // item 21
 import { initInsights, levelsChanged } from "./insights.js";          // item 23
 import { initOptions } from "./options.js";                           // item 24
+import { initOptLab, isOptLabFullscreen, handleOptLabEscape } from "./optlab.js";                             // local: OptionStrat / OPC visualizer & optimizer
 import { initMarketStrip } from "./market-strip.js";                // item 22
 import { initMarkets } from "./markets.js";                          // item 22
 import { initPortfolio, portfolioRemote, isPortfolioDialogOpen } from "./portfolio.js";   // item 28
@@ -146,6 +147,7 @@ export function applyRemote(prev, next, { full }){
   const tzChanged = s.timezone !== state.timezone;
   // item 44: the watchlist's density and change style (settings) follow live, as the theme does
   const styleChanged = s.density !== state.density || s.changeStyle !== state.changeStyle;
+  const orderChanged = !sameJSON(s.sidebarOrder, state.sidebarOrder);
   state.theme = s.theme;
   state.scheme = s.scheme;
   pm.ind = s.ind;
@@ -155,7 +157,9 @@ export function applyRemote(prev, next, { full }){
   state.timezone = s.timezone;
   state.density = s.density;
   state.changeStyle = s.changeStyle;
+  state.sidebarOrder = s.sidebarOrder;
   if(styleChanged){ applyWatchStyle(); syncWatchOptionsMenu(); }
+  if(orderChanged) applySidebarOrder();
   // item 47: the Settings dialog's own settings (look, number format, polling) follow live too;
   // the start view applies at the next start
   const prefsChanged = changedPrefs(state.prefs, s.prefs);
@@ -311,6 +315,7 @@ async function boot(){
     if(isGotoOpen()){ if(e.key === "Escape") closeGoto(); return; }                 // item 18: so has "Go to a date"
     if(isIndSettingsOpen()){ if(e.key === "Escape") cancelIndSettings(); return; }  // item 36: an indicator's settings (over the dialog)
     if(isIndDialogOpen()){ if(e.key === "Escape") closeIndDialog(); return; }       // item 36: the Indicators dialog
+    if(isOptLabFullscreen() && e.key === "Escape" && !isSearchOpen()){ handleOptLabEscape(); return; }   // local: Options Lab Fullscreen Studio
     // item 37: Escape also puts the selected drawing down
     if(e.key==="Escape"){ if(isSearchOpen()) closeSearch(); else if(!cancelLetter()){ setTool("cross"); deselectDrawings(); closeMenus(); } return; }
     if(isSearchOpen()){ onSearchKey(e); return; }
@@ -351,6 +356,7 @@ async function boot(){
   initKeyStats();                       // item 12: the key-stats strip and the Details tab (order 10)
   initInsights();                       // item 23: the Details tab's Technical outlook; Auto levels / Analyst targets lines
   initOptions();                        // item 24: the Details tab's Options section, the implied move's band
+  initOptLab();                         // local: Options Lab right-rail tab, drawer & optimizer
   initPerformance();                    // item 14: the Performance tab (order 20) and its Settings > Data rows
   initFinancials();                     // item 15: the Financials tab (order 30; stocks only)
   initChartEvents();                    // item 16: the earnings markers follow the summaries and quotes

@@ -209,13 +209,21 @@ const mkBtn = (cls, text, run) => { const b = mk("button", cls, text); b.type = 
 const SIDES = [["call", "Calls"], ["put", "Puts"]];
 const COLUMNS = ["Strike", "Bid", "Ask", "Last", "IV", "OI", "Vol"];
 const COL_TIPS = { IV: "Implied volatility, from a live quote only", OI: "Open interest", Vol: "Volume of the latest session", Last: "Last trade of the latest session" };
+let optLabOpener = null, optLabBtn = null;
+/** Local: wire the "Options Lab ›" button in the Details > Options header. */
+export function setOptLabOpener(fn){ optLabOpener = typeof fn === "function" ? fn : null; if(optLabBtn) optLabBtn.hidden = !optLabOpener; }
 function mountSection(host){
   const sec = mk("section", "dt-group dt-options"); sec.dataset.g = "options"; sec.hidden = true;
   const h = mk("h3", null, "Options"); h.id = "dtH-options";
   sec.setAttribute("aria-labelledby", h.id);
   const head = mk("div", "pf-gh"), again = mkBtn("dt-more op-again", "Refresh", refresh);
   again.setAttribute("aria-label", "Refresh the options");
-  head.append(h, again);
+  const lab = mkBtn("dt-more op-lab", "Options Lab ›", () => optLabOpener?.());
+  lab.hidden = !optLabOpener;
+  lab.setAttribute("aria-label", "Open Options Lab strategy builder");
+  setTip(lab, "Build multi-leg strategies, P&L heatmap, payoff diagram & optimizer");
+  optLabBtn = lab;
+  head.append(h, lab, again);
   const exps = mk("div", "pf-win op-exps"); exps.setAttribute("role", "group"); exps.setAttribute("aria-label", "Expiration");
   const expBtns = [];
   for(let i = 0; i < EXPIRIES; i++){

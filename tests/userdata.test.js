@@ -280,4 +280,22 @@ export default function(t){
     a.eq(backupFileName(new Date(2026, 10, 4, 23, 59)), "chartdesk-backup-2026-11-04.json");
     a.eq(backupFileName(new Date(2026, 0, 31), true), "chartdesk-backup-2026-01-31-with-keys.json");
   });
+  t.test("sidebarOrder round-trips and optStrategies merge per strategy across windows", a => {
+    const d = defaultDoc();
+    a.ok(!("sidebarOrder" in d.settings), "not added to defaultDoc");
+    writeStateToDoc(d, { sidebarOrder: ["optlab", "watch", "BAD"] }, ["sidebarOrder"]);
+    a.eq(JSON.stringify(d.settings.sidebarOrder), '["optlab","watch"]');
+    a.eq(JSON.stringify(stateFromDoc(d).sidebarOrder), '["optlab","watch"]');
+    writeStateToDoc(d, { sidebarOrder: [] }, ["sidebarOrder"]);
+    a.ok(!("sidebarOrder" in d.settings), "removed when empty");
+    // Per-strategy three-way merge
+    const baseDoc = defaultDoc();
+    const sA = { id: "sA", symbol: "SPY", name: "IC A", legs: [] };
+    const sB = { id: "sB", symbol: "AAPL", name: "Bull B", legs: [] };
+    const localDoc = normalizeDoc({ ...clone(baseDoc), optStrategies: { sA } });
+    const serverDoc = normalizeDoc({ ...clone(baseDoc), optStrategies: { sB } });
+    const res = reconcile({ local: localDoc, server: serverDoc, base: unitsOf(baseDoc) });
+    a.eq(res.conflicts.length, 0, "two different strategies merge cleanly");
+    a.ok(res.doc.optStrategies.sA && res.doc.optStrategies.sB, "both strategies kept");
+  });
 }

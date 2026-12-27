@@ -1,0 +1,1246 @@
+/* ---------------- Options Lab: pure BSM pricing, chains, strategies, P&L, matrix & curves (no DOM) ----------------
+   High-fidelity OptionStrat + OptionsProfitCalculator engine:
+   - Black-Scholes-Merton pricing with continuous dividend yield (q) and risk-free rate (r)
+   - Full analytical Greeks (Delta, Gamma, Theta/cal-day, Vega/1% IV, Rho/1% rate)
+   - Safeguarded Newton-Raphson + bisection IV solver
+   - Yahoo /api/options parser with live mid -> today's last -> prior last -> BSM model waterfall
+   - Theoretical synthetic chain generator for non-optionable / crypto / offline symbols
+   - 37 preset strategy templates (Bullish, Bearish, Neutral, Volatility) + Custom (up to 8 legs)
+   - Exact expiration payoff scanning, asymptotic unbounded checks, bisection breakevens
+   - Log-normal Chance of Profit (POP) integration & 81-point Expected Value (EV) quadrature
+   - Reg-T / defined-risk collateral estimation
+   - Heatmap matrix, payoff curves, probability density overlay, chart level lines, CSV export */
+import { expiryClose, expiryDay, expired, straddleVol, IV_MIN } from "./options-model.js";
+import { fmtPrice, fmtDay, fmtPct, DASH } from "./format.js";
+
+const DAY = 86400;
+const YEAR_S = 365 * DAY;
+const SQRT2PI = Math.sqrt(2 * Math.PI);
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DOW_SHORT = ["Su", "M", "T", "W", "Th", "F", "Sa"];
+const NUM_WORDS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight"];
+export const MAX_LEGS = 8;
+export const DEFAULT_RATE = 0.045;
+export const DEFAULT_IV = 0.30;
+export const SYNTH_IV = 0.35;
+export const IV_LO = 0.005;
+export const IV_HI = 5.0;
+
+const fin = v => typeof v === "number" && Number.isFinite(v);
+const pos = v => fin(v) && v > 0 ? v : null;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const dayNo = (ts, off) => Math.floor((ts + off) / DAY);
+
+/* ---------------- Black-Scholes-Merton & IV solver ---------------- */
+/** Standard normal probability density function. */
+export function npdf(x){
+  return Math.exp(-0.5 * x * x) / SQRT2PI;
+}
+/** Standard normal cumulative distribution function (Abramowitz & Stegun 26.2.17, |err| < 7.5e-8). */
+export function ncdf(x){
+  const t = 1 / (1 + 0.2316419 * Math.abs(x));
+  const p = npdf(x) * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return x >= 0 ? 1 - p : p;
+}
+
+/** Intrinsic value of a call or put at spot S and strike K. */
+export function intrinsicValue(S, K, kind){
+  if(!(S >= 0 && K > 0)) return 0;
+  return kind === "put" ? Math.max(0, K - S) : Math.max(0, S - K);
+}
+
+/** Black-Scholes-Merton option price with continuous dividend yield q.
+    americanFloor (default true) prevents deep-ITM options from pricing below intrinsic value. */
+export function bsPrice(S, K, T, r, q, sigma, kind, { americanFloor = true } = {}){
+  const intr = intrinsicValue(Math.max(0, S), K, kind);
+  if(!(S > 0 && K > 0)) return intr;
+  if(!(T > 0) || !(sigma > 0)){
+    const dfR = T > 0 ? Math.exp(-r * T) : 1;
+    const dfQ = T > 0 ? Math.exp(-q * T) : 1;
+    const f = kind === "put" ? K * dfR - S * dfQ : S * dfQ - K * dfR;
+    const euro = Math.max(0, T > 0 ? f : intr);
+    return americanFloor ? Math.max(intr, euro) : euro;
+  }
+  const sqT = Math.sqrt(T);
+  const v = sigma * sqT;
+  const d1 = (Math.log(S / K) + (r - q + 0.5 * sigma * sigma) * T) / v;
+  const d2 = d1 - v;
+  const dfQ = Math.exp(-q * T);
+  const dfR = Math.exp(-r * T);
+  const euro = kind === "put"
+    ? Math.max(0, K * dfR * ncdf(-d2) - S * dfQ * ncdf(-d1))
+    : Math.max(0, S * dfQ * ncdf(d1) - K * dfR * ncdf(d2));
+  return americanFloor ? Math.max(intr, euro) : euro;
+}
+
+/** Black-Scholes-Merton price and analytical Greeks:
+    theta per calendar day (/365), vega per +1% IV (/100), rho per +1% rate (/100). */
+export function bsGreeks(S, K, T, r, q, sigma, kind, { americanFloor = true } = {}){
+  const intr = intrinsicValue(Math.max(0, S), K, kind);
+  if(!(S > 0 && K > 0)){
+    return { price: intr, delta: kind === "put" ? (S < K ? -1 : 0) : (S > K ? 1 : 0), gamma: 0, theta: 0, vega: 0, rho: 0 };
+  }
+  if(!(T > 0) || !(sigma > 0)){
+    const delta = kind === "put" ? (S < K ? -1 : S === K ? -0.5 : 0) : (S > K ? 1 : S === K ? 0.5 : 0);
+    return { price: intr, delta, gamma: 0, theta: 0, vega: 0, rho: 0 };
+  }
+  const sqT = Math.sqrt(T);
+  const v = sigma * sqT;
+  const d1 = (Math.log(S / K) + (r - q + 0.5 * sigma * sigma) * T) / v;
+  const d2 = d1 - v;
+  const dfQ = Math.exp(-q * T);
+  const dfR = Math.exp(-r * T);
+  const nd1 = ncdf(d1), nd2 = ncdf(d2), pdf = npdf(d1);
+  const gamma = (dfQ * pdf) / (S * v);
+  const vega = (S * dfQ * pdf * sqT) / 100;
+  const term = -(S * dfQ * pdf * sigma) / (2 * sqT);
+  if(kind === "put"){
+    const euro = Math.max(0, K * dfR * ncdf(-d2) - S * dfQ * ncdf(-d1));
+    const price = americanFloor ? Math.max(intr, euro) : euro;
+    const delta = dfQ * (nd1 - 1);
+    const theta = (term + r * K * dfR * ncdf(-d2) - q * S * dfQ * ncdf(-d1)) / 365;
+    const rho = (-K * T * dfR * ncdf(-d2)) / 100;
+    return { price, delta, gamma, theta, vega, rho };
+  }
+  const euro = Math.max(0, S * dfQ * nd1 - K * dfR * nd2);
+  const price = americanFloor ? Math.max(intr, euro) : euro;
+  const delta = dfQ * nd1;
+  const theta = (term - r * K * dfR * nd2 + q * S * dfQ * nd1) / 365;
+  const rho = (K * T * dfR * nd2) / 100;
+  return { price, delta, gamma, theta, vega, rho };
+}
+
+/** Safeguarded Newton-Raphson + bisection implied volatility solver on [IV_LO, IV_HI].
+    Returns null if price is invalid, T <= 0, or below discounted intrinsic value. */
+export function impliedVol(price, S, K, T, r, q, kind){
+  if(!(price > 0 && S > 0 && K > 0 && T > 1e-6)) return null;
+  const dfQ = Math.exp(-q * T), dfR = Math.exp(-r * T);
+  const minPx = Math.max(0, kind === "put" ? K * dfR - S * dfQ : S * dfQ - K * dfR);
+  const maxPx = kind === "put" ? K * dfR : S * dfQ;
+  if(price <= minPx + 1e-7 || price >= maxPx - 1e-7) return null;
+  let lo = IV_LO, hi = IV_HI;
+  const eu = { americanFloor: false };
+  if(price < bsPrice(S, K, T, r, q, lo, kind, eu) || price > bsPrice(S, K, T, r, q, hi, kind, eu)) return null;
+  // Brenner-Subrahmanyam initial guess clamped inside [lo, hi]
+  let sigma = clamp(Math.sqrt(2 * Math.PI / T) * (price / S), 0.05, 2.0);
+  const sqT = Math.sqrt(T);
+  for(let i = 0; i < 40; i++){
+    const px = bsPrice(S, K, T, r, q, sigma, kind, eu);
+    const diff = px - price;
+    if(Math.abs(diff) < 1e-6) return sigma;
+    if(diff < 0) lo = sigma; else hi = sigma;
+    const d1 = (Math.log(S / K) + (r - q + 0.5 * sigma * sigma) * T) / (sigma * sqT);
+    const vegaRaw = S * dfQ * npdf(d1) * sqT;
+    let next = vegaRaw > 1e-7 ? sigma - diff / vegaRaw : (lo + hi) / 2;
+    if(!(next > lo && next < hi)) next = (lo + hi) / 2;
+    if(Math.abs(hi - lo) < 1e-6) return next;
+    sigma = next;
+  }
+  return (lo + hi) / 2;
+}
+
+/* ---------------- Chain parsing & synthetic fallback ---------------- */
+function extractDivYield(q){
+  if(!q || typeof q !== "object") return 0;
+  const ty = fin(q.trailingAnnualDividendYield) ? q.trailingAnnualDividendYield : null;
+  if(ty != null && ty > 0 && ty < 0.25) return ty;
+  const dy = fin(q.dividendYield) ? q.dividendYield : null;
+  if(dy != null && dy > 0){
+    const norm = dy > 0.25 ? dy / 100 : dy;
+    if(norm > 0 && norm < 0.25) return norm;
+  }
+  return 0;
+}
+
+/** Parse a Yahoo /api/options JSON response into a full Options Lab chain with live/fallback prices,
+    solved IVs, and analytical Greeks. */
+export function parseLabChain(raw, { r = DEFAULT_RATE, defaultIv = DEFAULT_IV, nowMs = Date.now(), keepExpired = false } = {}){
+  const res = raw?.optionChain?.result?.[0];
+  if(!res || typeof res !== "object" || !Array.isArray(res.expirationDates)) return null;
+  const q = res.quote && typeof res.quote === "object" ? res.quote : {};
+  const off = fin(q.gmtOffSetMilliseconds) ? q.gmtOffSetMilliseconds / 1000 : -5 * 3600;
+  const spot = pos(q.regularMarketPrice);
+  if(spot == null) return null;
+  const spotAt = pos(q.regularMarketTime);
+  const sessDay = spotAt != null ? dayNo(spotAt, off) : null;
+  const allExp = [...new Set(res.expirationDates.filter(e => pos(e) != null))].sort((a, b) => a - b);
+  const expiries = keepExpired ? allExp : allExp.filter(e => !expired(e, off, nowMs));
+  const o = Array.isArray(res.options) ? res.options[0] : null;
+  const expiry = pos(o?.expirationDate);
+  const divYield = extractDivYield(q);
+  const refTs = spotAt != null ? spotAt : nowMs / 1000;
+  const T = expiry != null ? Math.max(0, expiryClose(expiry, off) - refTs) / YEAR_S : 0;
+
+  // Pass 1: parse raw sides
+  const byStrike = new Map();
+  for(const side of ["calls", "puts"]){
+    const kind = side === "calls" ? "call" : "put";
+    for(const c of Array.isArray(o?.[side]) ? o[side] : []){
+      const k = pos(c?.strike);
+      if(k == null || (c.contractSize != null && c.contractSize !== "REGULAR")) continue;
+      let bid = pos(c.bid), ask = pos(c.ask);
+      if(bid != null && ask != null && bid > ask) bid = ask = null;
+      const two = bid != null && ask != null;
+      const mid = two ? (bid + ask) / 2 : null;
+      const last = pos(c.lastPrice);
+      const tradedToday = fin(c.lastTradeDate) && sessDay != null && dayNo(c.lastTradeDate, off) >= sessDay;
+      const yahooIv = two && pos(c.impliedVolatility) != null && c.impliedVolatility >= IV_MIN && c.impliedVolatility <= IV_HI
+        ? c.impliedVolatility : null;
+      const oi = fin(c.openInterest) && c.openInterest >= 0 ? Math.round(c.openInterest) : null;
+      const vol = fin(c.volume) && c.volume >= 0 ? Math.round(c.volume) : null;
+      const row = byStrike.get(k) || { strike: k, call: null, put: null };
+      if(!row[kind]) row[kind] = { strike: k, kind, bid, ask, mid, last, tradedToday, yahooIv, oi, vol, symbol: c.contractSymbol || "" };
+      byStrike.set(k, row);
+    }
+  }
+  const rows = [...byStrike.values()].sort((a, b) => a.strike - b.strike);
+
+  // Estimate ATM IV from live two-sided quotes, else straddle inversion, else defaultIv
+  let atmIv = null;
+  if(rows.length){
+    const near = rows.filter(x => x.call && x.put)
+      .sort((a, b) => Math.abs(a.strike - spot) - Math.abs(b.strike - spot) || a.strike - b.strike)
+      .slice(0, 3);
+    const liveIvs = near.flatMap(x => [x.call.yahooIv, x.put.yahooIv]).filter(v => v != null);
+    if(liveIvs.length) atmIv = liveIvs.reduce((a, b) => a + b, 0) / liveIvs.length;
+    if(atmIv == null && T >= 3600 / YEAR_S){
+      for(const x of near){
+        const cp = x.call.mid ?? x.call.last, pp = x.put.mid ?? x.put.last;
+        if(cp != null && pp != null){
+          const est = straddleVol(spot, x.strike, cp + pp, T);
+          if(est != null && est >= 0.03 && est <= 4.0){ atmIv = est; break; }
+        }
+      }
+    }
+  }
+  if(atmIv == null) atmIv = clamp(defaultIv, 0.03, 4.0);
+
+  // Pass 2: finalize pricing waterfall, T=0 calibrated IV (so Mid entry yields $0.00 P&L at Now), and live Greeks
+  for(const row of rows){
+    for(const kind of ["call", "put"]){
+      const c = row[kind];
+      if(!c) continue;
+      let price, src;
+      if(c.mid != null){ price = c.mid; src = "mid"; }
+      else if(c.tradedToday && c.last != null){ price = c.last; src = "last"; }
+      else if(c.last != null){ price = c.last; src = "stale"; }
+      else { price = bsPrice(spot, c.strike, T, r, divYield, atmIv, kind); src = "model"; }
+      let iv = null;
+      if(src !== "model" && T > 1e-6){
+        const solved = impliedVol(price, spot, c.strike, T, r, divYield, kind);
+        if(solved != null && solved >= 0.03 && solved <= 4.0) iv = solved;
+      }
+      if(iv == null) iv = c.yahooIv ?? atmIv;
+      const g = bsGreeks(spot, c.strike, T, r, divYield, iv, kind);
+      c.price = price;
+      c.src = src;
+      c.iv = iv;
+      c.delta = g.delta;
+      c.gamma = g.gamma;
+      c.theta = g.theta;
+      c.vega = g.vega;
+      c.rho = g.rho;
+    }
+  }
+
+  const mstate = typeof q.marketState === "string" ? q.marketState.toUpperCase() : null;
+  return {
+    symbol: String(res.underlyingSymbol || q.symbol || "").toUpperCase(),
+    spot,
+    spotAt,
+    off,
+    closed: mstate ? mstate !== "REGULAR" : null,
+    sessionDay: sessDay == null ? null : new Date(sessDay * DAY * 1000).toISOString().slice(0, 10),
+    divYield,
+    expiries,
+    expiry,
+    atmIv,
+    synthetic: false,
+    rows,
+  };
+}
+
+/** Auto strike step matching standard exchange conventions. */
+export function strikeStepFor(spot){
+  if(spot < 10) return 0.5;
+  if(spot < 50) return 1;
+  if(spot < 150) return 2.5;
+  if(spot < 400) return 5;
+  if(spot < 1000) return 10;
+  if(spot < 5000) return 25;
+  if(spot < 25000) return 100;
+  return 500;
+}
+
+/** Next N upcoming Friday expiration dates (midnight UTC, seconds). */
+export function upcomingFridays(nowMs = Date.now(), count = 8, off = -5 * 3600){
+  const d0 = dayNo(nowMs / 1000, off);
+  const out = [];
+  for(let d = d0; out.length < count && d < d0 + 400; d++){
+    const dow = (d + 4) % 7; // 1970-01-01 was Thursday (4); Friday is 5
+    if(dow === 5){
+      const e = d * DAY;
+      if(!expired(e, off, nowMs)) out.push(e);
+    }
+  }
+  // Include a couple of further monthly expiries (~60d, ~90d, ~120d)
+  const extras = [];
+  for(const target of [60, 90, 120]){
+    let d = d0 + target;
+    while((d + 4) % 7 !== 5) d++;
+    const e = d * DAY;
+    if(!out.includes(e) && !extras.includes(e)) extras.push(e);
+  }
+  return [...out.slice(0, Math.min(count, 6)), ...extras].slice(0, count).sort((a, b) => a - b);
+}
+
+/** Generate a realistic theoretical BSM chain for symbols without Yahoo options (crypto, futures, offline). */
+export function syntheticChain(symbol, spot, { nowMs = Date.now(), iv = SYNTH_IV, r = DEFAULT_RATE, divYield = 0, off = -5 * 3600, expiry = null, expiries = null } = {}){
+  const s = pos(spot) ?? 100;
+  const exps = Array.isArray(expiries) && expiries.length ? expiries : upcomingFridays(nowMs, 8, off);
+  const exp = expiry != null && exps.includes(expiry) ? expiry : exps[Math.min(2, exps.length - 1)] ?? exps[0];
+  const step = strikeStepFor(s);
+  const center = Math.round(s / step) * step;
+  const half = 17;
+  const T = Math.max(1 / 365, (expiryClose(exp, off) - nowMs / 1000) / YEAR_S);
+  const baseIv = clamp(iv, 0.05, 3.0);
+  const rows = [];
+  for(let i = -half; i <= half; i++){
+    const k = +(center + i * step).toFixed(4);
+    if(k <= 0) continue;
+    const skewIv = clamp(baseIv * (1 + 0.12 * (s - k) / s), 0.05, 3.5);
+    const cg = bsGreeks(s, k, T, r, divYield, skewIv, "call");
+    const pg = bsGreeks(s, k, T, r, divYield, skewIv, "put");
+    const spread = Math.max(0.01, step * 0.02);
+    const mk = (kind, g) => {
+      const price = Math.max(0.01, +g.price.toFixed(4));
+      const bid = Math.max(0.01, +(price - spread / 2).toFixed(2));
+      const ask = Math.max(bid + 0.01, +(price + spread / 2).toFixed(2));
+      return { strike: k, kind, bid, ask, mid: price, last: +price.toFixed(2), tradedToday: true,
+               yahooIv: null, iv: skewIv, oi: null, vol: null, price, src: "model",
+               delta: g.delta, gamma: g.gamma, theta: g.theta, vega: g.vega, rho: g.rho, symbol: "" };
+    };
+    rows.push({ strike: k, call: mk("call", cg), put: mk("put", pg) });
+  }
+  return {
+    symbol: String(symbol || "").toUpperCase(),
+    spot: s,
+    spotAt: Math.round(nowMs / 1000),
+    off,
+    closed: false,
+    sessionDay: new Date(nowMs + off * 1000).toISOString().slice(0, 10),
+    divYield,
+    expiries: exps,
+    expiry: exp,
+    atmIv: baseIv,
+    synthetic: true,
+    rows,
+  };
+}
+
+/* ---------------- Strategy templates (37 presets across 4 groups) ---------------- */
+export const STRATEGY_GROUPS = Object.freeze([
+  { id: "bullish", label: "Bullish" },
+  { id: "bearish", label: "Bearish" },
+  { id: "neutral", label: "Neutral" },
+  { id: "volatility", label: "Volatility" },
+]);
+
+/** Leg template specs:
+    { kind: "call"|"put"|"stock", side: 1|-1, qty: 1, delta?: 0.50 (abs target), offset?: int (steps from ATM), far?: bool } */
+export const STRATEGIES = Object.freeze([
+  // Bullish (12)
+  { id: "long-call", name: "Long Call", group: "bullish", legs: [{ kind: "call", side: 1, qty: 1, delta: 0.50 }] },
+  { id: "bull-call-spread", name: "Bull Call Spread", group: "bullish", legs: [{ kind: "call", side: 1, qty: 1, delta: 0.50 }, { kind: "call", side: -1, qty: 1, delta: 0.30 }] },
+  { id: "bull-put-spread", name: "Bull Put Spread", group: "bullish", legs: [{ kind: "put", side: -1, qty: 1, delta: 0.30 }, { kind: "put", side: 1, qty: 1, delta: 0.15 }] },
+  { id: "covered-call", name: "Covered Call", group: "bullish", legs: [{ kind: "stock", side: 1, qty: 100 }, { kind: "call", side: -1, qty: 1, delta: 0.30 }] },
+  { id: "cash-secured-put", name: "Cash-Secured Put", group: "bullish", legs: [{ kind: "put", side: -1, qty: 1, delta: 0.30 }] },
+  { id: "pmcc", name: "Poor Man's Covered Call", group: "bullish", multiExpiry: true, legs: [{ kind: "call", side: 1, qty: 1, delta: 0.78, far: true }, { kind: "call", side: -1, qty: 1, delta: 0.30 }] },
+  { id: "bull-call-ladder", name: "Bull Call Ladder", group: "bullish", legs: [{ kind: "call", side: 1, qty: 1, offset: 0 }, { kind: "call", side: -1, qty: 1, offset: 1 }, { kind: "call", side: -1, qty: 1, offset: 3 }] },
+  { id: "call-ratio-backspread", name: "Call Ratio Backspread", group: "bullish", legs: [{ kind: "call", side: -1, qty: 1, offset: 0 }, { kind: "call", side: 1, qty: 2, offset: 2 }] },
+  { id: "synthetic-long", name: "Synthetic Long", group: "bullish", legs: [{ kind: "call", side: 1, qty: 1, offset: 0 }, { kind: "put", side: -1, qty: 1, offset: 0 }] },
+  { id: "collar", name: "Collar", group: "bullish", legs: [{ kind: "stock", side: 1, qty: 100 }, { kind: "put", side: 1, qty: 1, delta: 0.25 }, { kind: "call", side: -1, qty: 1, delta: 0.25 }] },
+  { id: "risk-reversal", name: "Bullish Risk Reversal", group: "bullish", legs: [{ kind: "put", side: -1, qty: 1, delta: 0.25 }, { kind: "call", side: 1, qty: 1, delta: 0.25 }] },
+  { id: "jade-lizard", name: "Jade Lizard", group: "bullish", legs: [{ kind: "put", side: -1, qty: 1, delta: 0.25 }, { kind: "call", side: -1, qty: 1, delta: 0.30 }, { kind: "call", side: 1, qty: 1, delta: 0.15 }] },
+  // Bearish (9)
+  { id: "long-put", name: "Long Put", group: "bearish", legs: [{ kind: "put", side: 1, qty: 1, delta: 0.50 }] },
+  { id: "bear-put-spread", name: "Bear Put Spread", group: "bearish", legs: [{ kind: "put", side: 1, qty: 1, delta: 0.50 }, { kind: "put", side: -1, qty: 1, delta: 0.30 }] },
+  { id: "bear-call-spread", name: "Bear Call Spread", group: "bearish", legs: [{ kind: "call", side: -1, qty: 1, delta: 0.30 }, { kind: "call", side: 1, qty: 1, delta: 0.15 }] },
+  { id: "protective-put", name: "Protective Put", group: "bearish", legs: [{ kind: "stock", side: 1, qty: 100 }, { kind: "put", side: 1, qty: 1, delta: 0.30 }] },
+  { id: "covered-put", name: "Covered Put", group: "bearish", legs: [{ kind: "stock", side: -1, qty: 100 }, { kind: "put", side: -1, qty: 1, delta: 0.30 }] },
+  { id: "pmcp", name: "Poor Man's Covered Put", group: "bearish", multiExpiry: true, legs: [{ kind: "put", side: 1, qty: 1, delta: 0.78, far: true }, { kind: "put", side: -1, qty: 1, delta: 0.30 }] },
+  { id: "put-ratio-backspread", name: "Put Ratio Backspread", group: "bearish", legs: [{ kind: "put", side: -1, qty: 1, offset: 0 }, { kind: "put", side: 1, qty: 2, offset: -2 }] },
+  { id: "synthetic-short", name: "Synthetic Short", group: "bearish", legs: [{ kind: "put", side: 1, qty: 1, offset: 0 }, { kind: "call", side: -1, qty: 1, offset: 0 }] },
+  { id: "naked-call", name: "Short Call", group: "bearish", legs: [{ kind: "call", side: -1, qty: 1, delta: 0.30 }] },
+  // Neutral (10)
+  { id: "iron-condor", name: "Iron Condor", group: "neutral", legs: [{ kind: "put", side: 1, qty: 1, delta: 0.12 }, { kind: "put", side: -1, qty: 1, delta: 0.25 }, { kind: "call", side: -1, qty: 1, delta: 0.25 }, { kind: "call", side: 1, qty: 1, delta: 0.12 }] },
+  { id: "iron-butterfly", name: "Iron Butterfly", group: "neutral", legs: [{ kind: "put", side: 1, qty: 1, offset: -2 }, { kind: "put", side: -1, qty: 1, offset: 0 }, { kind: "call", side: -1, qty: 1, offset: 0 }, { kind: "call", side: 1, qty: 1, offset: 2 }] },
+  { id: "short-straddle", name: "Short Straddle", group: "neutral", legs: [{ kind: "put", side: -1, qty: 1, offset: 0 }, { kind: "call", side: -1, qty: 1, offset: 0 }] },
+  { id: "short-strangle", name: "Short Strangle", group: "neutral", legs: [{ kind: "put", side: -1, qty: 1, delta: 0.20 }, { kind: "call", side: -1, qty: 1, delta: 0.20 }] },
+  { id: "long-call-butterfly", name: "Call Butterfly", group: "neutral", legs: [{ kind: "call", side: 1, qty: 1, offset: -2 }, { kind: "call", side: -1, qty: 2, offset: 0 }, { kind: "call", side: 1, qty: 1, offset: 2 }] },
+  { id: "long-put-butterfly", name: "Put Butterfly", group: "neutral", legs: [{ kind: "put", side: 1, qty: 1, offset: -2 }, { kind: "put", side: -1, qty: 2, offset: 0 }, { kind: "put", side: 1, qty: 1, offset: 2 }] },
+  { id: "broken-wing-put-fly", name: "Broken-Wing Put Butterfly", group: "neutral", legs: [{ kind: "put", side: 1, qty: 1, offset: -4 }, { kind: "put", side: -1, qty: 2, offset: -1 }, { kind: "put", side: 1, qty: 1, offset: 0 }] },
+  { id: "call-calendar", name: "Call Calendar Spread", group: "neutral", multiExpiry: true, legs: [{ kind: "call", side: -1, qty: 1, offset: 0 }, { kind: "call", side: 1, qty: 1, offset: 0, far: true }] },
+  { id: "put-calendar", name: "Put Calendar Spread", group: "neutral", multiExpiry: true, legs: [{ kind: "put", side: -1, qty: 1, offset: 0 }, { kind: "put", side: 1, qty: 1, offset: 0, far: true }] },
+  { id: "double-calendar", name: "Double Calendar Spread", group: "neutral", multiExpiry: true, legs: [{ kind: "put", side: -1, qty: 1, offset: -1 }, { kind: "put", side: 1, qty: 1, offset: -1, far: true }, { kind: "call", side: -1, qty: 1, offset: 1 }, { kind: "call", side: 1, qty: 1, offset: 1, far: true }] },
+  // Volatility (6)
+  { id: "long-straddle", name: "Long Straddle", group: "volatility", legs: [{ kind: "put", side: 1, qty: 1, offset: 0 }, { kind: "call", side: 1, qty: 1, offset: 0 }] },
+  { id: "long-strangle", name: "Long Strangle", group: "volatility", legs: [{ kind: "put", side: 1, qty: 1, delta: 0.25 }, { kind: "call", side: 1, qty: 1, delta: 0.25 }] },
+  { id: "reverse-iron-condor", name: "Reverse Iron Condor", group: "volatility", legs: [{ kind: "put", side: -1, qty: 1, delta: 0.12 }, { kind: "put", side: 1, qty: 1, delta: 0.25 }, { kind: "call", side: 1, qty: 1, delta: 0.25 }, { kind: "call", side: -1, qty: 1, delta: 0.12 }] },
+  { id: "reverse-iron-butterfly", name: "Reverse Iron Butterfly", group: "volatility", legs: [{ kind: "put", side: -1, qty: 1, offset: -2 }, { kind: "put", side: 1, qty: 1, offset: 0 }, { kind: "call", side: 1, qty: 1, offset: 0 }, { kind: "call", side: -1, qty: 1, offset: 2 }] },
+  { id: "strip", name: "Strip", group: "volatility", legs: [{ kind: "put", side: 1, qty: 2, offset: 0 }, { kind: "call", side: 1, qty: 1, offset: 0 }] },
+  { id: "strap", name: "Strap", group: "volatility", legs: [{ kind: "call", side: 1, qty: 2, offset: 0 }, { kind: "put", side: 1, qty: 1, offset: 0 }] },
+]);
+
+export const strategyById = id => STRATEGIES.find(s => s.id === id) || null;
+
+/** Entry price for a contract under fillMode: "mid" | "natural" | "last". */
+export function legEntryPrice(contract, side, fillMode = "mid"){
+  if(!contract) return 0;
+  if(fillMode === "natural"){
+    const px = side > 0 ? contract.ask : contract.bid;
+    return +(px ?? contract.mid ?? contract.price ?? 0).toFixed(4);
+  }
+  if(fillMode === "last"){
+    return +(contract.last ?? contract.mid ?? contract.price ?? 0).toFixed(4);
+  }
+  return +(contract.mid ?? contract.price ?? contract.last ?? 0).toFixed(4);
+}
+
+function atmIndex(rows, spot){
+  let best = 0, dist = Infinity;
+  for(let i = 0; i < rows.length; i++){
+    const d = Math.abs(rows[i].strike - spot);
+    if(d < dist){ dist = d; best = i; }
+  }
+  return best;
+}
+
+/** Pick a listed strike from `rows` matching `spec` ({ delta } or { offset }), avoiding `excludeStrikes`. */
+export function pickStrike(rows, spot, kind, spec = {}, excludeStrikes = new Set()){
+  if(!rows?.length) return null;
+  const avail = rows.filter(r => r[kind] && !excludeStrikes.has(r.strike));
+  const pool = avail.length ? avail : rows.filter(r => r[kind]);
+  if(!pool.length) return null;
+  if(fin(spec.delta)){
+    const target = Math.abs(spec.delta);
+    let best = pool[0], diff = Infinity;
+    for(const r of pool){
+      const d = Math.abs(Math.abs(r[kind].delta ?? 0.5) - target);
+      if(d < diff){ diff = d; best = r; }
+    }
+    return best;
+  }
+  const ai = atmIndex(rows, spot);
+  const idx = clamp(ai + (spec.offset || 0), 0, rows.length - 1);
+  if(rows[idx]?.[kind] && !excludeStrikes.has(rows[idx].strike)) return rows[idx];
+  // Nearest available in pool
+  const want = rows[idx].strike;
+  return pool.reduce((b, r) => Math.abs(r.strike - want) < Math.abs(b.strike - want) ? r : b, pool[0]);
+}
+
+let legSeq = 0;
+export const newLegId = () => "l" + (++legSeq).toString(36) + Math.random().toString(36).slice(2, 5);
+export const newStrategyId = () => "st-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+/** Build a concrete strategy from a template id and loaded chains map (expiry -> chain). */
+export function buildTemplate(templateId, chainsByExpiry, { primaryExpiry = null, farExpiry = null, fillMode = "mid", spot = null, rate = DEFAULT_RATE, divYield = null } = {}){
+  const tpl = strategyById(templateId) || STRATEGIES[0];
+  const entries = chainsByExpiry instanceof Map ? [...chainsByExpiry.entries()] : Object.entries(chainsByExpiry || {}).map(([k, v]) => [+k, v]);
+  entries.sort((a, b) => a[0] - b[0]);
+  if(!entries.length) return null;
+  const pExp = primaryExpiry != null && entries.some(e => e[0] === primaryExpiry) ? primaryExpiry : entries[0][0];
+  const primary = entries.find(e => e[0] === pExp)[1];
+  const later = entries.filter(e => e[0] > pExp);
+  const fExp = farExpiry != null && later.some(e => e[0] === farExpiry) ? farExpiry : later[0]?.[0] ?? pExp;
+  const far = entries.find(e => e[0] === fExp)[1];
+  const S = pos(spot) ?? primary.spot;
+  const usedByKey = new Map();
+  const legs = [];
+
+  for(const spec of tpl.legs){
+    if(spec.kind === "stock"){
+      legs.push({ id: newLegId(), kind: "stock", side: spec.side, qty: spec.qty, strike: null, expiry: null, price: +S.toFixed(2), iv: 0, ivOffset: 0, enabled: true });
+      continue;
+    }
+    const ch = spec.far ? far : primary;
+    const exp = spec.far ? fExp : pExp;
+    const uKey = `${exp}|${spec.kind}`;
+    const used = usedByKey.get(uKey) || new Set();
+    const row = pickStrike(ch.rows, S, spec.kind, spec, used);
+    if(!row) continue;
+    used.add(row.strike);
+    usedByKey.set(uKey, used);
+    const c = row[spec.kind];
+    legs.push({
+      id: newLegId(),
+      kind: spec.kind,
+      side: spec.side,
+      qty: spec.qty,
+      strike: row.strike,
+      expiry: exp,
+      price: legEntryPrice(c, spec.side, fillMode),
+      iv: c.iv ?? ch.atmIv ?? DEFAULT_IV,
+      ivOffset: 0,
+      enabled: true,
+    });
+  }
+
+  return {
+    id: newStrategyId(),
+    symbol: primary.symbol,
+    name: tpl.name,
+    templateId: tpl.id,
+    legs,
+    fillMode,
+    commission: 0,
+    rate,
+    divYield: divYield != null ? divYield : (primary.divYield ?? 0),
+    showOnChart: false,
+  };
+}
+
+/** Find a contract in a chain by strike and kind. */
+export function contractAt(chain, strike, kind){
+  if(!chain?.rows || kind === "stock") return null;
+  const row = chain.rows.find(r => Math.abs(r.strike - strike) < 1e-6);
+  return row ? row[kind] : null;
+}
+
+/* ---------------- Multi-leg valuation, risk, POP, EV ---------------- */
+/** Earliest expiry among enabled option legs (or null if stock-only). */
+export function horizonOf(legs){
+  let min = null;
+  for(const l of legs || []){
+    if(l.enabled === false || l.kind === "stock" || !pos(l.expiry)) continue;
+    if(min == null || l.expiry < min) min = l.expiry;
+  }
+  return min;
+}
+
+/** Evaluate a single leg at spot S and time evalTs (epoch s). */
+export function evalLeg(leg, S, evalTs, { r = DEFAULT_RATE, q = 0, ivShift = 0, commission = 0, off = -5 * 3600 } = {}){
+  const qty = pos(leg?.qty) ?? 1;
+  const side = leg?.side < 0 ? -1 : 1;
+  const entry = fin(leg?.price) ? leg.price : 0;
+  if(leg.kind === "stock"){
+    const mult = side * qty;
+    const value = mult * S;
+    const cost = mult * entry;
+    return { value, cost, pnl: value - cost, delta: mult, gamma: 0, theta: 0, vega: 0, rho: 0 };
+  }
+  const mult = side * qty * 100;
+  const comm = (fin(commission) ? Math.max(0, commission) : 0) * qty;
+  const T = Math.max(0, expiryClose(leg.expiry, off) - evalTs) / YEAR_S;
+  const baseIv = pos(leg.iv) ?? DEFAULT_IV;
+  const sigma = clamp(baseIv * (1 + ivShift) + (fin(leg.ivOffset) ? leg.ivOffset : 0), IV_LO, IV_HI);
+  const g = bsGreeks(S, leg.strike, T, r, q, sigma, leg.kind);
+  const value = mult * g.price;
+  const cost = mult * entry;
+  return {
+    value,
+    cost,
+    pnl: value - cost - comm,
+    delta: mult * g.delta,
+    gamma: mult * g.gamma,
+    theta: mult * g.theta,
+    vega: mult * g.vega,
+    rho: mult * g.rho,
+  };
+}
+
+/** Sum value, cost, P&L, and net Greeks across all enabled legs of a strategy. */
+export function evalStrategy(strategy, S, evalTs, opts = {}){
+  const out = { value: 0, cost: 0, pnl: 0, delta: 0, gamma: 0, theta: 0, vega: 0, rho: 0 };
+  const comm = opts.commission ?? strategy?.commission ?? 0;
+  const r = opts.r ?? strategy?.rate ?? DEFAULT_RATE;
+  const q = opts.q ?? strategy?.divYield ?? 0;
+  const ivShift = opts.ivShift ?? 0;
+  const off = opts.off ?? -5 * 3600;
+  for(const l of strategy?.legs || []){
+    if(l.enabled === false) continue;
+    const e = evalLeg(l, S, evalTs, { r, q, ivShift, commission: comm, off });
+    out.value += e.value;
+    out.cost += e.cost;
+    out.pnl += e.pnl;
+    out.delta += e.delta;
+    out.gamma += e.gamma;
+    out.theta += e.theta;
+    out.vega += e.vega;
+    out.rho += e.rho;
+  }
+  return out;
+}
+
+/** Estimate capital/collateral required (defined risk = |maxLoss|, undefined = Reg-T approx). */
+export function estimateCollateral(strategy, spot, maxLoss, netCost = 0){
+  const legs = (strategy?.legs || []).filter(l => l.enabled !== false);
+  const hasStock = legs.some(l => l.kind === "stock");
+  if(fin(maxLoss) && maxLoss < 0){
+    const risk = Math.abs(maxLoss);
+    if(hasStock) return Math.max(risk, Math.abs(netCost), 100);
+    return Math.max(risk, 1);
+  }
+  if(fin(maxLoss) && maxLoss >= 0){
+    return Math.max(Math.abs(netCost), 100);
+  }
+  // Undefined loss: estimate Reg-T margin for uncovered short legs
+  let margin = 0;
+  const optShort = legs.filter(l => l.kind !== "stock" && l.side < 0);
+  const stockLong = legs.filter(l => l.kind === "stock" && l.side > 0).reduce((s, l) => s + l.qty, 0);
+  const stockShort = legs.filter(l => l.kind === "stock" && l.side < 0).reduce((s, l) => s + l.qty, 0);
+  let covCalls = Math.floor(stockLong / 100);
+  let covPuts = Math.floor(stockShort / 100);
+  for(const l of optShort){
+    let uncov = l.qty;
+    if(l.kind === "call" && covCalls > 0){ const c = Math.min(covCalls, uncov); covCalls -= c; uncov -= c; }
+    if(l.kind === "put" && covPuts > 0){ const c = Math.min(covPuts, uncov); covPuts -= c; uncov -= c; }
+    if(uncov <= 0) continue;
+    const otm = l.kind === "call" ? Math.max(0, l.strike - spot) : Math.max(0, spot - l.strike);
+    const regT = Math.max(0.20 * spot - otm + l.price, 0.10 * (l.kind === "put" ? l.strike : spot) + l.price) * 100 * uncov;
+    margin += regT;
+  }
+  margin += (stockLong + stockShort) * spot * 0.5;
+  return Math.max(margin, Math.abs(netCost), 100);
+}
+
+/** Log-normal CDF: P(S_T <= x) given spot S0, horizon T (years), rate r, div q, volatility sigma. */
+export function logNormalCdf(x, S0, T, r, q, sigma){
+  if(x <= 0) return 0;
+  if(!(S0 > 0 && T > 0 && sigma > 0)) return x >= S0 ? 1 : 0;
+  const mu = Math.log(S0) + (r - q - 0.5 * sigma * sigma) * T;
+  const s = sigma * Math.sqrt(T);
+  return ncdf((Math.log(x) - mu) / s);
+}
+
+/** Log-normal PDF (density w.r.t. price S). */
+export function logNormalPdf(x, S0, T, r, q, sigma){
+  if(!(x > 0 && S0 > 0 && T > 0 && sigma > 0)) return 0;
+  const mu = Math.log(S0) + (r - q - 0.5 * sigma * sigma) * T;
+  const s = sigma * Math.sqrt(T);
+  const z = (Math.log(x) - mu) / s;
+  return npdf(z) / (x * s);
+}
+
+/** Comprehensive strategy summary: cost, commissions, maxProfit, maxLoss, breakevens, POP, EV,
+    collateral, and live Greeks snapshot at (spot, evalTs). */
+export function strategySummary(strategy, { spot, evalTs = null, nowTs = null, ivShift = 0, r = null, q = null, off = -5 * 3600 } = {}){
+  const S = pos(spot) ?? 100;
+  const legs = (strategy?.legs || []).filter(l => l.enabled !== false);
+  const rate = r ?? strategy?.rate ?? DEFAULT_RATE;
+  const div = q ?? strategy?.divYield ?? 0;
+  const comm = strategy?.commission ?? 0;
+  const refNow = nowTs ?? evalTs ?? Math.floor(Date.now() / 1000);
+  const evTs = evalTs ?? refNow;
+
+  let netCost = 0, commissions = 0;
+  const optLegs = legs.filter(l => l.kind !== "stock");
+  for(const l of legs){
+    const mult = (l.side < 0 ? -1 : 1) * l.qty * (l.kind === "stock" ? 1 : 100);
+    netCost += mult * (fin(l.price) ? l.price : 0);
+    if(l.kind !== "stock") commissions += Math.max(0, comm) * l.qty;
+  }
+
+  const horizonExpiry = horizonOf(legs);
+  const horizonTs = horizonExpiry != null ? expiryClose(horizonExpiry, off) : refNow + 30 * DAY;
+  const T = Math.max(0, horizonTs - refNow) / YEAR_S;
+  const avgIv = optLegs.length
+    ? clamp(optLegs.reduce((s, l) => s + (pos(l.iv) ?? DEFAULT_IV) * (1 + ivShift) + (fin(l.ivOffset) ? l.ivOffset : 0), 0) / optLegs.length, IV_LO, IV_HI)
+    : DEFAULT_IV;
+  const impliedMove = T > 0 ? S * avgIv * Math.sqrt(T) : 0;
+
+  // Dense price grid covering near 0, all strikes ± tiny offsets, and far upside
+  const strikes = optLegs.map(l => l.strike).filter(k => k > 0);
+  const maxK = strikes.length ? Math.max(...strikes, S) : S;
+  const hiEdge = Math.max(5 * S, 3 * maxK);
+  const pts = new Set([1e-4, 0.01 * S, 0.05 * S, 0.1 * S, S, hiEdge]);
+  for(const k of strikes){
+    pts.add(Math.max(1e-4, k - 0.01));
+    pts.add(k);
+    pts.add(k + 0.01);
+  }
+  const N_GRID = 300;
+  for(let i = 1; i < N_GRID; i++){
+    const frac = i / N_GRID;
+    // Denser around S (0..2.5*S), sparser out to hiEdge
+    const p = frac < 0.8 ? (frac / 0.8) * (2.5 * S) : (2.5 * S) + ((frac - 0.8) / 0.2) * (hiEdge - 2.5 * S);
+    if(p > 1e-4) pts.add(p);
+  }
+  const grid = [...pts].sort((a, b) => a - b);
+  const pnlAt = p => evalStrategy(strategy, p, horizonTs, { r: rate, q: div, ivShift, commission: comm, off }).pnl;
+
+  const vals = grid.map(pnlAt);
+  let maxProfit = -Infinity, maxLoss = Infinity;
+  for(const v of vals){
+    if(v > maxProfit) maxProfit = v;
+    if(v < maxLoss) maxLoss = v;
+  }
+
+  // Asymptotic slope as S -> infinity (stock + calls dominate)
+  const slopeInf = legs.reduce((s, l) => s + (l.kind === "stock" ? l.side * l.qty : l.kind === "call" ? l.side * l.qty * 100 : 0), 0);
+  if(slopeInf > 1e-9) maxProfit = Infinity;
+  if(slopeInf < -1e-9) maxLoss = -Infinity;
+
+  // Find all breakevens via sign changes + 40-step bisection
+  const breakevens = [];
+  for(let i = 1; i < grid.length; i++){
+    const y0 = vals[i - 1], y1 = vals[i];
+    if(Math.abs(y0) < 0.01){
+      if(!breakevens.length || Math.abs(breakevens[breakevens.length - 1] - grid[i - 1]) > 0.02) breakevens.push(grid[i - 1]);
+    } else if((y0 < 0 && y1 > 0) || (y0 > 0 && y1 < 0)){
+      let lo = grid[i - 1], hi = grid[i], flo = y0;
+      for(let j = 0; j < 40; j++){
+        const mid = (lo + hi) / 2, fm = pnlAt(mid);
+        if(Math.abs(fm) < 0.005){ lo = hi = mid; break; }
+        if((flo < 0 && fm < 0) || (flo > 0 && fm > 0)){ lo = mid; flo = fm; } else hi = mid;
+      }
+      const be = (lo + hi) / 2;
+      if(!breakevens.length || Math.abs(breakevens[breakevens.length - 1] - be) > 0.02) breakevens.push(+be.toFixed(4));
+    }
+  }
+  // Check if a far-right breakeven exists above hiEdge when asymptotic slope pushes opposite
+  const yEnd = vals[vals.length - 1];
+  if((slopeInf > 0 && yEnd < 0) || (slopeInf < 0 && yEnd > 0)){
+    let lo = hiEdge, hi = hiEdge;
+    for(let k = 0; k < 20; k++){
+      hi *= 2;
+      const y = pnlAt(hi);
+      if((yEnd < 0 && y > 0) || (yEnd > 0 && y < 0)) break;
+    }
+    let flo = yEnd;
+    for(let j = 0; j < 40; j++){
+      const mid = (lo + hi) / 2, fm = pnlAt(mid);
+      if((flo < 0 && fm < 0) || (flo > 0 && fm > 0)){ lo = mid; flo = fm; } else hi = mid;
+    }
+    breakevens.push(+((lo + hi) / 2).toFixed(4));
+  }
+
+  // Exact Chance of Profit (POP) over log-normal intervals between breakevens
+  let pop = null;
+  if(legs.length){
+    if(T <= 1e-6){
+      pop = pnlAt(S) > 0 ? 1 : 0;
+    } else {
+      const cuts = [0, ...breakevens.filter(b => b > 0), Infinity];
+      let prob = 0;
+      for(let i = 0; i < cuts.length - 1; i++){
+        const a = cuts[i], b = cuts[i + 1];
+        const test = b === Infinity ? Math.max(a * 1.25, a + 10) : (a + b) / 2;
+        if(pnlAt(test) > 0){
+          const ca = a <= 0 ? 0 : logNormalCdf(a, S, T, rate, div, avgIv);
+          const cb = b === Infinity ? 1 : logNormalCdf(b, S, T, rate, div, avgIv);
+          prob += Math.max(0, cb - ca);
+        }
+      }
+      pop = clamp(prob, 0, 1);
+    }
+  }
+
+  // 81-point log-normal quadrature for Expected Value (EV)
+  let ev = null;
+  if(legs.length){
+    if(T <= 1e-6) ev = pnlAt(S);
+    else {
+      const zMin = -4.5, zMax = 4.5, steps = 80, dz = (zMax - zMin) / steps;
+      const mu = Math.log(S) + (rate - div - 0.5 * avgIv * avgIv) * T;
+      const sd = avgIv * Math.sqrt(T);
+      let num = 0, den = 0;
+      for(let i = 0; i <= steps; i++){
+        const z = zMin + i * dz;
+        const w = (i === 0 || i === steps) ? 0.5 : (i % 2 === 1 ? 4 / 3 : 2 / 3);
+        const pdf = npdf(z);
+        const p = Math.exp(mu + z * sd);
+        num += w * pdf * pnlAt(p);
+        den += w * pdf;
+      }
+      ev = den > 0 ? num / den : null;
+    }
+  }
+
+  const collateral = estimateCollateral(strategy, S, maxLoss, netCost);
+  const nowEval = evalStrategy(strategy, S, evTs, { r: rate, q: div, ivShift, commission: comm, off });
+  const costBase = Math.max(1, Math.abs(netCost));
+
+  return {
+    netCost,
+    commissions,
+    horizonExpiry,
+    horizonTs,
+    T,
+    avgIv,
+    impliedMove,
+    maxProfit: legs.length ? maxProfit : 0,
+    maxLoss: legs.length ? maxLoss : 0,
+    breakevens,
+    pop,
+    ev,
+    collateral,
+    now: {
+      ...nowEval,
+      roiRisk: collateral > 0 ? (nowEval.pnl / collateral) * 100 : 0,
+      roiCost: (nowEval.pnl / costBase) * 100,
+    },
+  };
+}
+
+/* ---------------- Axes, heatmap matrix, payoff curves ---------------- */
+/** Smart default price range percentage (+/- from spot). */
+export function autoRangePct(strategy, spot, summary = null){
+  const S = pos(spot) ?? 100;
+  const movePct = summary?.impliedMove ? (summary.impliedMove / S) * 2.2 : 0.14;
+  let maxStrikeDist = 0;
+  for(const l of strategy?.legs || []){
+    if(l.enabled === false || l.kind === "stock" || !pos(l.strike)) continue;
+    maxStrikeDist = Math.max(maxStrikeDist, Math.abs(l.strike - S) / S + 0.08);
+  }
+  return clamp(Math.max(0.12, movePct, maxStrikeDist), 0.06, 0.60);
+}
+
+/** Descending array of nice price rows centered around spot. */
+export function buildPriceAxis(spot, rangePct = 0.15, rows = 25){
+  const S = pos(spot) ?? 100;
+  const r = clamp(rangePct, 0.03, 0.80);
+  const lo = S * (1 - r), hi = S * (1 + r);
+  const n = Math.max(5, rows | 0);
+  const out = [];
+  for(let i = 0; i < n; i++){
+    const frac = i / (n - 1);
+    const p = hi - frac * (hi - lo);
+    out.push(S >= 100 ? +p.toFixed(2) : S >= 10 ? +p.toFixed(2) : +p.toFixed(3));
+  }
+  return out;
+}
+
+/** Extract underlying equity ticker from a stock perpetual symbol (e.g. SNDKUSDC.P -> SNDK), else null. */
+export function baseEquitySymbol(sym){
+  const m = String(sym || "").trim().toUpperCase().match(/^([A-Z0-9.\-]{1,12}?)(?:USDC|USDT|USDH|USDE|USD)\.P$/);
+  return m && m[1] ? m[1] : null;
+}
+
+/** Group midnight-UTC expiration timestamps by calendar month for the OptionStrat calendar bar.
+    Shows 'YY on January or any year different from the current year. */
+export function groupExpiriesByMonth(expiries, off = -5 * 3600, nowMs = Date.now()){
+  const curYear = new Date(nowMs + off * 1000).getUTCFullYear();
+  const sorted = [...new Set((expiries || []).filter(e => pos(e) != null))].sort((a, b) => a - b);
+  const groups = [];
+  let lastKey = null;
+  for(const exp of sorted){
+    const dt = new Date(exp * 1000);
+    const yr = dt.getUTCFullYear();
+    const mo = dt.getUTCMonth();
+    const day = dt.getUTCDate();
+    const key = `${yr}-${String(mo + 1).padStart(2, "0")}`;
+    const showYr = mo === 0 || yr !== curYear;
+    const label = showYr ? `${MONTHS_SHORT[mo]} '${String(yr).slice(-2)}` : MONTHS_SHORT[mo];
+    const dte = Math.max(0, Math.floor((expiryClose(exp, off) - nowMs / 1000) / DAY));
+    if(key !== lastKey){
+      lastKey = key;
+      groups.push({ key, label, days: [] });
+    }
+    groups[groups.length - 1].days.push({ expiry: exp, day, dte });
+  }
+  return groups;
+}
+
+/** Date columns from nowTs up to horizonExpiry close (col 0 = Now, last = Exp).
+    Skips weekends (Sat/Sun) to produce crisp trading-day columns with month grouping & short day labels. */
+export function buildDateAxis(nowTs, horizonExpiry, off = -5 * 3600, maxCols = 18){
+  const endTs = horizonExpiry != null ? expiryClose(horizonExpiry, off) : nowTs + 30 * DAY;
+  const left = Math.max(0, endTs - nowTs);
+  const mkMeta = (ts, isExp = false) => {
+    const dt = new Date((ts + off) * 1000);
+    const yr = dt.getUTCFullYear();
+    const mo = dt.getUTCMonth();
+    const day = dt.getUTCDate();
+    const dow = dt.getUTCDay();
+    const curYr = new Date((nowTs + off) * 1000).getUTCFullYear();
+    const monthKey = `${yr}-${String(mo + 1).padStart(2, "0")}`;
+    const monthLabel = (mo === 0 || yr !== curYr) ? `${MONTHS_SHORT[mo]} '${String(yr).slice(-2)}` : MONTHS_SHORT[mo];
+    const dayLabel = `${day} ${DOW_SHORT[dow]}`;
+    const dte = Math.max(0, Math.round((endTs - ts) / DAY));
+    return { monthKey, monthLabel, dayLabel, dow, dte, sub: isExp ? "Exp" : `${dte}d` };
+  };
+  if(left <= 3600){
+    const m0 = mkMeta(nowTs, false);
+    const m1 = mkMeta(endTs, true);
+    return [
+      { ts: nowTs, label: "Now", sub: "0h", isExp: false, monthKey: m0.monthKey, monthLabel: m0.monthLabel, dayLabel: m0.dayLabel },
+      { ts: endTs, label: "Exp", sub: "Exp", isExp: true, monthKey: m1.monthKey, monthLabel: m1.monthLabel, dayLabel: m1.dayLabel },
+    ];
+  }
+  const dLeft = left / DAY;
+  if(dLeft <= 1.1){
+    // Hourly columns today
+    const steps = clamp(Math.ceil(left / 3600), 2, maxCols - 1);
+    const mBase = mkMeta(nowTs, false);
+    const cols = [];
+    for(let i = 0; i <= steps; i++){
+      const ts = Math.round(nowTs + (left * i) / steps);
+      const isExp = i === steps;
+      const hrs = Math.max(0, (endTs - ts) / 3600);
+      cols.push({
+        ts,
+        label: i === 0 ? "Now" : isExp ? "Exp" : `${Math.round(hrs)}h`,
+        sub: isExp ? "Close" : `${hrs.toFixed(hrs < 1 ? 1 : 0)}h`,
+        isExp,
+        monthKey: mBase.monthKey,
+        monthLabel: mBase.monthLabel,
+        dayLabel: i === 0 ? "Now" : isExp ? "Exp" : `${Math.round(hrs)}h`,
+      });
+    }
+    return cols;
+  }
+  // Collect exchange-local trading days (Mon-Fri) between nowTs and endTs
+  const startDay = dayNo(nowTs, off);
+  const endDay = dayNo(endTs, off);
+  const tradingDays = [];
+  for(let d = startDay; d <= endDay; d++){
+    const dow = (d + 4) % 7; // 1970-01-01 was Thu (4); Mon=1..Fri=5
+    if(dow >= 1 && dow <= 5) tradingDays.push(d);
+  }
+  if(!tradingDays.length) tradingDays.push(endDay);
+  if(tradingDays[tradingDays.length - 1] !== endDay) tradingDays.push(endDay);
+
+  const nLimit = Math.max(3, maxCols);
+  let chosen;
+  if(tradingDays.length <= nLimit){
+    chosen = tradingDays;
+  } else {
+    chosen = [];
+    const seenIdx = new Set();
+    for(let i = 0; i < nLimit; i++){
+      const idx = Math.round((i * (tradingDays.length - 1)) / (nLimit - 1));
+      if(!seenIdx.has(idx)){ seenIdx.add(idx); chosen.push(tradingDays[idx]); }
+    }
+  }
+  const middayLocal = d => d * DAY + 12 * 3600 - off;
+  return chosen.map((d, i) => {
+    const isNow = i === 0;
+    const isExp = i === chosen.length - 1;
+    const ts = isNow ? nowTs : isExp ? endTs : clamp(middayLocal(d), nowTs + 60, endTs - 60);
+    const meta = mkMeta(ts, isExp);
+    return {
+      ts,
+      label: isNow ? "Now" : fmtDay(ts),
+      sub: isExp ? "Exp" : isNow ? `${Math.round(dLeft)}d` : `${meta.dte}d`,
+      isExp,
+      monthKey: meta.monthKey,
+      monthLabel: meta.monthLabel,
+      dayLabel: meta.dayLabel,
+    };
+  });
+}
+
+/** Build the heatmap matrix of (prices x dates) with values and normalized color intensities [-1, 1]. */
+export function buildMatrix(strategy, { spot, nowTs = Math.floor(Date.now() / 1000), rangePct = null, rowCount = 25, colCount = 18, ivShift = 0, r = null, q = null, off = -5 * 3600, mode = "pnl", summary = null } = {}){
+  const S = pos(spot) ?? 100;
+  const sum = summary || strategySummary(strategy, { spot: S, nowTs, ivShift, r, q, off });
+  const rPct = rangePct != null ? rangePct : autoRangePct(strategy, S, sum);
+  const prices = buildPriceAxis(S, rPct, rowCount);
+  const dates = buildDateAxis(nowTs, sum.horizonExpiry, off, colCount);
+  const rate = r ?? strategy?.rate ?? DEFAULT_RATE;
+  const div = q ?? strategy?.divYield ?? 0;
+  const comm = strategy?.commission ?? 0;
+  const costBase = Math.max(1, Math.abs(sum.netCost));
+  const riskBase = Math.max(1, sum.collateral);
+
+  const cells = [];
+  let maxAbs = 0;
+  for(let ri = 0; ri < prices.length; ri++){
+    const p = prices[ri];
+    const row = [];
+    for(let ci = 0; ci < dates.length; ci++){
+      const d = dates[ci];
+      const e = evalStrategy(strategy, p, d.ts, { r: rate, q: div, ivShift, commission: comm, off });
+      const val = mode === "pctRisk" ? (e.pnl / riskBase) * 100
+        : mode === "pctCost" ? (e.pnl / costBase) * 100
+        : mode === "value" ? e.value
+        : e.pnl;
+      const cmp = mode === "value" ? e.pnl : val;
+      maxAbs = Math.max(maxAbs, Math.abs(cmp));
+      row.push({ price: p, ts: d.ts, col: ci, pnl: e.pnl, value: e.value, displayVal: val, pctRisk: (e.pnl / riskBase) * 100, pctCost: (e.pnl / costBase) * 100,
+                 delta: e.delta, gamma: e.gamma, theta: e.theta, vega: e.vega, rho: e.rho, intensity: 0 });
+    }
+    cells.push(row);
+  }
+  const scale = maxAbs > 0 ? maxAbs : 1;
+  for(const row of cells){
+    for(const c of row){
+      const raw = mode === "value" ? c.pnl : c.displayVal;
+      c.intensity = raw === 0 ? 0 : Math.sign(raw) * Math.sqrt(Math.min(1, Math.abs(raw) / scale));
+    }
+  }
+  return { spot: S, prices, dates, cells, mode, rangePct: rPct, maxAbs };
+}
+
+/** Build smooth payoff curve points across price range (expiration, T+N, Greeks, probability density). */
+export function buildCurves(strategy, { spot, evalTs = null, nowTs = Math.floor(Date.now() / 1000), rangePct = null, ivShift = 0, r = null, q = null, off = -5 * 3600, samples = 140, summary = null } = {}){
+  const S = pos(spot) ?? 100;
+  const sum = summary || strategySummary(strategy, { spot: S, nowTs, evalTs: evalTs ?? nowTs, ivShift, r, q, off });
+  const rPct = rangePct != null ? rangePct : autoRangePct(strategy, S, sum);
+  const lo = Math.max(0.01, S * (1 - rPct)), hi = S * (1 + rPct);
+  const evTs = evalTs ?? nowTs;
+  const rate = r ?? strategy?.rate ?? DEFAULT_RATE;
+  const div = q ?? strategy?.divYield ?? 0;
+  const comm = strategy?.commission ?? 0;
+  const costBase = Math.max(1, Math.abs(sum.netCost));
+  const riskBase = Math.max(1, sum.collateral);
+
+  const pSet = new Set([lo, hi, S]);
+  for(let i = 1; i < samples; i++) pSet.add(lo + ((hi - lo) * i) / samples);
+  for(const l of strategy?.legs || []) if(l.enabled !== false && pos(l.strike) && l.strike >= lo && l.strike <= hi) pSet.add(l.strike);
+  for(const be of sum.breakevens) if(be >= lo && be <= hi) pSet.add(be);
+
+  const prices = [...pSet].sort((a, b) => a - b);
+  let maxPdf = 0;
+  const T = Math.max(1e-5, sum.T);
+  const points = prices.map(price => {
+    const exp = evalStrategy(strategy, price, sum.horizonTs, { r: rate, q: div, ivShift, commission: comm, off });
+    const cur = evalStrategy(strategy, price, evTs, { r: rate, q: div, ivShift, commission: comm, off });
+    const pdf = sum.T > 1e-6 ? logNormalPdf(price, S, T, rate, div, sum.avgIv) : 0;
+    if(pdf > maxPdf) maxPdf = pdf;
+    return {
+      price,
+      expPnl: exp.pnl,
+      curPnl: cur.pnl,
+      expPctRisk: (exp.pnl / riskBase) * 100,
+      curPctRisk: (cur.pnl / riskBase) * 100,
+      expPctCost: (exp.pnl / costBase) * 100,
+      curPctCost: (cur.pnl / costBase) * 100,
+      expVal: exp.value,
+      curVal: cur.value,
+      delta: cur.delta,
+      gamma: cur.gamma,
+      theta: cur.theta,
+      vega: cur.vega,
+      pdf,
+      probDensity: 0,
+    };
+  });
+  if(maxPdf > 0) for(const pt of points) pt.probDensity = pt.pdf / maxPdf;
+  return { spot: S, lo, hi, rangePct: rPct, evalTs: evTs, horizonTs: sum.horizonTs, points };
+}
+
+/** Price lines for the main candlestick chart (via insights.js chartLevelsNow). */
+export function strategyChartLevels(strategy, summary){
+  if(!strategy?.showOnChart || !strategy?.legs?.some(l => l.enabled !== false)) return [];
+  const out = [];
+  for(const [i, be] of (summary?.breakevens || []).entries()){
+    if(!pos(be)) continue;
+    out.push({ key: `optlab-be-${i}`, price: be, title: `BE ${fmtPrice(be, 2)}`, group: "optlab", fit: true });
+  }
+  const byStrike = new Map();
+  for(const l of strategy.legs){
+    if(l.enabled === false || l.kind === "stock" || !pos(l.strike)) continue;
+    const arr = byStrike.get(l.strike) || [];
+    arr.push(`${l.side > 0 ? "+" : "−"}${l.qty} ${l.strike}${l.kind === "call" ? "C" : "P"}`);
+    byStrike.set(l.strike, arr);
+  }
+  for(const [k, labels] of byStrike){
+    out.push({ key: `optlab-k-${k}`, price: k, title: labels.join(" / "), group: "optlab", fit: false });
+  }
+  return out;
+}
+
+/* ---------------- Formatting, sanitization & CSV export ---------------- */
+export function fmtSignedMoney(v, digits = 0){
+  if(v === Infinity) return "Unlimited";
+  if(v === -Infinity) return "Unlimited";
+  if(!fin(v)) return DASH;
+  const abs = Math.abs(v);
+  const str = abs >= 1000 ? Math.round(abs).toLocaleString("en-US") : abs.toFixed(digits);
+  if(Math.abs(v) < 0.005) return `$${digits ? (0).toFixed(digits) : "0"}`;
+  return `${v < 0 ? "−" : "+"}$${str}`;
+}
+export function fmtMoneyAbs(v, digits = 0){
+  if(v === Infinity || v === -Infinity) return "Unlimited";
+  if(!fin(v)) return DASH;
+  const abs = Math.abs(v);
+  const str = abs >= 1000 ? Math.round(abs).toLocaleString("en-US") : abs.toFixed(digits);
+  return `${v < 0 ? "−" : ""}$${str}`;
+}
+export function fmtMatrixVal(v, mode){
+  if(!fin(v)) return DASH;
+  if(mode === "pctRisk" || mode === "pctCost"){
+    const a = Math.abs(v);
+    if(a < 0.05) return "0%";
+    return `${v < 0 ? "−" : "+"}${a >= 100 ? Math.round(a) : a.toFixed(1)}%`;
+  }
+  if(mode === "value"){
+    const a = Math.abs(v);
+    return `${v < 0 ? "−" : ""}$${a >= 1000 ? Math.round(a).toLocaleString("en-US") : a.toFixed(0)}`;
+  }
+  const a = Math.abs(v);
+  if(a < 0.5) return "$0";
+  return `${v < 0 ? "−" : "+"}$${a >= 1000 ? Math.round(a).toLocaleString("en-US") : Math.round(a)}`;
+}
+export function fmtLegShort(l){
+  if(!l) return "";
+  const sign = l.side > 0 ? "+" : "−";
+  if(l.kind === "stock") return `${sign}${l.qty} sh`;
+  const k = Math.round(l.strike * 100) % 100 === 0 ? l.strike.toFixed(0) : l.strike.toFixed(1);
+  return `${sign}${l.qty} ${k}${l.kind === "call" ? "C" : "P"}`;
+}
+export function fmtLegsSummary(legs){
+  const active = (legs || []).filter(l => l.enabled !== false);
+  if(!active.length) return "No active legs";
+  const exps = new Set(active.filter(l => l.kind !== "stock" && l.expiry).map(l => l.expiry));
+  return active.map(l => {
+    const base = fmtLegShort(l);
+    return exps.size > 1 && l.expiry ? `${base} (${fmtDay(l.expiry)})` : base;
+  }).join(" / ");
+}
+
+/** Plain-English leg description matching OptionStrat cards (e.g. "Buy 80C, Sell 105C"). */
+export function fmtLegsEnglish(legs, { templateId = "" } = {}){
+  const active = (legs || []).filter(l => l.enabled !== false);
+  if(!active.length) return "No active legs";
+  const exps = new Set(active.filter(l => l.kind !== "stock" && l.expiry).map(l => l.expiry));
+  if(templateId === "cash-secured-put" && active.length === 1 && active[0].kind === "put" && active[0].side < 0){
+    const l = active[0];
+    const k = Math.round(l.strike * 100) % 100 === 0 ? l.strike.toFixed(0) : l.strike.toFixed(1);
+    return `Sell ${k}P, Have cash to buy shares if assigned`;
+  }
+  return active.map(l => {
+    if(l.kind === "stock"){
+      const verb = l.side > 0 ? "Own" : "Short";
+      return `${verb} ${l.qty} shares`;
+    }
+    const verb = l.side > 0 ? "Buy" : "Sell";
+    const qtyWord = l.qty === 1 ? "" : (NUM_WORDS[l.qty] ? `${NUM_WORDS[l.qty]} ` : `${l.qty} `);
+    const k = Math.round(l.strike * 100) % 100 === 0 ? l.strike.toFixed(0) : l.strike.toFixed(1);
+    const base = `${verb} ${qtyWord}${k}${l.kind === "call" ? "C" : "P"}`;
+    return exps.size > 1 && l.expiry ? `${base} (${fmtDay(l.expiry)})` : base;
+  }).join(", ");
+}
+
+/** Plain-English breakeven phrase matching OptionStrat ("Above $90.50 (+3.5%)", "Between $82 & $96"). */
+export function formatBreakevenText(strategy, summary, spot, prec = 2, opts = {}){
+  const bes = (summary?.breakevens || []).filter(b => pos(b) != null).sort((a, b) => a - b);
+  if(!bes.length) return DASH;
+  const S = pos(spot) ?? 100;
+  const off = opts.off ?? -5 * 3600;
+  const hTs = summary?.horizonTs;
+  const pnlAt = p => evalStrategy(strategy, p, hTs, {
+    r: opts.r ?? strategy?.rate ?? DEFAULT_RATE,
+    q: opts.q ?? strategy?.divYield ?? 0,
+    ivShift: opts.ivShift ?? 0,
+    commission: opts.commission ?? strategy?.commission ?? 0,
+    off,
+  }).pnl;
+  const fmtOne = b => fmtPrice(b, prec);
+  if(bes.length === 1){
+    const b = bes[0];
+    const above = hTs ? pnlAt(b * 1.02 + 0.05) > pnlAt(Math.max(0.01, b * 0.98 - 0.05)) : true;
+    const pct = fmtPct((b - S) / S, { sign: true, digits: 1 });
+    return `${above ? "Above" : "Below"} ${fmtOne(b)} (${pct})`;
+  }
+  if(bes.length === 2){
+    const [b0, b1] = bes;
+    const midProfit = hTs ? pnlAt((b0 + b1) / 2) > 0 : false;
+    return `${midProfit ? "Between" : "Outside"} ${fmtOne(b0)} & ${fmtOne(b1)}`;
+  }
+  return bes.map(fmtOne).join(", ");
+}
+
+/** Conditional liquidity warning for the floating Leg Inspector popover. */
+export function contractLiquidityNote(c){
+  if(!c || c.src === "model") return null;
+  const notes = [];
+  if(c.vol === 0) notes.push("No volume today");
+  if(c.bid != null && c.ask != null && c.mid > 0){
+    const sp = (c.ask - c.bid) / c.mid;
+    if(sp >= 0.08) notes.push(`Wide bid/ask spread (${Math.round(sp * 100)}%)`);
+  }
+  return notes.length ? notes.join(", ") : null;
+}
+
+/** Short label for an expiry relative to nowMs ("14d", "0d"). */
+export function dteLabel(expiry, off = -5 * 3600, nowMs = Date.now()){
+  const left = Math.max(0, expiryClose(expiry, off) - nowMs / 1000);
+  const d = Math.floor(left / DAY);
+  return d <= 0 ? "0d" : `${d}d`;
+}
+
+/** Validate & sanitize a leg object for persistence. */
+export function cleanLeg(raw){
+  if(!raw || typeof raw !== "object") return null;
+  const kind = raw.kind === "call" || raw.kind === "put" || raw.kind === "stock" ? raw.kind : null;
+  if(!kind) return null;
+  const side = raw.side < 0 ? -1 : 1;
+  const qty = clamp(Math.round(pos(raw.qty) ?? 1), 1, 10000);
+  const strike = kind === "stock" ? null : pos(raw.strike);
+  const expiry = kind === "stock" ? null : pos(raw.expiry);
+  if(kind !== "stock" && (strike == null || expiry == null)) return null;
+  const price = fin(raw.price) && raw.price >= 0 ? +raw.price.toFixed(4) : 0;
+  const iv = kind === "stock" ? 0 : clamp(pos(raw.iv) ?? DEFAULT_IV, IV_LO, IV_HI);
+  const ivOffset = fin(raw.ivOffset) ? clamp(raw.ivOffset, -2, 2) : 0;
+  return {
+    id: typeof raw.id === "string" && raw.id ? raw.id.slice(0, 32) : newLegId(),
+    kind, side, qty, strike, expiry, price, iv, ivOffset, enabled: raw.enabled !== false,
+  };
+}
+
+/** Validate & sanitize a saved strategy object for persistence (`doc.optStrategies[id]`). */
+export function cleanStrategy(raw){
+  if(!raw || typeof raw !== "object") return null;
+  const symbol = typeof raw.symbol === "string" ? raw.symbol.trim().toUpperCase().slice(0, 20) : "";
+  if(!symbol) return null;
+  const legs = (Array.isArray(raw.legs) ? raw.legs : []).map(cleanLeg).filter(Boolean).slice(0, MAX_LEGS);
+  if(!legs.length) return null;
+  const fillMode = raw.fillMode === "natural" || raw.fillMode === "last" ? raw.fillMode : "mid";
+  return {
+    id: typeof raw.id === "string" && raw.id ? raw.id.slice(0, 48) : newStrategyId(),
+    symbol,
+    name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 60) : "Custom Strategy",
+    templateId: typeof raw.templateId === "string" ? raw.templateId.slice(0, 40) : "custom",
+    legs,
+    fillMode,
+    commission: fin(raw.commission) && raw.commission >= 0 ? Math.min(25, +raw.commission.toFixed(2)) : 0,
+    rate: fin(raw.rate) ? clamp(raw.rate, 0, 0.25) : DEFAULT_RATE,
+    divYield: fin(raw.divYield) ? clamp(raw.divYield, 0, 0.25) : 0,
+    showOnChart: raw.showOnChart === true,
+    savedAt: fin(raw.savedAt) ? raw.savedAt : Date.now(),
+  };
+}
+
+export function cleanOptLabPrefs(raw){
+  const o = raw && typeof raw === "object" ? raw : {};
+  const rc = o.rowCount === 15 || o.rowCount === 41 ? o.rowCount : 25;
+  const vh = fin(o.visHeight) && o.visHeight >= 220 ? Math.min(1600, Math.round(o.visHeight)) : null;
+  const sr = fin(o.splitRatio) ? clamp(o.splitRatio, 0.30, 0.75) : 0.54;
+  return {
+    view: o.view === "chart" || o.view === "split" ? o.view : "table",
+    mode: ["pnl", "pctRisk", "pctCost", "value"].includes(o.mode) ? o.mode : "pnl",
+    showProb: o.showProb !== false,
+    greekOverlay: ["none", "delta", "gamma", "theta", "vega"].includes(o.greekOverlay) ? o.greekOverlay : "none",
+    legsOpen: o.legsOpen === true,
+    chainOpen: o.chainOpen === true,
+    rowCount: rc,
+    visHeight: vh,
+    splitRatio: sr,
+  };
+}
+
+/** Export the payoff matrix as CSV (spreadsheet-ready, RFC 4180 escaping). */
+export function exportMatrixCsv(matrix, strategy = null){
+  if(!matrix?.prices?.length || !matrix?.dates?.length) return "";
+  const esc = s => {
+    const t = String(s ?? "");
+    return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const header = ["Price", "% vs Spot", ...matrix.dates.map(d => `${d.label} (${d.sub})`)];
+  const lines = [header.map(esc).join(",")];
+  if(strategy?.name){
+    lines.unshift(esc(`${strategy.symbol || ""} ${strategy.name} — ${fmtLegsSummary(strategy.legs)} (${matrix.mode})`));
+  }
+  for(let ri = 0; ri < matrix.prices.length; ri++){
+    const p = matrix.prices[ri];
+    const pct = matrix.spot > 0 ? fmtPct((p - matrix.spot) / matrix.spot, { sign: true, digits: 1 }) : "";
+    const row = [p.toFixed(2), pct, ...matrix.cells[ri].map(c => c.displayVal.toFixed(2))];
+    lines.push(row.map(esc).join(","));
+  }
+  return lines.join("\r\n");
+}
+
+export { expiryDay, expiryClose };

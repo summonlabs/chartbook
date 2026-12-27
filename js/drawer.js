@@ -28,7 +28,7 @@ import { state, persist } from "./state.js";
 import { clampDrawerHeight, separatorStep, DRAWER } from "./layout-model.js";
 import { setTip } from "./tooltip.js";
 
-let el = null, cur = null, drag = null, hideTimer = null;
+let el = null, cur = null, drag = null, hideTimer = null, max = false;
 const SLIDE_MS = 180;
 
 function build(){
@@ -110,7 +110,7 @@ export function syncCovered(){
   if(top < Infinity && typeof ResizeObserver === "function"){
     if(!coverRO){
       coverRO = new ResizeObserver(entries => {
-        if(cur && !drag && entries?.some(r => r.target === host)) measureHeight(state.drawerHeight);
+        if(cur && !drag && entries?.some(r => r.target === host)) measureHeight(max ? avail() - DRAWER.top : state.drawerHeight);
         syncCovered();
       });
       coverRO.seen = new WeakSet();
@@ -153,21 +153,31 @@ function measureHeight(h){
   return px;
 }
 function setHeight(h, save = true){
+  if(max){ max = false; el?.classList?.remove("max"); }
   const px = measureHeight(h);
   state.drawerHeight = h == null ? null : px;
   syncCovered();                                    // (final audit A5)
   if(save) persist("view");
 }
+function setMax(on){
+  if(!cur || !el) return;
+  max = !!on;
+  el.classList.toggle("max", max);
+  measureHeight(max ? avail() - DRAWER.top : state.drawerHeight);
+  syncCovered();
+}
 
-/** Open a drawer (see the header). Returns its api: {id, body, setTitle(text), close(), isOpen()}. */
+/** Open a drawer (see the header). Returns its api: {id, body, setTitle(text), close(), isOpen(), setMax(on), isMax()}. */
 export function openDrawer({ id, title = "", mount = null, onClose = null } = {}){
   build();
   if(cur) closeNow(cur);
   clearTimeout(hideTimer);
+  max = false; el.classList.remove("max");
   const body = el.querySelector(".drawer-body");
   body.textContent = "";
   const api = { id, body, setTitle: t => { el.querySelector("#drawerTitle").textContent = t; },
-                close: () => closeDrawer(id), isOpen: () => cur === rec };
+                close: () => closeDrawer(id), isOpen: () => cur === rec,
+                setMax: on => { if(cur === rec) setMax(on); }, isMax: () => cur === rec && max };
   const rec = { id, onClose, api, from: document.activeElement };
   cur = rec;
   api.setTitle(title);
@@ -185,7 +195,7 @@ export function openDrawer({ id, title = "", mount = null, onClose = null } = {}
   return api;
 }
 function closeNow(rec){
-  cur = null;
+  cur = null; max = false; el?.classList?.remove("max");
   try{ rec.onClose?.(); }catch(e){ console.error(e); }
 }
 /** Close the drawer (`id`: only if that one is open). */

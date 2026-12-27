@@ -67,6 +67,7 @@ import watchExport from "./watch-export.test.js";         // final audit NEWS
 import tvSymbols from "./tv-symbols.test.js";            // final audit TVSYM
 
 import research from "./research.test.js";
+import optlab from "./optlab.test.js";
 import customIndicators from "./custom-indicators.test.js";   // local: the user's own indicators
 export const SUITES = [
   ["indicators.test.js", indicators],
@@ -134,5 +135,6 @@ export const SUITES = [
   ["watch-export.test.js", watchExport],               // final audit NEWS
   ["tv-symbols.test.js", tvSymbols],                   // final audit TVSYM
   ["research.test.js", research],                       // local
+  ["optlab.test.js", optlab],                           // local
   ["custom-indicators.test.js", customIndicators],     // local
 ];

@@ -153,15 +153,61 @@ export function clampDrawerHeight(h, avail, id = "", width = 0){
   const a = finite(avail) && avail > 0 ? avail : 0;
   const max = Math.max(DRAWER.min, a - DRAWER.top);
   const rows = id === "wltable" || id === "explorer";
-  const suggested = rows ? (width > 0 && width <= 840 ? 460 : 350) : 0;
+  const suggested = id === "optlab" ? Math.max(460, Math.round(a * 0.72)) : rows ? (width > 0 && width <= 840 ? 460 : 350) : 0;
   const want = finite(h) && h > 0 ? h : Math.max(suggested, a * DRAWER.defFrac);
   return Math.round(Math.min(max, Math.max(DRAWER.min, want)));
 }
 
-/** The rail's tabs in display order: by `order`, then by registration (`seq`). Tabs marked
+const TAB_ID_RE = /^[a-z][a-z0-9-]*$/;
+const TAB_ORDER_MAX = 32;
+/** Clean a saved rail tab order: lowercase tab ids, deduplicated, capped at 32. */
+export function cleanTabOrder(list){
+  const out = [];
+  for(const id of Array.isArray(list) ? list : []){
+    if(typeof id !== "string" || !TAB_ID_RE.test(id) || out.includes(id)) continue;
+    out.push(id);
+    if(out.length >= TAB_ORDER_MAX) break;
+  }
+  return out;
+}
+/** All tabs sorted by `savedOrder` first, then `(order, seq)` for tabs not named in it. */
+export function orderTabs(tabs, savedOrder = null){
+  const ord = cleanTabOrder(savedOrder);
+  if(!ord.length) return [...tabs].sort((a, b) => (a.order - b.order) || (a.seq - b.seq));
+  const rank = new Map(ord.map((id, i) => [id, i]));
+  return [...tabs].sort((a, b) => {
+    const ra = rank.has(a.id) ? rank.get(a.id) : Infinity;
+    const rb = rank.has(b.id) ? rank.get(b.id) : Infinity;
+    if(ra !== rb) return ra - rb;
+    return (a.order - b.order) || (a.seq - b.seq);
+  });
+}
+/** The rail's tabs in display order: by `savedOrder`, then `order` / `seq`. Tabs marked
     `hidden` (a tab that does not apply to the symbol on screen) are left out. */
-export function railTabs(tabs){
-  return tabs.filter(t => !t.hidden).sort((a, b) => (a.order - b.order) || (a.seq - b.seq));
+export function railTabs(tabs, savedOrder = null){
+  return orderTabs(tabs, savedOrder).filter(t => !t.hidden);
+}
+/** Reorder `fromId` inside `allIds` so it lands at insertion index `toVisibleIdx` (0..visibleIds.length,
+    as dropIndex() returns) relative to `visibleIds`, while preserving hidden tabs' positions. */
+export function reorderTabs(allIds, visibleIds, fromId, toVisibleIdx){
+  const all = Array.isArray(allIds) ? allIds.slice() : [];
+  const vis = Array.isArray(visibleIds) ? visibleIds.slice() : [];
+  const fromVis = vis.indexOf(fromId);
+  if(fromVis < 0 || !all.includes(fromId) || !Number.isInteger(toVisibleIdx)) return all;
+  const clamped = Math.max(0, Math.min(vis.length, toVisibleIdx));
+  // Dropping right before or right after itself is a no-op
+  if(clamped === fromVis || clamped === fromVis + 1) return all;
+  const target = clamped < vis.length ? vis[clamped] : null;
+  const next = all.filter(id => id !== fromId);
+  if(target == null){
+    const lastVis = [...vis].reverse().find(id => id !== fromId);
+    const at = lastVis != null ? next.indexOf(lastVis) + 1 : next.length;
+    next.splice(at, 0, fromId);
+  } else {
+    const at = next.indexOf(target);
+    next.splice(at < 0 ? next.length : at, 0, fromId);
+  }
+  return next;
 }
 /** The tab to show: the saved choice when it is on the rail, else the first tab (null: none). */
 export const pickTab = (wanted, ids) => ids.includes(wanted) ? wanted : (ids[0] ?? null);

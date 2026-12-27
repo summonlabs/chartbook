@@ -58,7 +58,7 @@ import { migrateDrawings, drawSeqOf } from "./drawing-store.js";
 import { DEFAULT_WATCH, INTERVALS, IV_DEFAULT_RANGE, DAILY_INTERVALS, viewOnScreen } from "./state.js";
 import { normTheme, normScheme, DEFAULT_SCHEME } from "./theme.js";
 import { normTz } from "./timezone.js";
-import { clampSidebarWidth, cleanPaneHeight } from "./layout-model.js";
+import { clampSidebarWidth, cleanPaneHeight, cleanTabOrder } from "./layout-model.js";
 import { normDensity, normChangeStyle } from "./watch-model.js";
 import { normPrefs, PREF_KEYS } from "./prefs.js";
 import { defaultInstances, docEntry, fromDocEntry, isInstanceEntry, instancesOf, normTemplates, normFavs, legacyInstance,
@@ -415,6 +415,7 @@ export function stateFromDoc(doc, { prefers = "dark" } = {}){
     prepost: v.prepost === true,          // item 19: the EXT toggle (extended hours, intraday only)
     watchOpen: v.sidebarOpen !== false,
     sidebarTab: typeof v.sidebarTab === "string" && v.sidebarTab ? v.sidebarTab : "watch",   // item 44
+    sidebarOrder: cleanTabOrder(s.sidebarOrder),
     sidebarWidth: clampSidebarWidth(v.sidebarWidth),
     paneHeights, paneFolded,
     drawerHeight: typeof v.drawerHeight === "number" && Number.isFinite(v.drawerHeight) && v.drawerHeight > 0 ? Math.round(v.drawerHeight) : null,
@@ -520,6 +521,11 @@ export function writeStateToDoc(doc, st, parts){
       doc.indicators = [...toggles, ...insts, ...other];
     } else if(part === "indLib"){         // item 36: the indicator templates and the dialog's favourites (each its own setting)
       doc.settings = { ...doc.settings, indTemplates: normTemplates(st.indTemplates), indFavs: normFavs(st.indFavs) };
+    } else if(part === "sidebarOrder"){   // local: custom right-rail icon order
+      const ord = cleanTabOrder(st.sidebarOrder);
+      const s = { ...doc.settings };
+      if(ord.length) s.sidebarOrder = ord; else delete s.sidebarOrder;
+      doc.settings = s;
     } else if(part === "watch"){
       setFlatSymbols(activeList(doc), st.watch || []);
     }
@@ -633,8 +639,8 @@ export function contentHash(doc){
 }
 export const sameContent = (a, b) => contentHash(a) === contentHash(b);
 
-/** Sections merged per key: each setting, each symbol's drawings / thesis. */
-export const MAP_SECTIONS = ["settings", "drawings", "theses"];
+/** Sections merged per key: each setting, each symbol's drawings / thesis, each saved options strategy. */
+export const MAP_SECTIONS = ["settings", "drawings", "theses", "optStrategies"];
 /** Item 34: sections of lists by symbol merged per entry (unit: section, symbol, entry id), so entries
     written for one symbol in two windows at once both stay; only one entry changed in both is a
     conflict. */

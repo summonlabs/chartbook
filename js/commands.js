@@ -30,9 +30,10 @@ import { stepWatchSymbol, watchReadOnly, addToWatch, isWatchMember } from "./wat
 import { selectList, openListMenu as openWatchlistMenu, addToList } from "./watchlists.js";
 import { openResearch } from "./research.js";
 import { openPlanning } from "./planning.js";
+import { openOptLab, toggleOptLab, toggleOptLabFullscreen } from "./optlab.js";
 import { toggleWatchTable, isWatchTableOpen } from "./watch-table.js";
 import { activeOf } from "./watchlists-model.js";
-import { toggleSidebar, isSidebarOpenNow, sidebarMode, sidebarReturn, selectTab, selectedTab, allSidebarTabs, onSidebarTabsChange } from "./sidebar.js";
+import { toggleSidebar, isSidebarOpenNow, sidebarMode, sidebarReturn, selectTab, selectedTab, allSidebarTabs, onSidebarTabsChange, resetSidebarOrder } from "./sidebar.js";
 import { openMore, showChartView } from "./layout.js";
 import { setTool, undoDrawing, redoDrawing, clearDrawings, selectedDrawing, armedTool, deleteSelected, duplicateSelected, copySelected, pasteCopied,
          hasCopied, nudgeSelected, drawingsHidden, setDrawingsHidden } from "./drawings.js";
@@ -297,7 +298,7 @@ function syncTabs(){
   const tabs = allSidebarTabs(), sig = tabs.map(t => t.id).join();
   if(sig !== tabSig){
     tabSig = sig;
-    tabs.forEach((t, i) => registerCommand({ id: "tab." + t.id, label: t.label, group: "Sidebar tabs", keywords: "tab panel", keys: i < 10 ? [`Alt+${(i + 1) % 10}`] : [],
+    tabs.forEach((t, i) => registerCommand({ id: "tab." + t.id, label: t.label, group: "Sidebar tabs", keywords: "tab panel", order: 100 + i, keys: i < 10 ? [`Alt+${(i + 1) % 10}`] : [],
       why: () => allSidebarTabs().find(x => x.id === t.id)?.hidden ? `${t.label} has nothing for ${viewOnScreen(state).symbol}` : "",
       run: () => showTab(t) }));
   }
@@ -308,6 +309,11 @@ function syncTabs(){
 function registerPalette(){
   const C = (id, group, label, run, more = {}) => registerCommand({ id, group, label, run, order: 200, ...more });
   C("panes.reset", "View", "Reset pane sizes and the sidebar on this monitor", () => { resetMonitorLayout(); toast("Pane sizes and sidebar reset on this monitor", 3000, { id: "panes-reset" }); }, { keywords: "layout default height proportions screen" });   // local
+  C("sidebar.resetOrder", "View", "Reset sidebar icon order", () => { resetSidebarOrder(); toast("Sidebar icon order reset", 2600, { id: "sidebar-order" }); }, { keywords: "rail icons order drag default" });
+  C("optlab.open", "Chart", "Options Lab: Strategy builder & P&L visualizer", () => toggleOptLab("build"), { keys: ["Alt+O"], keywords: "options strat calculator payoff heatmap greeks condor spread" });
+  C("optlab.fullscreen", "Chart", "Options Lab: Fullscreen studio", () => toggleOptLabFullscreen("build"), { keys: ["Alt+Shift+O"], keywords: "options strat fullscreen studio visualizer" });
+  C("optlab.optimizer", "Chart", "Options Lab: Strategy optimizer", () => openOptLab("optimizer"), { keywords: "options optimizer target price roi pop scan" });
+  C("optlab.saved", "Chart", "Options Lab: Saved strategies", () => openOptLab("saved"), { keywords: "options saved strategies trades" });
   C("chart.focus", "Chart", "Focus the chart", () => { showChartView(); activeColumn()?.focus?.(); }, { keywords: "keyboard" });
   C("search.open", "Symbol", "Change symbol", () => openSearch("set"), { keywords: "open ticker" });
   C("search.local", "Symbol", "Search watchlist and saved symbols", () => openSearch("set","@"), { keywords:"local cache offline ticker find recently viewed" });

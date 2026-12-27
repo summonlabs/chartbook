@@ -1919,7 +1919,7 @@ select.scr-field,select.dx-column{
 }
 .wt-seg{display:inline-flex; border:1px solid var(--border-strong); border-radius:var(--radius-2); overflow:hidden}
 .wt-seg[hidden]{display:none}
-.wt-b{padding:3px 9px; font-size:11.5px; font-weight:600; color:var(--text-2); white-space:nowrap}
+.wt-b{padding:3px 9px; font-size:11.5px; font-weight:600; color:var(--text-2); white-space:nowrap; border-radius:0}
 .wt-b + .wt-b{border-left:1px solid var(--border-strong)}
 .wt-b:hover{color:var(--text); background:var(--hover)}
 .wt-b[aria-pressed="true"]{color:var(--accent-text); background:var(--selected)}
@@ -2700,3 +2700,460 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 .pl-line{display:block; width:100%; max-width:560px; height:120px; margin:4px 0}
 .pl-line path{fill:none; stroke:var(--accent); stroke-width:1.5; vector-effect:non-scaling-stroke}
 @media (pointer:coarse){ .pl-pick{min-height:40px} }
+
+/* ---------------- local: reorderable right sidebar icon rail ---------------- */
+#sideTablist{position:relative}
+#sideTablist.reordering{user-select:none}
+#sideTablist.reordering .rail-tab{cursor:grabbing}
+.rail-tab.dragging{opacity:.45}
+.rail-drop-line{position:absolute; left:4px; right:4px; height:2px; border-radius:1px; background:var(--accent); pointer-events:none; z-index:4}
+
+/* ---------------- local: Options Lab (OptionStrat + OPC) — clean terminal & Fullscreen Studio ---------------- */
+.drawer.max{max-height:calc(100% - 48px)}
+.drawer[data-drawer="optlab"] .drawer-body{display:flex; flex-direction:column; overflow:hidden; font-size:12px}
+.op-lab{margin-left:auto; margin-right:6px}
+
+/* Fullscreen Studio overlay (above app chrome #side=30 / .drawer=25, below menus=60 / modals=100 / #tip=400) */
+#optlabFs{position:fixed; inset:0; z-index:50; display:flex; flex-direction:column; background:var(--bg); color:var(--text); font-size:12px; overflow:hidden}
+#optlabFs[hidden]{display:none}
+.olab-fs-top{flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; padding:0 14px; min-height:42px; background:var(--surface-1); border-bottom:1px solid var(--border)}
+.olab-fs-sym{display:inline-flex; align-items:baseline; gap:6px; padding:4px 8px; border-radius:3px; color:var(--text); font-weight:700; font-size:13px; white-space:nowrap}
+.olab-fs-sym:hover{background:var(--hover)}
+.olab-fs-sym .olab-fs-px{font-size:12px; font-weight:600; color:var(--text-2)}
+.olab-fs-sym .olab-fs-caret{font-size:10px; color:var(--text-3)}
+.olab-fs-main{flex:1; min-height:0; display:flex; flex-direction:column; overflow:hidden}
+
+/* Shared root / top bar (flat hairline dividers, zero card-soup) */
+.olab-root{display:flex; flex-direction:column; height:100%; min-height:0; background:var(--bg)}
+.olab-top{flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; padding:0 12px; min-height:36px; border-bottom:1px solid var(--border); background:var(--surface-1)}
+.olab-sym-txt{font-weight:700; font-size:12px; color:var(--text); white-space:nowrap}
+.olab-sym-px{font-weight:500; color:var(--text-2); margin-left:4px}
+.olab-status-tag{display:inline-flex; align-items:center; padding:1px 6px; font-size:10.5px; font-weight:600; color:var(--text-2); border:1px solid var(--border); border-radius:3px; white-space:nowrap}
+.olab-status-tag.sim{color:var(--text-2); border-color:var(--border-strong)}
+.olab-acts-sp{flex:1 1 auto}
+.olab-pop{flex:none; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--surface-1)}
+.olab-save-form{display:flex; flex-wrap:wrap; align-items:center; gap:8px}
+.olab-save-form .scr-field{width:220px}
+.olab-main{flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; scrollbar-width:thin}
+.olab-root.is-fs .olab-main{overflow:hidden}
+.olab-scroll-page{flex:1; min-height:0; overflow:auto; padding:10px 14px 16px; display:flex; flex-direction:column; gap:10px; scrollbar-width:thin}
+.olab-empty{padding:28px 16px; text-align:center; color:var(--text-2); font-size:12.5px}
+.olab-muted{color:var(--text-2); font-size:11.5px; margin:2px 0}
+
+/* Flat underline tabs (zero inner rounded buttons) */
+.olab-tabs{display:inline-flex; align-items:stretch; gap:2px; align-self:stretch}
+.olab-tab{padding:0 10px; min-height:34px; border-radius:0; border-bottom:2px solid transparent; font-size:12px; font-weight:600; color:var(--text-2); white-space:nowrap}
+.olab-tab:hover{color:var(--text); background:var(--hover)}
+.olab-tab[aria-pressed="true"]{color:var(--text); border-bottom-color:var(--text)}
+
+/* Crisp flat segmented control (inner buttons strictly border-radius:0) */
+.olab-seg{display:inline-flex; border:1px solid var(--border); border-radius:3px; overflow:hidden; background:var(--bg)}
+.olab-seg-b{padding:3px 9px; border-radius:0; font-size:11.5px; font-weight:600; color:var(--text-2); white-space:nowrap; background:transparent}
+.olab-seg-b + .olab-seg-b{border-left:1px solid var(--border)}
+.olab-seg-b:hover{color:var(--text); background:var(--hover)}
+.olab-seg-b[aria-pressed="true"]{color:var(--text); background:var(--surface-2)}
+
+/* Restrained flat buttons (no loud generic AI fills) */
+.olab-btn{padding:3px 9px; min-height:26px; border-radius:3px; font-size:11.5px; font-weight:600; color:var(--text); background:var(--surface-1); border:1px solid var(--border-strong); white-space:nowrap}
+.olab-btn:hover:enabled{background:var(--hover)}
+.olab-btn:disabled{opacity:.45; cursor:default}
+.olab-btn.is-on{background:var(--surface-2); border-color:var(--text-3)}
+.olab-mini-btn{padding:2px 7px; min-height:24px; border-radius:3px; font-size:11.5px; font-weight:500; color:var(--text-2); background:transparent; border:1px solid transparent; white-space:nowrap}
+.olab-mini-btn:hover:enabled{background:var(--hover); color:var(--text); border-color:var(--border)}
+.olab-mini-btn[aria-pressed="true"]{background:var(--surface-2); color:var(--text); border-color:var(--border)}
+.olab-mini-btn:disabled{opacity:.4; cursor:default}
+.olab-mini-btn.outlined{border-color:var(--border)}
+.olab-add-c{color:var(--up-text)}
+.olab-add-p{color:var(--down-text)}
+.olab-chk{display:inline-flex; align-items:center; gap:5px; font-size:11.5px; color:var(--text-2); cursor:pointer; white-space:nowrap}
+.olab-chk input{accent-color:var(--text-2)}
+
+/* Controls & assumptions strip */
+.olab-ctrl-bar{flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:6px 12px; border-bottom:1px solid var(--border); background:var(--bg)}
+.olab-tpl-sel{min-width:190px; min-height:26px; border-radius:3px}
+.olab-assume{flex:none; display:flex; flex-wrap:wrap; gap:8px 16px; padding:6px 12px; border-bottom:1px solid var(--border); background:var(--surface-1)}
+.olab-af{display:inline-flex; align-items:center; gap:5px; font-size:11.5px; color:var(--text-2)}
+.olab-af .scr-field{width:76px; text-align:right; min-height:24px; border-radius:3px}
+.olab-af i{font-style:normal; font-size:11px; color:var(--text-2)}
+
+/* Flat typographic KPI strip (no boxed mini-cards) */
+.olab-kpis{flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:0; padding:0 12px; border-bottom:1px solid var(--border); background:var(--bg)}
+.olab-kpi{display:flex; flex-direction:column; gap:1px; padding:6px 14px 6px 0; margin-right:14px; border-right:1px solid var(--border)}
+.olab-kpi:last-child{border-right:none; margin-right:0}
+.olab-kpi-l{font-size:10.5px; font-weight:500; color:var(--text-2); white-space:nowrap}
+.olab-kpi strong{font-size:13px; font-weight:700; color:var(--text); white-space:nowrap}
+.olab-kpi strong.up{color:var(--up-text)} .olab-kpi strong.down{color:var(--down-text)}
+.olab-greeks-inline{margin-left:auto; display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; padding:6px 0; font-size:11.5px; color:var(--text-2)}
+.olab-gk-it{display:inline-flex; align-items:baseline; gap:4px; white-space:nowrap}
+.olab-gk-it strong{font-size:12px; font-weight:600; color:var(--text)}
+.olab-gk-it strong.up{color:var(--up-text)} .olab-gk-it strong.down{color:var(--down-text)}
+
+/* Expiration ribbon & OptionStrat stem-and-flag strike rail */
+.olab-rail-host{flex:none; display:flex; flex-direction:column; border-bottom:1px solid var(--border); background:var(--bg)}
+.olab-exp-ribbon{display:flex; align-items:stretch; gap:0; overflow-x:auto; padding:0 12px; border-bottom:1px solid var(--border); scrollbar-width:thin}
+.olab-exp-btn{flex:none; position:relative; display:inline-flex; align-items:baseline; gap:4px; padding:6px 10px; border-radius:0; border-bottom:2px solid transparent; background:transparent; color:var(--text-2); font-size:11.5px; font-weight:600; white-space:nowrap}
+.olab-exp-btn:hover{color:var(--text); background:var(--hover)}
+.olab-exp-btn[aria-pressed="true"]{color:var(--text); border-bottom-color:var(--text)}
+.olab-exp-btn.has-leg::after{content:""; position:absolute; top:4px; right:4px; width:4px; height:4px; border-radius:50%; background:var(--text-2)}
+.olab-exp-dte{font-size:10px; color:var(--text-3); font-weight:500}
+.olab-exp-move{flex:none; align-self:center; margin-left:8px; padding:2px 8px; border-radius:3px; font-size:11px; font-weight:600; color:var(--text); border:1px solid var(--border-strong); background:var(--surface-1); white-space:nowrap}
+.olab-exp-move:hover{background:var(--hover)}
+.olab-rail-acts{display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; padding:4px 10px; border-bottom:1px solid var(--border); background:var(--surface-1)}
+
+.olab-track-wrap{overflow-x:auto; overflow-y:hidden; background:var(--bg); scrollbar-width:thin}
+.olab-track{position:relative; min-height:84px; user-select:none}
+.olab-lane{position:relative; height:31px}
+.olab-lane-tag{position:sticky; left:8px; top:3px; font-size:9px; font-weight:600; letter-spacing:.5px; color:var(--text-3); pointer-events:none; z-index:1}
+.olab-ruler{display:flex; align-items:center; height:22px; border-top:1px solid var(--border); border-bottom:1px solid var(--border); background:var(--surface-1)}
+.olab-k{flex:none; height:100%; line-height:22px; text-align:center; font-size:11px; color:var(--text-2); border-radius:0; padding:0}
+.olab-k:hover{color:var(--text); background:var(--hover)}
+.olab-k.is-pick{color:var(--text); font-weight:700; background:var(--surface-2)}
+.olab-track-spot{position:absolute; top:0; bottom:0; width:1px; background:var(--border-strong); pointer-events:none; z-index:2}
+.olab-track-spot-lbl{position:absolute; top:50%; left:0; transform:translate(-50%,-50%); padding:1px 5px; font-size:9.5px; font-weight:700; background:var(--surface-2); color:var(--text); border:1px solid var(--border-strong); border-radius:2px; white-space:nowrap}
+
+/* OptionStrat stem + flag leg chips */
+.olab-chip{position:absolute; height:21px; line-height:19px; text-align:center; font-size:10.5px; font-weight:700; border-radius:3px; cursor:grab; z-index:3; border:1px solid transparent; touch-action:none}
+.olab-chip.long::after,.olab-chip.short::before{content:""; position:absolute; left:50%; width:1px; height:6px; transform:translateX(-50%); pointer-events:none}
+.olab-chip.long::after{bottom:-6px}
+.olab-chip.short::before{top:-6px}
+.olab-chip.call{background:color-mix(in srgb, var(--up) 18%, var(--bg)); border-color:var(--up); color:var(--up-text)}
+.olab-chip.call.long::after,.olab-chip.call.short::before{background:var(--up)}
+.olab-chip.put{background:color-mix(in srgb, var(--down) 18%, var(--bg)); border-color:var(--down); color:var(--down-text)}
+.olab-chip.put.long::after,.olab-chip.put.short::before{background:var(--down)}
+.olab-chip.is-open{outline:1px solid var(--text); outline-offset:1px}
+.olab-chip.dragging{cursor:grabbing; z-index:5; opacity:.95; box-shadow:var(--shadow-1)}
+.olab-drag-tip{position:fixed; z-index:80; pointer-events:none; padding:3px 8px; border-radius:3px; background:var(--surface-2); border:1px solid var(--border-strong); color:var(--text); font-size:11px; font-weight:600; box-shadow:var(--shadow-1); white-space:nowrap}
+
+/* Inline leg quick-edit / empty-strike quick-add bar */
+.olab-rail-pop{display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:5px 12px; border-top:1px solid var(--border); background:var(--surface-1); font-size:11.5px}
+.olab-rail-pop strong{color:var(--text)}
+.olab-rail-pop .scr-field{min-height:24px; padding:2px 5px; font-size:11.5px; border-radius:3px}
+
+/* Inline chain picker */
+.olab-picker{max-height:230px; overflow:auto; border-top:1px solid var(--border); background:var(--bg); scrollbar-width:thin}
+.olab-picker-tbl{width:100%; border-collapse:collapse; font-size:11px}
+.olab-picker-tbl th,.olab-picker-tbl td{padding:3px 7px; border-bottom:1px solid var(--border); text-align:right; white-space:nowrap}
+.olab-picker-tbl thead th{position:sticky; top:0; background:var(--surface-1); color:var(--text-2); font-size:10px; text-transform:uppercase; z-index:2}
+.olab-picker-tbl .olab-pk{text-align:center; font-weight:700; background:var(--surface-1); color:var(--text)}
+.olab-picker-tbl tr.atm .olab-pk{background:var(--surface-2); color:var(--text); box-shadow:inset 0 1px 0 var(--border-strong), inset 0 -1px 0 var(--border-strong)}
+.olab-bs{text-align:center !important; white-space:nowrap}
+.olab-buy,.olab-sell{display:inline-block; width:20px; height:20px; line-height:18px; margin:0 1px; font-size:10px; font-weight:700; border-radius:2px; border:1px solid var(--border)}
+.olab-buy{color:var(--up-text); background:color-mix(in srgb, var(--up) 12%, var(--bg))}
+.olab-sell{color:var(--down-text); background:color-mix(in srgb, var(--down) 12%, var(--bg))}
+
+/* Collapsible legs editor table (flat, full-bleed) */
+.olab-legs-wrap{flex:none; max-height:210px; overflow:auto; border-bottom:1px solid var(--border); background:var(--bg); scrollbar-width:thin}
+.olab-legs{width:100%; border-collapse:collapse; font-size:11.5px}
+.olab-legs th,.olab-legs td{padding:4px 8px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap}
+.olab-legs thead th{position:sticky; top:0; z-index:2; background:var(--surface-1); color:var(--text-2); font-size:10.5px; font-weight:600}
+.olab-legs tr.disabled{opacity:.48}
+.olab-legs .scr-field{min-height:24px; padding:2px 5px; font-size:11.5px; border-radius:3px}
+.olab-side-b{padding:2px 7px; border-radius:2px; font-size:11px; font-weight:700; min-width:42px}
+.olab-side-b.buy{color:var(--up-text); background:color-mix(in srgb, var(--up) 16%, var(--bg))}
+.olab-side-b.sell{color:var(--down-text); background:color-mix(in srgb, var(--down) 16%, var(--bg))}
+.olab-qty{width:54px; text-align:right}
+.olab-type-sel{width:76px}
+.olab-exp-sel{min-width:110px}
+.olab-k-sel{width:76px}
+.olab-px-cell{display:flex; align-items:center; gap:3px}
+.olab-px{width:72px; text-align:right}
+.olab-qb{width:18px; height:20px; font-size:9.5px; font-weight:700; border-radius:2px; background:var(--surface-2); color:var(--text-2)}
+.olab-qb:hover{background:var(--hover); color:var(--text)}
+.olab-iv-cell{display:flex; align-items:center; gap:4px}
+.olab-ivoff{width:48px; text-align:right}
+.olab-leg-acts{display:flex; align-items:center; gap:2px}
+
+/* Scenario sliders bar (calm neutral thumbs, pinned bottom in Fullscreen) */
+.olab-sliders{flex:none; display:flex; flex-direction:column; gap:5px; padding:6px 12px; border-top:1px solid var(--border); border-bottom:1px solid var(--border); background:var(--surface-1)}
+.olab-root.is-fs .olab-sliders{order:10; border-bottom:none}
+.olab-sl-row{display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px}
+.olab-sl{display:inline-flex; align-items:center; gap:6px; flex:1 1 180px; min-width:160px; font-size:11.5px; color:var(--text-2)}
+.olab-sl-l{min-width:46px; font-weight:600}
+.olab-sl input[type="range"]{flex:1; min-width:72px; accent-color:var(--text-2)}
+.olab-sl-v{min-width:72px; text-align:right; color:var(--text); font-weight:600; white-space:nowrap}
+.olab-iv-chips{display:inline-flex; border:1px solid var(--border); border-radius:3px; overflow:hidden}
+.olab-chip-b{padding:2px 6px; border-radius:0; font-size:10.5px; font-weight:600; color:var(--text-2); background:var(--bg)}
+.olab-chip-b + .olab-chip-b{border-left:1px solid var(--border)}
+.olab-chip-b:hover{color:var(--text); background:var(--hover)}
+.olab-chip-b[aria-pressed="true"]{background:var(--surface-2); color:var(--text)}
+.olab-mode-sel,.olab-gk-sel{min-height:24px; font-size:11.5px; border-radius:3px}
+
+/* Visualization viewport: unlimited height in Fullscreen & freely resizable in Drawer */
+.olab-vis{display:flex; min-height:220px; background:var(--bg); flex:1 0 340px; overflow:hidden}
+.olab-vis.has-h{flex:0 0 var(--olab-vis-h, 380px); height:var(--olab-vis-h, 380px)}
+.olab-root.is-fs .olab-vis{flex:1 1 0; height:auto; min-height:0}
+.olab-vis-pane{min-width:0; min-height:0; flex:1 1 0; display:flex; flex-direction:column; overflow:hidden}
+.olab-vis.view-split .olab-vis-pane:first-child{flex:0 0 calc(var(--olab-split, 54%) - 3px)}
+.olab-vis.view-split .olab-vis-pane:last-child{flex:1 1 0}
+.olab-split-grip{flex:0 0 6px; cursor:col-resize; background:var(--border); position:relative; touch-action:none}
+.olab-split-grip:hover,.olab-split-grip.dragging{background:var(--text-3)}
+.olab-vis-grip{flex:0 0 10px; position:relative; cursor:row-resize; background:var(--surface-1); border-top:1px solid var(--border); border-bottom:1px solid var(--border); touch-action:none}
+.olab-vis-grip::after{content:""; position:absolute; left:50%; top:50%; width:36px; height:2px; transform:translate(-50%,-50%); border-radius:1px; background:var(--border-strong)}
+.olab-vis-grip:hover::after,.olab-vis-grip.dragging::after{background:var(--text-2)}
+
+/* Shared inspection readout strip */
+.olab-readout{flex:none; display:flex; flex-wrap:wrap; gap:4px 12px; padding:5px 12px; border-bottom:1px solid var(--border); background:var(--bg); font-size:11.5px; color:var(--text)}
+.olab-ro-it{display:inline-flex; align-items:baseline; gap:4px; white-space:nowrap}
+.olab-ro-l{font-size:10.5px; color:var(--text-2)}
+.olab-ro-it .up{color:var(--up-text)} .olab-ro-it .down{color:var(--down-text)}
+
+/* Payoff SVG chart (full-height, no artificial max-height cap) */
+.olab-chart-wrap{display:flex; flex-direction:column; flex:1; min-height:0; height:100%}
+.olab-chart-stage{position:relative; flex:1; min-height:180px; outline-offset:-2px; overflow:hidden}
+.olab-svg{display:block; width:100%; height:100%}
+.olab-grid{stroke:var(--chart-grid); stroke-width:1}
+.olab-zero{stroke:var(--border-strong); stroke-width:1.2}
+.olab-axis-txt{fill:var(--text-2); font-size:10px; font-variant-numeric:tabular-nums}
+.olab-axis-greek{fill:var(--warn); font-size:10px; font-variant-numeric:tabular-nums}
+.olab-prob-fill{fill:color-mix(in srgb, var(--text-3) 14%, transparent)}
+.olab-fill-up{fill:color-mix(in srgb, var(--up) 22%, transparent)}
+.olab-fill-dn{fill:color-mix(in srgb, var(--down) 22%, transparent)}
+.olab-line-up{fill:none; stroke:var(--up); stroke-width:2}
+.olab-line-dn{fill:none; stroke:var(--down); stroke-width:2}
+.olab-line-exp-val{fill:none; stroke:var(--text); stroke-width:2}
+.olab-line-cur{fill:none; stroke:var(--text); stroke-width:1.8; stroke-dasharray:5 3; opacity:.9}
+.olab-line-cur-mini{fill:none; stroke:var(--text-2); stroke-width:1.3; opacity:.85}
+.olab-line-greek{fill:none; stroke:var(--warn); stroke-width:1.5; stroke-dasharray:4 3}
+.olab-spot-line{stroke:var(--text-3); stroke-width:1; stroke-dasharray:3 3}
+.olab-spot-txt{fill:var(--text-2); font-size:10px; font-weight:600}
+.olab-be-dot{fill:var(--bg); stroke:var(--text); stroke-width:1.6}
+.olab-be-txt{fill:var(--text); font-size:9.5px; font-weight:600}
+.olab-strike-tick{stroke:var(--text-3); stroke-width:1.5}
+.olab-hair{stroke:var(--chart-cross); stroke-width:1; stroke-dasharray:3 2}
+.olab-dot-cur{fill:var(--text); stroke:var(--bg); stroke-width:1.5}
+.olab-dot-exp{fill:var(--text-2); stroke:var(--bg); stroke-width:1.5}
+.olab-chart-legend{flex:none; display:flex; flex-wrap:wrap; gap:6px 14px; padding:4px 12px; border-top:1px solid var(--border); font-size:11px; color:var(--text-2)}
+.olab-leg-it{display:inline-flex; align-items:center; gap:5px}
+.olab-swatch{display:inline-block; width:12px; height:2px; border-radius:1px}
+.olab-swatch.exp{background:linear-gradient(90deg,var(--down),var(--up))}
+.olab-swatch.cur{background:var(--text); opacity:.85}
+.olab-swatch.prob{height:8px; background:color-mix(in srgb, var(--text-3) 30%, transparent)}
+.olab-swatch.greek{background:var(--warn)}
+.olab-spark{display:block; width:100%; height:auto; max-height:60px}
+
+/* Heatmap matrix (no max-height cap: fills entire resizable/fullscreen pane) */
+.olab-hm-wrap{display:flex; flex-direction:column; flex:1; min-height:0; height:100%}
+.olab-hm-scroll{flex:1; min-height:0; overflow:auto; scrollbar-width:thin}
+.olab-hm{width:100%; border-collapse:separate; border-spacing:0; font-size:11px}
+.olab-hm thead th{position:sticky; top:0; z-index:3; background:var(--surface-1); border-bottom:1px solid var(--border); padding:0}
+.olab-hm-corner{position:sticky; left:0; z-index:4 !important; padding:4px 8px !important; text-align:left; font-size:10.5px; color:var(--text-2); border-right:1px solid var(--border)}
+.olab-hm-colbtn{width:100%; display:flex; flex-direction:column; align-items:center; padding:4px 6px; border-radius:0; font-size:10.5px; font-weight:600; color:var(--text-2); white-space:nowrap}
+.olab-hm-colbtn small{font-size:9.5px; font-weight:500; color:var(--text-3)}
+.olab-hm-col.sel .olab-hm-colbtn,.olab-hm-col.hi-col .olab-hm-colbtn{background:var(--surface-2); color:var(--text)}
+.olab-hm-col.exp .olab-hm-colbtn{border-left:1px solid var(--border-strong)}
+.olab-hm-price{position:sticky; left:0; z-index:2; background:var(--surface-1); border-right:1px solid var(--border); border-bottom:1px solid var(--border); padding:3px 8px; text-align:right; white-space:nowrap; font-weight:600; color:var(--text)}
+.olab-hm-price small{display:block; font-size:9.5px; font-weight:500}
+.olab-hm-price small.up{color:var(--up-text)} .olab-hm-price small.down{color:var(--down-text)}
+.olab-hm tr.spot-row .olab-hm-price{background:var(--surface-2); color:var(--text); box-shadow:inset 3px 0 0 var(--text-2)}
+.olab-hm tr.spot-row .olab-hm-cell{box-shadow:inset 0 1px 0 color-mix(in srgb, var(--text) 32%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--text) 32%, transparent)}
+.olab-hm tr.be-row .olab-hm-price{box-shadow:inset 3px 0 0 var(--text-3)}
+.olab-hm-cell{padding:4px 6px; text-align:right; border-bottom:1px solid color-mix(in srgb, var(--border) 50%, transparent); border-right:1px solid color-mix(in srgb, var(--border) 30%, transparent); color:var(--text); white-space:nowrap; cursor:pointer}
+.olab-hm-cell.sel{box-shadow:inset 1px 0 0 color-mix(in srgb, var(--text) 30%, transparent), inset -1px 0 0 color-mix(in srgb, var(--text) 30%, transparent)}
+.olab-hm-cell.hi-col{outline:1px solid color-mix(in srgb, var(--text) 20%, transparent); outline-offset:-1px}
+.olab-hm tr.hi-row .olab-hm-cell{box-shadow:inset 0 1px 0 color-mix(in srgb, var(--text) 28%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--text) 28%, transparent)}
+.olab-hm-cell.hi-cell{outline:1.5px solid var(--text) !important; outline-offset:-1.5px; font-weight:700}
+
+/* Optimizer & Saved tables (flat, clean) */
+.olab-opt-ctrl{display:flex; flex-direction:column; gap:8px; padding-bottom:10px; border-bottom:1px solid var(--border)}
+.olab-target-in{width:84px} .olab-budget-in{width:88px}
+.olab-opt-res{flex:1; min-height:0; overflow:auto}
+.olab-opt-tbl{width:100%; border-collapse:collapse; font-size:12px}
+.olab-opt-tbl th,.olab-opt-tbl td{padding:6px 8px; border-bottom:1px solid var(--border); white-space:nowrap; text-align:right}
+.olab-opt-tbl th:first-child,.olab-opt-tbl .olab-opt-name{text-align:left}
+.olab-opt-name strong{display:block; color:var(--text)}
+.olab-opt-name small{display:block; font-size:11px; color:var(--text-2)}
+.olab-opt-tbl td.up{color:var(--up-text)} .olab-opt-tbl td.down{color:var(--down-text)}
+.olab-saved-acts{display:inline-flex; align-items:center; gap:4px}
+
+/* Right sidebar companion tab (flat hairline-divided, zero card boxes) */
+.olab-side-panel{display:flex; flex-direction:column; overflow-y:auto; scrollbar-width:thin}
+.olab-side-head{display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:10px 12px; border-bottom:1px solid var(--border)}
+.olab-side-actions{display:flex; gap:6px; width:100%}
+.olab-side-actions .olab-btn{flex:1}
+.olab-side-card{display:flex; flex-direction:column; gap:6px; padding:10px 12px; border-bottom:1px solid var(--border)}
+.olab-side-card-head{display:flex; align-items:center; justify-content:space-between; gap:6px}
+.olab-side-legs{font-size:11px; color:var(--text-2)}
+.olab-side-kpis{display:grid; grid-template-columns:1fr 1fr; gap:6px 10px; padding-top:2px}
+.olab-sk{display:flex; flex-direction:column}
+.olab-sk-l{font-size:10px; color:var(--text-2)}
+.olab-sk strong{font-size:12px}
+.olab-sk strong.up{color:var(--up-text)} .olab-sk strong.down{color:var(--down-text)}
+.olab-side-greeks{font-size:11px; color:var(--text-2); padding-top:2px}
+.olab-side-sec{padding:10px 12px; border-bottom:1px solid var(--border)}
+.olab-side-sec h3{margin:0 0 6px; font-size:11px; font-weight:600; color:var(--text-2)}
+.olab-grp-tabs{display:grid; grid-template-columns:repeat(4,1fr); border-bottom:1px solid var(--border); margin-bottom:8px}
+.olab-grp-b{padding:5px 2px; border-radius:0; border-bottom:2px solid transparent; font-size:11px; font-weight:600; color:var(--text-2); background:transparent}
+.olab-grp-b:hover{color:var(--text)}
+.olab-grp-b[aria-pressed="true"]{color:var(--text); border-bottom-color:var(--text)}
+.olab-preset-grid{display:grid; grid-template-columns:1fr 1fr; gap:2px 4px}
+.olab-preset-b{padding:4px 6px; border-radius:2px; font-size:11px; text-align:left; color:var(--text-2); background:transparent; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.olab-preset-b:hover{background:var(--hover); color:var(--text)}
+.olab-saved-mini{display:flex; flex-direction:column; align-items:flex-start; gap:1px; width:100%; padding:5px 6px; border-radius:2px; border-bottom:1px solid var(--border); background:transparent; text-align:left}
+.olab-saved-mini:last-child{border-bottom:none}
+.olab-saved-mini:hover{background:var(--hover)}
+.olab-saved-mini strong{font-size:11.5px; color:var(--text)}
+.olab-saved-mini small{font-size:10.5px; color:var(--text-2)}
+
+@media (max-width:960px){
+  .olab-vis.view-split{flex-direction:column}
+  .olab-vis.view-split .olab-vis-pane:first-child{flex:1 1 0}
+  .olab-split-grip{display:none}
+}
+@media (pointer:coarse){
+  .olab-btn,.olab-mini-btn,.olab-exp-btn,.olab-seg-b,.olab-chip-b,.olab-grp-b,.olab-preset-b,.olab-buy,.olab-sell,.olab-mday{min-height:36px}
+  .olab-buy,.olab-sell{min-width:30px}
+}
+
+/* ---------------- Phase 3: OptionStrat-faithful Calendar Bar, 5 Stats, Leg Popover, Heatmap & Optimizer Cards ---------------- */
+
+/* Month-grouped Expiration Calendar Bar (strictly border-radius:0 inner day cells) */
+.olab-mbar-wrap{display:flex; flex-direction:column; align-items:center; gap:5px; padding:7px 12px 6px; border-bottom:1px solid var(--border); background:var(--bg)}
+.olab-mbar-cap{font-size:10.5px; font-weight:700; letter-spacing:.5px; color:var(--text-2); align-self:flex-start}
+.olab-mbar{display:flex; align-items:flex-end; gap:0; max-width:100%; overflow-x:auto; scrollbar-width:thin; border:1px solid var(--border); border-radius:3px; background:var(--surface-1)}
+.olab-mgrp{flex:none; display:flex; flex-direction:column}
+.olab-mgrp + .olab-mgrp{border-left:1px solid var(--border)}
+.olab-mhdr{padding:2px 8px; text-align:center; font-size:10px; font-weight:700; color:var(--text-2); background:var(--surface-2); border-bottom:1px solid var(--border); white-space:nowrap}
+.olab-mdays{display:flex; align-items:stretch}
+.olab-mday{flex:none; position:relative; min-width:26px; height:24px; padding:0 6px; border-radius:0; border:none; background:var(--bg); color:var(--text-2); font-size:11px; font-weight:600; text-align:center; white-space:nowrap}
+.olab-mday + .olab-mday{border-left:1px solid color-mix(in srgb, var(--border) 55%, transparent)}
+.olab-mday:hover{background:var(--hover); color:var(--text)}
+.olab-mday[aria-pressed="true"]{background:var(--surface-2); color:var(--text); box-shadow:inset 0 -2px 0 var(--text)}
+.olab-mday.has-leg::after{content:""; position:absolute; top:3px; right:3px; width:4px; height:4px; border-radius:50%; background:var(--up)}
+
+/* Minimal Strike Ruler */
+.olab-ruler-wrap{display:flex; align-items:center; gap:8px; padding:4px 12px 6px; background:var(--bg)}
+.olab-ruler-cap{flex:none; font-size:10px; font-weight:700; letter-spacing:.5px; color:var(--text-2)}
+.olab-ruler-wrap .olab-track-wrap{flex:1; min-width:0}
+.olab-track{min-height:68px}
+.olab-lane-long{height:28px}
+.olab-lane-short{height:26px}
+.olab-lane-short.is-empty{height:10px}
+.olab-track-spot-dot{position:absolute; top:14px; left:0; width:7px; height:7px; border-radius:50%; background:var(--text-2); transform:translate(-50%,-50%)}
+.olab-track-spot-sym{position:absolute; top:14px; left:8px; transform:translateY(-50%); font-size:9.5px; font-weight:700; color:var(--text-2); white-space:nowrap; letter-spacing:.3px}
+.olab-chip.is-excluded{opacity:.42; border-style:dashed}
+
+/* Floating Leg Inspector Popover (OptionStrat-faithful) */
+.olab-leg-pop{position:fixed; z-index:75; width:266px; background:var(--surface-1); border:1px solid var(--border-strong); border-radius:4px; box-shadow:var(--shadow-1); color:var(--text); font-size:12px; overflow:hidden}
+.olab-leg-pop-head{display:flex; align-items:center; justify-content:space-between; padding:8px 10px; background:var(--surface-2); border-bottom:1px solid var(--border)}
+.olab-leg-pop-head strong{font-size:12.5px; color:var(--text)}
+.olab-leg-pop-x{width:24px; height:24px; border-radius:2px; color:var(--text-2); font-size:12px; background:transparent}
+.olab-leg-pop-x:hover{background:var(--hover); color:var(--text)}
+.olab-leg-warn{padding:6px 10px; font-size:11px; color:var(--warn); background:color-mix(in srgb, var(--warn) 10%, var(--bg)); border-bottom:1px solid var(--border); line-height:1.35}
+.olab-leg-ctrl{display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:10px; border-bottom:1px solid var(--border)}
+.olab-leg-field{display:flex; flex-direction:column; align-items:center; gap:4px}
+.olab-leg-lbl{font-size:10.5px; font-weight:600; color:var(--text-2)}
+.olab-stepper{display:inline-flex; align-items:center; border:1px solid var(--border); border-radius:3px; overflow:hidden; background:var(--bg)}
+.olab-step-b{width:26px; height:26px; border-radius:0; background:transparent; color:var(--text-2); font-size:15px; line-height:1}
+.olab-step-b:hover{background:var(--hover); color:var(--text)}
+.olab-step-v{min-width:28px; text-align:center; font-size:12.5px; font-weight:700; color:var(--text); border-left:1px solid var(--border); border-right:1px solid var(--border); line-height:26px}
+.olab-leg-px{width:84px; height:28px; text-align:center; font-size:12.5px; font-weight:700; border-radius:3px}
+.olab-leg-grid{display:grid; grid-template-columns:1fr 1fr; gap:0; border-bottom:1px solid var(--border)}
+.olab-lg-cell{display:flex; align-items:center; justify-content:space-between; padding:4px 10px; border-bottom:1px solid color-mix(in srgb, var(--border) 55%, transparent); font-size:11px}
+.olab-lg-cell:nth-child(odd){border-right:1px solid color-mix(in srgb, var(--border) 55%, transparent)}
+.olab-lg-cell:nth-last-child(-n+2){border-bottom:none}
+.olab-lg-l{color:var(--text-2)}
+.olab-lg-v{color:var(--text); font-weight:600}
+.olab-lg-btn{padding:1px 4px; border-radius:2px; font-size:11px; font-weight:700; background:transparent}
+.olab-lg-btn.up{color:var(--up-text)} .olab-lg-btn.down{color:var(--down-text)}
+.olab-lg-btn:hover{background:var(--hover)}
+.olab-leg-pop-acts{display:flex; flex-direction:column}
+.olab-lp-act{width:100%; padding:7px 12px; border-radius:0; text-align:left; font-size:12px; font-weight:500; color:var(--text); background:transparent; border-bottom:1px solid color-mix(in srgb, var(--border) 55%, transparent)}
+.olab-lp-act:last-child{border-bottom:none}
+.olab-lp-act:hover{background:var(--hover)}
+.olab-lp-act.danger{color:var(--down-text)}
+.olab-lp-exp{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 12px; border-bottom:1px solid color-mix(in srgb, var(--border) 55%, transparent); font-size:11.5px; color:var(--text-2)}
+.olab-lp-sel{min-height:24px; font-size:11px; border-radius:3px; max-width:142px}
+
+/* 5 Centered Summary Stats (OptionStrat-faithful) */
+.olab-stats5-wrap{flex:none; border-bottom:1px solid var(--border); background:var(--bg)}
+.olab-stats5{display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); align-items:center; max-width:980px; margin:0 auto; padding:8px 12px; gap:6px 12px}
+.olab-stat5{display:flex; flex-direction:column; align-items:center; text-align:center; gap:2px; min-width:0}
+.olab-stat5-l{font-size:10px; font-weight:700; letter-spacing:.45px; color:var(--text-2); white-space:nowrap}
+.olab-stat5 strong{font-size:13.5px; font-weight:700; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%}
+.olab-stat5 strong.up{color:var(--up-text)} .olab-stat5 strong.down{color:var(--down-text)}
+.olab-stat5 strong.pop{color:var(--text)}
+.olab-greeks-bar{display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:4px 16px; padding:4px 12px 6px; border-top:1px solid color-mix(in srgb, var(--border) 60%, transparent); background:var(--surface-1); font-size:11.5px; color:var(--text-2)}
+
+/* Compact 2-row month/day heatmap headers & single-line 22px price rows */
+.olab-hm-mth{padding:2px 4px !important; text-align:center; font-size:10px; font-weight:700; color:var(--text-2); background:var(--surface-2) !important; border-bottom:1px solid var(--border); border-left:1px solid var(--border); white-space:nowrap}
+.olab-hm-drow th{top:20px; background:var(--surface-1)}
+.olab-hm-daybtn{padding:3px 4px; font-size:10px; font-weight:600; border-radius:0; min-width:44px}
+.olab-hm-now{border-right:1px solid var(--border)}
+.olab-hm-price{display:table-cell; padding:2px 7px !important; height:22px; line-height:18px; vertical-align:middle}
+.olab-hm-price .olab-hm-px{font-size:11px; font-weight:700; color:var(--text); margin-right:6px}
+.olab-hm-price small{display:inline; font-size:10px; font-weight:500}
+.olab-hm-cell{padding:2px 5px !important; height:22px; line-height:18px; font-size:11px}
+
+/* Bottom sliders & flat single mode bar */
+.olab-sl-main{gap:8px 24px; padding:2px 2px}
+.olab-sl-main .olab-sl{flex-direction:column; align-items:stretch; gap:3px; min-width:180px}
+.olab-sl-cap-row{display:flex; align-items:center; gap:8px}
+.olab-sl-cap{font-size:10.5px; font-weight:700; letter-spacing:.4px; color:var(--text-2)}
+.olab-iv-rst{font-size:10.5px; color:var(--text-2); padding:0 4px; border-radius:2px; border:1px solid var(--border); background:var(--bg)}
+.olab-iv-rst:hover{color:var(--text); background:var(--hover)}
+.olab-mode-bar{display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px 8px; padding-top:3px}
+.olab-bar-seg{border-radius:3px}
+.olab-bar-seg .olab-seg-b{padding:4px 12px; font-size:11.5px; border-radius:0}
+.olab-more-pop{display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; padding:8px 10px; margin-bottom:4px; border:1px solid var(--border); border-radius:3px; background:var(--bg)}
+.olab-mp-g{display:inline-flex; align-items:center; gap:6px}
+.olab-mp-l{font-size:10.5px; font-weight:700; color:var(--text-2); text-transform:uppercase; letter-spacing:.35px}
+.olab-mp-btns{display:inline-flex; flex-wrap:wrap; align-items:center; gap:5px}
+
+/* OptionStrat-faithful Optimizer Page */
+.olab-opt-page{align-items:center; gap:14px}
+.olab-opt-head{display:flex; flex-direction:column; align-items:center; gap:10px; width:100%; max-width:960px}
+.olab-opt-head .olab-mbar-wrap{border-bottom:none; padding:2px 0; background:transparent; width:100%}
+
+.olab-sent-row{display:flex; flex-wrap:wrap; justify-content:center; gap:12px 20px}
+.olab-sent-btn{display:flex; flex-direction:column; align-items:center; gap:6px; padding:4px; border-radius:4px; background:transparent; color:var(--text-2)}
+.olab-sent-btn:hover .olab-sent-circle{border-color:var(--text-2); color:var(--text)}
+.olab-sent-circle{display:grid; place-items:center; width:48px; height:48px; border-radius:50%; border:1.5px solid var(--border-strong); background:var(--surface-1); color:var(--text-2); transition:background .12s, border-color .12s, color .12s}
+.olab-sent-lbl{font-size:11px; font-weight:600; color:var(--text-2)}
+.olab-sent-btn[aria-pressed="true"] .olab-sent-lbl{color:var(--text)}
+.olab-sent-btn.s-very-bearish[aria-pressed="true"] .olab-sent-circle,
+.olab-sent-btn.s-bearish[aria-pressed="true"] .olab-sent-circle{background:color-mix(in srgb, var(--down) 22%, var(--bg)); border-color:var(--down); color:var(--down-text)}
+.olab-sent-btn.s-neutral[aria-pressed="true"] .olab-sent-circle{background:var(--surface-2); border-color:var(--text); color:var(--text)}
+.olab-sent-btn.s-directional[aria-pressed="true"] .olab-sent-circle{background:color-mix(in srgb, var(--warn) 18%, var(--bg)); border-color:var(--warn); color:var(--text)}
+.olab-sent-btn.s-bullish[aria-pressed="true"] .olab-sent-circle,
+.olab-sent-btn.s-very-bullish[aria-pressed="true"] .olab-sent-circle{background:color-mix(in srgb, var(--up) 22%, var(--bg)); border-color:var(--up); color:var(--up-text)}
+
+.olab-opt-inputs{display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:10px 22px; font-size:12.5px}
+.olab-opt-f{display:inline-flex; align-items:center; gap:6px; color:var(--text-2); font-weight:600}
+.olab-opt-f .scr-field{width:92px; min-height:28px; text-align:right; border-radius:3px}
+.olab-opt-pct{font-style:normal; font-size:12px; color:var(--text-2)}
+
+.olab-bal-row{display:flex; align-items:center; justify-content:center; gap:10px; width:100%; max-width:440px}
+.olab-bal-lbl{font-size:11.5px; font-weight:600; color:var(--text-2); white-space:nowrap}
+.olab-bal-sl{flex:1; accent-color:var(--text-2)}
+
+/* Responsive 3-column Recommendation Cards */
+.olab-rec-grid{display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; width:100%; max-width:1100px}
+.olab-rec-grid > .olab-empty{grid-column:1 / -1}
+.olab-rec-card{display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid var(--border); border-radius:4px; background:var(--surface-1)}
+.olab-rec-head{text-align:center}
+.olab-rec-title{margin:0; font-size:14.5px; font-weight:700; color:var(--text)}
+.olab-rec-legs{margin:2px 0 0; font-size:11px; color:var(--text-2)}
+.olab-rec-metrics{display:flex; justify-content:space-between; align-items:flex-start; gap:8px; font-size:11.5px}
+.olab-rm-col{display:flex; flex-direction:column; gap:1px}
+.olab-rm-col.right{text-align:right; align-items:flex-end}
+.olab-rm-line strong{font-size:12.5px; font-weight:700; color:var(--text)}
+.olab-rm-line strong.up{color:var(--up-text)} .olab-rm-line strong.down{color:var(--down-text)} .olab-rm-line strong.warn{color:var(--warn)}
+.olab-rm-line span{color:var(--text-2)}
+.olab-rm-sub{font-size:11.5px; color:var(--text)}
+.olab-rec-chart{flex:1; display:flex; align-items:center}
+.olab-rec-svg{display:block; width:100%; height:auto}
+.olab-rec-axis{fill:var(--text-2); font-size:9px; font-variant-numeric:tabular-nums}
+.olab-rec-target{stroke:var(--warn); stroke-width:1.2}
+.olab-rec-be{stroke:var(--accent); stroke-width:1.2}
+.olab-rec-be-txt{fill:var(--accent-text); font-size:9px; font-weight:700; font-variant-numeric:tabular-nums}
+.olab-rec-open{align-self:center; padding:5px 18px; min-height:28px; border-radius:3px; border:1px solid var(--border-strong); background:var(--surface-2); color:var(--text); font-size:12px; font-weight:600}
+.olab-rec-open:hover{background:var(--hover)}
+
+@media (max-width:960px){
+  .olab-rec-grid{grid-template-columns:repeat(2, minmax(0, 1fr))}
+  .olab-stats5{grid-template-columns:repeat(3, minmax(0, 1fr))}
+}
+@media (max-width:620px){
+  .olab-rec-grid{grid-template-columns:1fr}
+  .olab-stats5{grid-template-columns:repeat(2, minmax(0, 1fr))}
+}
