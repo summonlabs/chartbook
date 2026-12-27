@@ -74,8 +74,8 @@ static class ChartbookLauncher
 
         // heard from its first moment: the window is there some 50 ms before it is shown
         hook = OnWindowEvent;
-        foreach (uint e in new uint[] { EVENT_FOREGROUND, EVENT_MIN_START, EVENT_MIN_END, EVENT_SHOW, EVENT_HIDE, EVENT_LOCATION, EVENT_NAME })
-            SetWinEventHook(e, e, IntPtr.Zero, hook, 0, 0, 0);
+        foreach (uint e in new uint[] { EVENT_FOREGROUND, EVENT_MOVESIZESTART, EVENT_MOVESIZEEND, EVENT_MIN_START, EVENT_MIN_END, EVENT_SHOW, EVENT_HIDE, EVENT_LOCATION, EVENT_NAME })
+            SetWinEventHook(e, e, IntPtr.Zero, hook, 0, 0, 0x0002 /*WINEVENT_SKIPOWNPROCESS*/);
 
         overlay = new TitleOverlay();
         if (attach)
@@ -191,7 +191,7 @@ static class ChartbookLauncher
     static IntPtr big, small, hwnd = IntPtr.Zero;
     static DateTime deadline;
     static Place saved, last;
-    static bool shown;
+    static bool shown, moving;
     static WinEventProc hook;
     static TitleOverlay overlay;
 
@@ -205,9 +205,33 @@ static class ChartbookLauncher
     static void OnWindowEvent(IntPtr hk, uint ev, IntPtr h, int obj, int child, uint thread, uint time)
     {
         if (obj != 0 || child != 0) return;
-        if (hwnd != IntPtr.Zero && (h == hwnd || ev == EVENT_FOREGROUND))
+        if (hwnd != IntPtr.Zero && h == hwnd)
         {
+            if (ev == EVENT_MOVESIZESTART)
+            {
+                moving = true;
+                if (overlay != null) overlay.HideOverlay();
+                return;
+            }
+            if (ev == EVENT_MOVESIZEEND)
+            {
+                moving = false;
+                if (overlay != null) overlay.InvalidateGeometry();
+                if (shown) SyncOverlay();
+                return;
+            }
+            if (ev == EVENT_MIN_START || ev == EVENT_HIDE)
+            {
+                if (overlay != null) overlay.HideOverlay();
+                return;
+            }
+            if (moving) return;
             if (shown) SyncOverlay();
+            if (!opening) return;
+        }
+        else if (hwnd != IntPtr.Zero && ev == EVENT_FOREGROUND)
+        {
+            if (!moving && shown) SyncOverlay();
             if (!opening) return;
         }
         if (!opening || (hwnd != IntPtr.Zero && h != hwnd)) return;
@@ -261,6 +285,16 @@ static class ChartbookLauncher
         }
         SetIcons();
         if (!shown) return;
+        if (moving)
+        {
+            if ((GetAsyncKeyState(0x01 /*VK_LBUTTON*/) & 0x8000) == 0)
+            {
+                moving = false;
+                if (overlay != null) overlay.InvalidateGeometry();
+                SyncOverlay();
+            }
+            return;
+        }
         SyncOverlay();
         var p = Place.Of(hwnd);
         if (p != null && (last == null || p.ToString() != last.ToString())) { last = p; p.Write(placeFile); }
@@ -278,15 +312,20 @@ static class ChartbookLauncher
         IntPtr ownerHwnd = IntPtr.Zero;
         bool visibleNow = false;
         int lastX, lastY, lastW, lastH;
+        int cachedTitleH, cachedFrameW, cachedFrameH;
+        uint cachedGeomDpi;
+        bool cachedZoomed;
         string lastTitle = "", prefix = "", accent = "", suffix = "";
         string theme = "walnut", scheme = "green-red";
-        DateTime lastSettingsStamp = DateTime.MinValue;
+        DateTime lastSettingsStamp = DateTime.MinValue, lastPrefsCheck = DateTime.MinValue;
         Color activeBg = Color.Black, inactiveBg = Color.Black;
         bool hasActiveBg = false, hasInactiveBg = false;
         Color curBg = Color.Black, curBase = Color.White, curAccent = Color.White;
         uint curDpi = 96;
         Font cachedFont;
         uint fontDpi = 0;
+
+        public void InvalidateGeometry() { cachedTitleH = 0; }
 
         // the last quote title (title.txt), drawn while a new window's own title is still a placeholder
         static readonly Regex PendingRe = new Regex(@"^(?:127\.0\.0\.1_/.*|(?:\S+ · )?Chartbook)$", RegexOptions.Compiled);
@@ -378,6 +417,9 @@ static class ChartbookLauncher
         void RefreshPrefs(string path)
         {
             if (string.IsNullOrEmpty(path)) return;
+            var now = DateTime.UtcNow;
+            if ((now - lastPrefsCheck).TotalMilliseconds < 1000.0) return;
+            lastPrefsCheck = now;
             try
             {
                 if (!File.Exists(path)) return;
@@ -386,7 +428,12 @@ static class ChartbookLauncher
                 lastSettingsStamp = wt;
                 string json = File.ReadAllText(path, Encoding.UTF8);
                 var tm = Regex.Match(json, "\"theme\"\\s*:\\s*\"([a-z]+)\"");
-                if (tm.Success) theme = tm.Groups[1].Value;
+                if (tm.Success && tm.Groups[1].Value != theme)
+                {
+                    theme = tm.Groups[1].Value;
+                    hasActiveBg = false;
+                    hasInactiveBg = false;
+                }
                 var sm = Regex.Match(json, "\"scheme\"\\s*:\\s*\"([a-z\\-]+)\"");
                 if (sm.Success) scheme = sm.Groups[1].Value;
             }
@@ -407,9 +454,9 @@ static class ChartbookLauncher
                 if (up) return darkBg ? Color.White : LightTextActive;
                 return darkBg ? Color.FromArgb(0x9D, 0xA1, 0xAC) : Color.FromArgb(0x55, 0x58, 0x5F);
             }
-            if (up) return darkBg ? (th == "walnut" ? Color.FromArgb(0x42, 0xCF, 0xA0) : th == "gold" ? Color.FromArgb(0x3F, 0xB2, 0x7F) : Color.FromArgb(0x2B, 0xBB, 0xAD))
+            if (up) return darkBg ? (th == "walnut" ? Color.FromArgb(0x45, 0xC4, 0x8C) : th == "gold" ? Color.FromArgb(0x3F, 0xB2, 0x7F) : Color.FromArgb(0x2B, 0xBB, 0xAD))
                                   : Color.FromArgb(0x00, 0x6B, 0x5E);
-            return darkBg ? (th == "walnut" ? Color.FromArgb(0xF5, 0x82, 0x78) : th == "gold" ? Color.FromArgb(0xEF, 0x7A, 0x66) : Color.FromArgb(0xF8, 0x7C, 0x79))
+            return darkBg ? (th == "walnut" ? Color.FromArgb(0xF5, 0x86, 0x7A) : th == "gold" ? Color.FromArgb(0xEF, 0x7A, 0x66) : Color.FromArgb(0xF8, 0x7C, 0x79))
                           : Color.FromArgb(0xB7, 0x1C, 0x1C);
         }
 
@@ -444,25 +491,34 @@ static class ChartbookLauncher
                 if (!GetWindowRect(target, out ef)) { HideOverlay(); return; }
             }
 
-            bool hasChild = false;
-            RECT cr = new RECT();
-            EnumChildWindows(target, (ch, l) =>
-            {
-                if (ClassOf(ch) == "Chrome_RenderWidgetHostHWND")
-                {
-                    if (GetWindowRect(ch, out cr) && cr.T > ef.T) hasChild = true;
-                    return false;
-                }
-                return true;
-            }, IntPtr.Zero);
-
             uint dpi = 96;
             try { uint d = GetDpiForWindow(target); if (d >= 72) dpi = d; } catch { }
             double scale = dpi / 96.0;
-            int topInset = IsZoomed(target) ? 0 : 2;
+            bool zoomed = IsZoomed(target);
+            int topInset = zoomed ? 0 : 2;
             int titleTop = ef.T + topInset;
-            int titleBot = hasChild ? cr.T : (ef.T + (int)Math.Round(30 * scale));
-            int titleH = titleBot - titleTop;
+            int frameW = ef.R - ef.L, frameH = ef.B - ef.T;
+            if (cachedTitleH == 0 || frameW != cachedFrameW || frameH != cachedFrameH || dpi != cachedGeomDpi || zoomed != cachedZoomed)
+            {
+                bool hasChild = false;
+                RECT cr = new RECT();
+                EnumChildWindows(target, (ch, l) =>
+                {
+                    if (ClassOf(ch) == "Chrome_RenderWidgetHostHWND")
+                    {
+                        if (GetWindowRect(ch, out cr) && cr.T > ef.T) hasChild = true;
+                        return false;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+                int titleBot = hasChild ? cr.T : (ef.T + (int)Math.Round(30 * scale));
+                cachedTitleH = titleBot - titleTop;
+                cachedFrameW = frameW;
+                cachedFrameH = frameH;
+                cachedGeomDpi = dpi;
+                cachedZoomed = zoomed;
+            }
+            int titleH = cachedTitleH;
             if (titleH < 18) { HideOverlay(); return; }
 
             int leftPad = (int)Math.Round(25 * scale);
@@ -475,33 +531,39 @@ static class ChartbookLauncher
 
             RefreshPrefs(settingsPath);
             bool active = GetForegroundWindow() == target;
-            int sx = ef.L + (int)Math.Round(22 * scale);
-            int sy = titleTop + 3;
-            try
+            bool needSample = !(active ? hasActiveBg : hasInactiveBg) && DateTime.UtcNow >= sampleFrom;
+            if (needSample)
             {
-                IntPtr wp = DateTime.UtcNow < sampleFrom ? IntPtr.Zero : WindowFromPoint(new POINT { X = sx, Y = sy });
-                if (wp != IntPtr.Zero && GetAncestor(wp, 2 /*GA_ROOT*/) == target)
+                int sx = ef.L + (int)Math.Round(22 * scale);
+                int sy = titleTop + 3;
+                try
                 {
-                    IntPtr hdc = GetDC(IntPtr.Zero);
-                    if (hdc != IntPtr.Zero)
+                    IntPtr wp = WindowFromPoint(new POINT { X = sx, Y = sy });
+                    if (wp != IntPtr.Zero && GetAncestor(wp, 2 /*GA_ROOT*/) == target)
                     {
-                        try
+                        IntPtr hdc = GetDC(IntPtr.Zero);
+                        if (hdc != IntPtr.Zero)
                         {
-                            uint c = GetPixel(hdc, sx, sy);
-                            if (c != 0xFFFFFFFFu)
+                            try
                             {
-                                var sampled = Color.FromArgb((int)(c & 0xFF), (int)((c >> 8) & 0xFF), (int)((c >> 16) & 0xFF));
-                                if (active) { activeBg = sampled; hasActiveBg = true; }
-                                else { inactiveBg = sampled; hasInactiveBg = true; }
+                                uint c = GetPixel(hdc, sx, sy);
+                                if (c != 0xFFFFFFFFu)
+                                {
+                                    var sampled = Color.FromArgb((int)(c & 0xFF), (int)((c >> 8) & 0xFF), (int)((c >> 16) & 0xFF));
+                                    if (active) { activeBg = sampled; hasActiveBg = true; }
+                                    else { inactiveBg = sampled; hasInactiveBg = true; }
+                                }
                             }
+                            finally { ReleaseDC(IntPtr.Zero, hdc); }
                         }
-                        finally { ReleaseDC(IntPtr.Zero, hdc); }
                     }
                 }
+                catch { }
             }
-            catch { }
 
-            Color fallback = theme == "light" ? Color.FromArgb(0xF8, 0xF8, 0xF6) : Color.Black;
+            Color fallback = theme == "light" ? Color.FromArgb(0xF8, 0xF8, 0xF6)
+                           : theme == "walnut" ? Color.FromArgb(0x14, 0x0D, 0x05)
+                           : Color.Black;
             Color bg = active ? (hasActiveBg ? activeBg : fallback) : (hasInactiveBg ? inactiveBg : fallback);
             bool darkBg = (0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B) < 128.0;
             Color baseCol = darkBg ? (active ? DarkTextActive : DarkTextInactive)
@@ -527,13 +589,16 @@ static class ChartbookLauncher
             bool needZ = prev != Handle;
             if (move || needZ)
             {
+                bool sameSize = visibleNow && w == lastW && h == lastH;
                 lastX = x; lastY = y; lastW = w; lastH = h;
                 visibleNow = true;
+                uint flags = 0x0010 /*SWP_NOACTIVATE*/ | 0x0040 /*SWP_SHOWWINDOW*/;
+                if (sameSize && !repaint) flags |= 0x0001 /*SWP_NOSIZE*/;
                 if (needZ)
-                    SetWindowPos(Handle, prev, x, y, w, h, 0x0010 /*SWP_NOACTIVATE*/ | 0x0040 /*SWP_SHOWWINDOW*/);
+                    SetWindowPos(Handle, prev, x, y, w, h, flags);
                 else
-                    SetWindowPos(Handle, IntPtr.Zero, x, y, w, h, 0x0010 /*SWP_NOACTIVATE*/ | 0x0004 /*SWP_NOZORDER*/ | 0x0040 /*SWP_SHOWWINDOW*/);
-                Invalidate();
+                    SetWindowPos(Handle, IntPtr.Zero, x, y, w, h, flags | 0x0004 /*SWP_NOZORDER*/);
+                if (repaint || !sameSize) Invalidate();
             }
             else if (repaint)
             {
@@ -712,8 +777,9 @@ static class ChartbookLauncher
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
-    const uint EVENT_FOREGROUND = 0x0003, EVENT_MIN_START = 0x0016, EVENT_MIN_END = 0x0017;
+    const uint EVENT_FOREGROUND = 0x0003, EVENT_MOVESIZESTART = 0x000A, EVENT_MOVESIZEEND = 0x000B, EVENT_MIN_START = 0x0016, EVENT_MIN_END = 0x0017;
     const uint EVENT_SHOW = 0x8002, EVENT_HIDE = 0x8003, EVENT_LOCATION = 0x800B, EVENT_NAME = 0x800C;
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
     delegate void WinEventProc(IntPtr hk, uint ev, IntPtr h, int obj, int child, uint thread, uint time);
     [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc f, uint pid, uint tid, uint flags);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);

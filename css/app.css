@@ -3271,7 +3271,3 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
   .rs-tools{gap:6px}
   .rs-val,.rs-two,.pl-worth{gap:8px}
 }
-
-/* Walnut: the banker's lamp as a thin green line along the top, and green edges on the panels */
-[data-theme="walnut"] #topbar{border-bottom-color:var(--border-strong); box-shadow:inset 0 2px 0 var(--accent)}
-[data-theme="walnut"] #sideRail,[data-theme="walnut"] #sidePanel{border-left-color:var(--border-strong)}

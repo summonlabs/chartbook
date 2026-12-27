@@ -12,7 +12,7 @@
    it. Changing offline.html therefore changes this file, so browsers install the new worker,
    which caches the new page under a new name and deletes the old copy. */
 "use strict";
-const OFFLINE_REV = "064fa9993198";
+const OFFLINE_REV = "16ee31c6b6a3";
 const CACHE = "chartbook-offline-" + OFFLINE_REV;
 const OFFLINE_URL = "/offline.html";
 

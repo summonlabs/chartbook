@@ -1326,13 +1326,13 @@ def decode_bmp_entry(blob, size):
 # Final audit LOGO (2026-12-01): the owner approved this drawing (his picture redrawn as a vector, the full
 # version with the wicks, at every size); the hash is of the file with LF line ends (.gitattributes keeps it so).
 # Written in groups: the guest build's privacy scan (tools/build_guest.py) takes a 32+ digit hex run for a key.
-LOGO_SHA256 = "".join("30a294b8 cb1d8cd0 4cc61a39 057e8621 3b143d96 7697598f 06ecf8c5 b13ae645".split())
+LOGO_SHA256 = "".join("b33ae7c1 dd45bceb 1796e05d 2b5f4e78 8162e0a8 9f307df4 534a00b1 bf58e6d2".split())
 
 
 def assert_logo(test, size, rgba, what):
     """The image is Chartbook's logo, sampled where the drawing's parts are (in its 100-unit box): clear outside
     the tile's corner, the dark walnut tile above the left page and under the book, the two light pages; from
-    32 px also the third candle's green body over the right page and the brass binding."""
+    32 px also the third candle's warm amber body over the right page and the brass binding."""
     def px(u, v):
         x, y = min(size - 1, int(u * size / 100)), min(size - 1, int(v * size / 100))
         return rgba[(y * size + x) * 4:(y * size + x) * 4 + 4]
@@ -1344,7 +1344,7 @@ def assert_logo(test, size, rgba, what):
     test.assertTrue(a == 255 and min(r, g, b) > 200, f"{what}: the right page is light: {(r, g, b, a)}")
     if size >= 32:
         r, g, b, a = px(79, 32)
-        test.assertTrue(g > 150 and g > r + 60 and g > b + 40, f"{what}: the third candle is green: {(r, g, b, a)}")
+        test.assertTrue(r > 180 and g > 130 and r > g > b and r > b + 60, f"{what}: the third candle is warm amber: {(r, g, b, a)}")
         r, g, b, a = px(42, 79.5)
         test.assertTrue(r > g > b and r > 120, f"{what}: the binding is brass: {(r, g, b, a)}")
 
@@ -1364,7 +1364,7 @@ class AppManifest(unittest.TestCase):
             view, ops = icons.parse_svg(text)
             self.assertEqual(view, 100.0)
             self.assertEqual([op[0] for op in ops], ["rect", "ring", "ring"] + ["rect"] * 6 + ["poly"] * 7,
-                             "the tile, its green rim and brass line, three candles with wicks, the binding, the pages, the ledger lines")
+                             "the tile, its amber rim and inner line, three candles with wicks, the binding, the pages, the ledger lines")
 
     @unittest.skipIf(icons is None, NO_ICON_TOOL)
     def test_icons_are_rendered_from_the_svg(self):
@@ -1533,7 +1533,7 @@ class AppManifest(unittest.TestCase):
             page = f.read()
         self.assertIn('<link rel="manifest" href="manifest.webmanifest">', page)
         self.assertIn('<link rel="icon" href="icons/chartbook.svg" type="image/svg+xml">', page)
-        self.assertRegex(page, r'<meta name="theme-color" content="#1b1511">')
+        self.assertRegex(page, r'<meta name="theme-color" content="#140d05">')
 
     @unittest.skipIf(SYSTEM_PROXY, "a configured HTTP proxy would intercept 127.0.0.1")
     def test_served_types_and_csp(self):

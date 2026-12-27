@@ -12,7 +12,7 @@
 import { normColor, withAlpha } from "./color.js";
 
 export const THEMES = [
-  { id: "walnut",   label: "Walnut",   hint: "Dark walnut and banker's green" },
+  { id: "walnut",   label: "Walnut",   hint: "Deep espresso-walnut and warm amber" },
   { id: "dark",     label: "Dark" },
   { id: "light",    label: "Light" },
   { id: "midnight", label: "Midnight", hint: "True black, for OLED screens" },

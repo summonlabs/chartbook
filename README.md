@@ -71,7 +71,7 @@ Turn on **Remote access** in Settings and scan the QR code on the same Wi-Fi. Ea
 
 ### Walnut
 
-The default theme: dark walnut with a banker's lamp's green. Dark, Light, Midnight and Gold are still there. Every theme meets WCAG AA contrast.
+The default theme: deep espresso-walnut with warm amber highlights. Dark, Light, Midnight and Gold are still there. Every theme meets WCAG AA contrast.
 
 ## What it already had
 

@@ -1,33 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Chartbook">
   <defs>
     <linearGradient id="cbBg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#3a2a1f"/>
-      <stop offset="0.55" stop-color="#1f1610"/>
-      <stop offset="1" stop-color="#120c08"/>
+      <stop offset="0" stop-color="#2b1e0f"/>
+      <stop offset="0.55" stop-color="#140d05"/>
+      <stop offset="1" stop-color="#0a0702"/>
     </linearGradient>
     <linearGradient id="cbRim" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#4ad48f"/>
-      <stop offset="0.5" stop-color="#248c58"/>
-      <stop offset="1" stop-color="#143d28"/>
+      <stop offset="0" stop-color="#f2c46d"/>
+      <stop offset="0.5" stop-color="#b88234"/>
+      <stop offset="1" stop-color="#5c3d14"/>
     </linearGradient>
     <linearGradient id="cbSpine" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#e8c47a"/>
-      <stop offset="1" stop-color="#a87a2e"/>
+      <stop offset="0" stop-color="#d9a44e"/>
+      <stop offset="1" stop-color="#8a5f20"/>
     </linearGradient>
     <linearGradient id="cbPageL" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#f5efe3"/>
-      <stop offset="1" stop-color="#cfc3ad"/>
+      <stop offset="0" stop-color="#f2e8da"/>
+      <stop offset="1" stop-color="#cbbda8"/>
     </linearGradient>
     <linearGradient id="cbPageR" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#e2d9c8"/>
-      <stop offset="1" stop-color="#fbf7ef"/>
+      <stop offset="0" stop-color="#dfd4c2"/>
+      <stop offset="1" stop-color="#faf4ea"/>
     </linearGradient>
     <linearGradient id="cbCandle" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#45db91"/>
-      <stop offset="1" stop-color="#1fa362"/>
+      <stop offset="0" stop-color="#f7cc5b"/>
+      <stop offset="1" stop-color="#d99b38"/>
     </linearGradient>
   </defs>
-  <!-- the tile: dark walnut with a banker's-lamp green rim and a brass hairline inside it -->
+  <!-- the tile: deep espresso-walnut with a warm amber rim and a subtle hairline inside it -->
   <rect x="4" y="4" width="92" height="92" rx="20" fill="url(#cbBg)" stroke="url(#cbRim)" stroke-width="1.6"/>
   <rect x="6.8" y="6.8" width="86.4" height="86.4" rx="17.2" fill="none" stroke="#e8c47a" stroke-opacity="0.14" stroke-width="1"/>
   <!-- three rising candles, growing out of the right page (drawn over their feet) -->
