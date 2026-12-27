@@ -43,8 +43,10 @@ import { barSeconds } from "./history-model.js";
     allows this one host besides the app's own. */
 export const COINBASE_WS = "wss://ws-feed.exchange.coinbase.com";
 export const STREAM_NAME = "Coinbase stream";
-/** At most one repaint per this many ms (4 a second). */
+/** At most one repaint per this many ms (4 a second); sub-minute 1s/tick charts use 100 ms. */
 export const TICK_MIN_MS = 250;
+export const SUBMIN_TICK_MS = 100;
+export const MAX_SUBMIN_BARS = 3000;
 /** No message at all (a heartbeat comes every second) for this long: the socket is taken for dead. */
 export const STALL_MS = 10000;
 /** The connection and Coinbase's `subscriptions` answer must come within this. */
@@ -109,7 +111,8 @@ export function parseMessage(data){
     case "ticker": {
       const price = Number(m.price), ts = isoSeconds(m.time);
       if(!(price > 0) || !fin(price) || !fin(ts) || typeof m.product_id !== "string") return { kind: "bad" };
-      return { kind: "tick", product: K(m.product_id), price, ts, seq: fin(m.sequence) ? m.sequence : null };
+      const size = Number(m.last_size);
+      return { kind: "tick", product: K(m.product_id), price, size: fin(size) && size >= 0 ? size : 0, ts, seq: fin(m.sequence) ? m.sequence : null, tid: m.trade_id ?? null };
     }
     case "heartbeat": return { kind: "heartbeat", product: K(m.product_id), ts: isoSeconds(m.time) };
     case "subscriptions": {
@@ -247,6 +250,48 @@ export function settleClosed(cs, fresh, yahooTs, interval){
     }
   }
   return out;
+}
+
+/** Aggregate incoming trades [{price, size?, ts}] into 1-second OHLCV bars onto `last` ({time, ts, volume}).
+    -> {bars, last: newest trade placed | null}. */
+export function foldTrades1s(lastBar, trades, meta = null, offAt = offsetFnFor(meta)){
+  const bars = [];
+  let cur = lastBar ? { ...lastBar } : null, newest = null;
+  for(const t of trades || []){
+    if(!t || !fin(t.price) || !(t.price > 0) || !fin(t.ts)) continue;
+    const sec = Math.floor(t.ts);
+    const sz = fin(t.size) && t.size > 0 ? t.size : 0;
+    if(cur && fin(cur.ts) && sec < Math.floor(cur.ts)) continue;
+    const time = sec + (offAt ? offAt(sec) : 0);
+    if(cur && Math.floor(cur.ts) === sec){
+      cur = { ...cur, high: Math.max(cur.high, t.price), low: Math.min(cur.low, t.price), close: t.price, volume: (cur.volume || 0) + sz, live: true };
+      if(bars.length && bars[bars.length - 1].ts === Math.floor(cur.ts)) bars[bars.length - 1] = cur;
+      else bars.push(cur);
+    } else if(!cur || time > cur.time){
+      cur = { time, ts: sec, open: t.price, high: t.price, low: t.price, close: t.price, volume: sz, live: true };
+      bars.push(cur);
+    } else continue;
+    newest = { ...t };
+  }
+  return { bars, last: newest };
+}
+
+/** Append one bar per trade with strictly increasing integer `time` indices (avoids collisions inside the same second).
+    Exact millisecond epoch seconds stay in `bar.ts`. -> {bars, last: newest trade placed | null}. */
+export function foldTradesTick(lastBar, trades){
+  const bars = [];
+  let nextIdx = lastBar && fin(lastBar.time) ? Math.floor(lastBar.time) + 1 : 1;
+  let lastTs = lastBar && fin(lastBar.ts) ? lastBar.ts : -Infinity;
+  let newest = null;
+  for(const t of trades || []){
+    if(!t || !fin(t.price) || !(t.price > 0) || !fin(t.ts)) continue;
+    if(t.ts < lastTs - 0.001) continue;
+    lastTs = Math.max(lastTs, t.ts);
+    const sz = fin(t.size) && t.size > 0 ? t.size : 0;
+    bars.push({ time: nextIdx++, ts: t.ts, open: t.price, high: t.price, low: t.price, close: t.price, volume: sz, live: true });
+    newest = { ...t };
+  }
+  return { bars, last: newest };
 }
 
 /** A gate that lets the buffered ticks through at most every `minMs`: add(tick); wait(now) -> ms until they may be

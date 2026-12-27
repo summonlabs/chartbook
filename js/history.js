@@ -40,7 +40,7 @@ import { modalOpened, modalClosed, trapTab } from "./modal.js";
 import { setTip } from "./tooltip.js";
 import { fmtDayKey } from "./format.js";
 
-const IV_WORDS = { "1m": "1-minute", "5m": "5-minute", "15m": "15-minute", "30m": "30-minute", "60m": "1-hour",
+const IV_WORDS = { "tick": "tick-by-tick", "1s": "1-second", "1m": "1-minute", "5m": "5-minute", "15m": "15-minute", "30m": "30-minute", "60m": "1-hour",
                    "3m": "3-minute", "2h": "2-hour", "4h": "4-hour", "12h": "12-hour" };
 /** How many requests one reach back may make (1m: a 7-day chunk at a time over 30 days). */
 const REACH_MAX = 6;
@@ -83,7 +83,7 @@ export function historyShown(inst){
 }
 /** Is the first bar on chart `inst`'s screen the start of what can be had (without asking)? */
 function startNow(inst, v){
-  if(isFred(v.symbol) || v.span === "max") return true;
+  if(isFred(v.symbol) || v.span === "max" || v.interval === "1s" || v.interval === "tick") return true;
   const m = inst.model, b = m.candles[0];
   return !!b && atDataStart({ symbol: v.symbol, interval: v.interval, firstTs: b.ts, nowS: nowS(), firstTrade: m.meta?.firstTradeDate });
 }

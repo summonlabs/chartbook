@@ -17,10 +17,11 @@ import { seamRatio, scaleFactors } from "./total-return.js";
 import { blankTimes, uncarryDay } from "./candles.js";   // final audit A10 fix round 1: keepAnswer
 
 /** The span a view of each interval opens with (plan item 18). */
-export const INITIAL_SPAN = Object.freeze({ "1m": "2d", "5m": "10d", "15m": "20d", "30m": "30d", "60m": "6mo",
+export const INITIAL_SPAN = Object.freeze({ "tick": "1d", "1s": "1d", "1m": "2d", "5m": "10d", "15m": "20d", "30m": "30d", "60m": "6mo",
   "3m": "2d", "2h": "6mo", "4h": "1y", "12h": "2y", "1d": "2y", "1wk": "10y", "1mo": "max" });
 /** The spans a load may ask for, smallest first (each a Yahoo range string the server accepts, or "max"). */
 export const SPANS = Object.freeze({
+  "tick": ["1d"], "1s": ["1d"],
   "1m": ["2d", "5d", "7d"], "5m": ["10d", "1mo", "60d"], "15m": ["20d", "60d"], "30m": ["30d", "60d"],
   "3m": ["2d", "5d", "7d"], "2h": ["6mo", "1y", "2y"], "4h": ["1y", "2y"], "12h": ["2y"],   // local: server/intervals.py
   "60m": ["6mo", "1y", "2y"], "1d": ["2y", "5y", "10y", "max"], "1wk": ["10y", "max"], "1mo": ["max"],
@@ -30,15 +31,15 @@ export const SPANS = Object.freeze({
     1962); period1=0 stopped every history at 1970-01-01 and called it the start. */
 export const EARLIEST_TS = -2208988800;
 /** How far back (calendar days from now) a period1/period2 request may reach; null: to EARLIEST_TS. */
-export const HISTORY_DAYS = Object.freeze({ "1m": 30, "5m": 60, "15m": 60, "30m": 60, "60m": 730,
+export const HISTORY_DAYS = Object.freeze({ "tick": 1, "1s": 1, "1m": 30, "5m": 60, "15m": 60, "30m": 60, "60m": 730,
   "3m": 30, "2h": 729, "4h": 729, "12h": 729, "1d": null, "1wk": null, "1mo": null });
 /** Local: a Hyperliquid perp (SNDKUSDC.P): ChartDesk's server saves its minutes (server/hlhistory.py), so its intraday
     bars have no limit of Yahoo's: they go back until an older chunk brings nothing. */
 export const isPerp = symbol => /^[A-Z0-9]{1,14}?(USDC|USDT|USDH|USDE|USD)\.P$/i.test(String(symbol ?? ""));
-export const historyDays = (interval, symbol) => isPerp(symbol) ? null : HISTORY_DAYS[interval];
+export const historyDays = (interval, symbol) => (interval === "tick" || interval === "1s") ? 1 : isPerp(symbol) ? null : HISTORY_DAYS[interval];
 /** The days one backfill chunk asks for (null: everything before the first bar, from EARLIEST_TS). A 1m request may
     span 7 days at most (Yahoo); the others take what is left of their limit, D ten years at a time. */
-export const CHUNK_DAYS = Object.freeze({ "1m": 7, "5m": 60, "15m": 60, "30m": 60, "60m": 730,
+export const CHUNK_DAYS = Object.freeze({ "tick": 1, "1s": 1, "1m": 7, "5m": 60, "15m": 60, "30m": 60, "60m": 730,
   "3m": 6, "2h": 729, "4h": 729, "12h": 729, "1d": 3653, "1wk": null, "1mo": null });
 /** A view wants older bars once fewer than this many are left of its left edge (plan: barsBefore < 50). */
 export const BACKFILL_BARS = 50;
@@ -92,6 +93,7 @@ export function barSeconds(interval){
 
 /** Can `interval` show range `range`: its spans reach that far back, and the window holds MIN_BARS of its bars? */
 export function canShow(interval, range, today){
+  if(interval === "tick" || interval === "1s") return range === "1d";
   const list = SPANS[interval];
   if(!list) return false;
   const days = rangeDays(range, today);

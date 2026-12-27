@@ -167,7 +167,7 @@ export function reshape(from, to, active){
 
 /* ---------------- time across intervals (crosshair and time-range sync) ---------------- */
 /** Seconds of each interval's bar (a month as 31 days: a span, never a calendar). */
-export const IV_SECONDS = Object.freeze({ "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800, "60m": 3600, "2h": 7200, "4h": 14400, "12h": 43200, "1d": 86400, "1wk": 7 * 86400, "1mo": 31 * 86400 });
+export const IV_SECONDS = Object.freeze({ "tick": 1, "1s": 1, "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800, "60m": 3600, "2h": 7200, "4h": 14400, "12h": 43200, "1d": 86400, "1wk": 7 * 86400, "1mo": 31 * 86400 });
 export const ivSeconds = iv => IV_SECONDS[iv] || 0;
 /** A bar's time on one line for every interval (seconds): an intraday bar's own number (exchange-local, as the chart
     draws it), a daily bar's "YYYY-MM-DD" (or {year, month, day}) its midnight; NaN for anything else. */

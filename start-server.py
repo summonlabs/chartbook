@@ -63,6 +63,7 @@ from server.api import YAHOO_BASE as UPSTREAM  # noqa: E402,F401
 from server.hlhistory import Recorder  # noqa: E402
 from server.handler import ChartDeskServer, Handler, make_server  # noqa: E402,F401
 from server.access import CONSOLE_TICKET_TTL_S, TICKET_PREFIX  # noqa: E402
+from server.lan import LanManager  # noqa: E402
 from server.probe import EXIT_PORT_UNAVAILABLE, app_url, bind_failure_message, probe  # noqa: E402
 
 PORT = 8086
@@ -117,6 +118,16 @@ def main(argv=None):
         print(text, file=sys.stderr, flush=True)
         sys.exit(EXIT_PORT_UNAVAILABLE if unavailable else 1)
     httpd.close_with_app = args.close_with_app
+    lan_mgr = None
+    if not test and not args.allow_test_dirs:
+        lan_mgr = LanManager(httpd.app, HERE, args.port, Handler, ChartDeskServer)
+        httpd.lan_manager = lan_mgr
+        if lan_mgr.state.enabled:
+            st = lan_mgr.start()
+            if st.get("running"):
+                print(f"LAN access enabled at {st['url']} (encrypted X25519 + ChaCha20-Poly1305)", flush=True)
+            elif st.get("error"):
+                print(f"LAN access waiting: {st['error']}", flush=True)
     print(f"ChartDesk running at {app_url(args.port)}  "
           f"(server {VERSION}, edition {httpd.app.edition}, HTTP client {httpd.app.client.name})",
           flush=True)
@@ -146,6 +157,8 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
+        if lan_mgr is not None:
+            lan_mgr.stop()
         httpd.server_close()
     if httpd.stopped_from_app and httpd.stopped_with_windows:    # local: close-with-app
         print(f"ChartDesk stopped: its last app window closed, at {time.strftime('%Y-%m-%d %H:%M:%S')}.",

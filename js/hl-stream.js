@@ -13,12 +13,12 @@
    js/stream.js calls hlFollow with its own streamFollow and asks hlLive / hlTick / hlView for a perp. */
 import { state } from "./state.js";
 import { normPrefs } from "./prefs.js";
-import { TICK_MIN_MS, CONNECT_MS, HEALTHY_MS, SETTLE_MS, reconnectDelay } from "./stream-model.js";
+import { TICK_MIN_MS, SUBMIN_TICK_MS, CONNECT_MS, HEALTHY_MS, SETTLE_MS, reconnectDelay } from "./stream-model.js";
 import { fmtAge, clockAt } from "./staleness.js";
 
 export const HL_WS = "wss://api.hyperliquid.xyz/ws";
 export const HL_NAME = "Hyperliquid stream";
-const PING_MS = 20000, SILENT_MS = 50000, IDLE_MS = 15000;
+const PING_MS = 20000, SILENT_MS = 50000, IDLE_MS = 15000, MAX_SEEN_TIDS = 2000;
 const HL_IV = { "1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m", "60m": "1h", "2h": "2h", "4h": "4h", "12h": "12h" };
 const K = s => String(s ?? "").trim().toUpperCase();
 
@@ -34,6 +34,22 @@ export function parseCandle(data){
   return [row.ts, row.open, row.high, row.low, row.close].every(v => Number.isFinite(v) && v > 0) ? { key: d.s + "|" + d.i, row } : null;
 }
 
+/** A trades message -> {key: "coin|trades", trades: [{price, size, ts (float s), tid}]}, or null. */
+export function parseTrades(data){
+  let m;
+  try{ m = JSON.parse(data); }catch(e){ return null; }
+  if(!m || m.channel !== "trades" || !Array.isArray(m.data) || !m.data.length) return null;
+  const coin = typeof m.data[0]?.coin === "string" ? m.data[0].coin : null;
+  if(!coin) return null;
+  const trades = [];
+  for(const d of m.data){
+    const price = Number(d?.px), sz = Number(d?.sz), tsMs = Number(d?.time);
+    if(!(price > 0) || !Number.isFinite(price) || !Number.isFinite(tsMs) || !(tsMs > 0)) continue;
+    trades.push({ price, size: Number.isFinite(sz) && sz > 0 ? sz : 0, ts: tsMs / 1000, tid: d.tid ?? null });
+  }
+  return trades.length ? { key: coin + "|trades", trades } : null;
+}
+
 const defaultSocket = url => {
   const WS = typeof window !== "undefined" && window ? window.WebSocket : undefined;
   return typeof WS === "function" ? new WS(url) : null;
@@ -46,9 +62,11 @@ const st = { sock: null, ready: false, subs: new Map(), failures: 0, why: "", re
              settle: null, retry: null, ping: null, connect: null, idle: null, sink: null, changed: () => {} };
 const clear = k => { if(st[k] != null){ clearTimeout(st[k]); st[k] = null; } };
 const send = msg => { if(st.sock && st.ready){ try{ st.sock.send(JSON.stringify(msg)); }catch(e){ /* its own error ends it */ } } };
-const subMsg = (method, s) => ({ method, subscription: { type: "candle", coin: s.coin, interval: s.iv } });
+const subMsg = (method, s) => s.kind === "trades"
+  ? ({ method, subscription: { type: "trades", coin: s.coin } })
+  : ({ method, subscription: { type: "candle", coin: s.coin, interval: s.iv } });
 
-/** What the charts want now: "coin|interval" -> {coin, iv, symbol, interval}[]. */
+/** What the charts want now: "coin|interval" or "coin|trades" -> {kind, coin, iv, views}. */
 function want(){
   const out = new Map(), p = normPrefs(state.prefs);
   if(!st.sink || typeof st.sink.all !== "function" || typeof st.sink.bars !== "function") return out;
@@ -58,7 +76,9 @@ function want(){
     if(hidden && !c.active) continue;
     const coin = c.meta && K(c.meta.symbol) === K(c.symbol) ? c.meta.hlCoin : null;
     if(!coin || !c.hasBars) continue;
-    const iv = hlInterval(c.interval), key = coin + "|" + iv, e = out.get(key) || { coin, iv, views: new Map() };
+    const isSub = c.interval === "1s" || c.interval === "tick";
+    const key = isSub ? coin + "|trades" : coin + "|" + hlInterval(c.interval);
+    const e = out.get(key) || { kind: isSub ? "trades" : "candle", coin, iv: isSub ? "trades" : hlInterval(c.interval), views: new Map() };
     e.views.set(K(c.symbol) + "|" + c.interval, { symbol: c.symbol, interval: c.interval });
     out.set(key, e);
   }
@@ -88,7 +108,7 @@ export function hlFollow(sink, changed){
 function subscribe(){
   for(const [key, n] of want()){
     if(st.subs.has(key)) continue;
-    const s = { ...n, pending: new Map(), timer: null, flushedAt: -Infinity, live: new Set(), tick: null };
+    const s = { ...n, pending: new Map(), pendingTrades: [], seenTids: new Set(), timer: null, flushedAt: -Infinity, live: new Set(), tick: null };
     st.subs.set(key, s);
     send(subMsg("subscribe", s));
   }
@@ -118,7 +138,7 @@ function ping(){
 }
 function drop(){
   for(const k of ["ping", "connect", "idle"]) clear(k);
-  for(const s of st.subs.values()){ clearTimeout(s.timer); s.timer = null; s.pending.clear(); s.live.clear(); s.tick = null; }
+  for(const s of st.subs.values()){ clearTimeout(s.timer); s.timer = null; s.pending.clear(); s.pendingTrades = []; s.live.clear(); s.tick = null; }
   const ws = st.sock;
   st.sock = null; st.ready = false;
   if(!ws) return;
@@ -139,12 +159,48 @@ function fail(why){
 }
 function onMessage(data){
   st.lastMsgAt = Date.now();
+  const tr = parseTrades(data);
+  if(tr){
+    const s = st.subs.get(tr.key);
+    if(!s) return;
+    for(const t of tr.trades){
+      if(t.tid != null){
+        if(s.seenTids.has(t.tid)) continue;
+        s.seenTids.add(t.tid);
+        if(s.seenTids.size > MAX_SEEN_TIDS){
+          const first = s.seenTids.values().next().value;
+          s.seenTids.delete(first);
+        }
+      }
+      s.pendingTrades.push(t);
+    }
+    if(!s.pendingTrades.length) return;
+    const wait = Math.min(SUBMIN_TICK_MS, Math.max(0, s.flushedAt + SUBMIN_TICK_MS - Date.now()));
+    if(wait <= 0){ clearTimeout(s.timer); s.timer = null; flushTrades(s); }
+    else if(s.timer == null) s.timer = setTimeout(() => { s.timer = null; flushTrades(s); }, wait);
+    return;
+  }
   const c = parseCandle(data), s = c && st.subs.get(c.key);
   if(!s) return;
   s.pending.set(c.row.ts, c.row);
   const wait = Math.min(TICK_MIN_MS, Math.max(0, s.flushedAt + TICK_MIN_MS - Date.now()));
   if(wait <= 0){ clearTimeout(s.timer); s.timer = null; flush(s); }          // (a timer a background tab holds back waits for nothing)
   else if(s.timer == null) s.timer = setTimeout(() => { s.timer = null; flush(s); }, wait);
+}
+function flushTrades(s){
+  const now = Date.now(), list = s.pendingTrades.splice(0);
+  s.flushedAt = now;
+  if(!list.length || typeof st.sink?.trades !== "function") return;
+  list.sort((a, b) => a.ts - b.ts);
+  const lastT = list[list.length - 1];
+  const tick = { price: lastT.price, ts: lastT.ts, at: now }, before = s.live.size;
+  for(const [k, v] of s.views){
+    let ok = false;
+    try{ ok = st.sink.trades(v.symbol, v.interval, list, () => { s.tick = tick; s.live.add(k); }) === true; }catch(e){ ok = false; }
+    if(!ok) s.live.delete(k);
+  }
+  if(s.live.size !== before) st.changed();
+  if(st.failures && now - st.openedAt >= HEALTHY_MS) st.failures = 0;
 }
 function flush(s){
   const now = Date.now(), rows = [...s.pending.values()].sort((a, b) => a.ts - b.ts);

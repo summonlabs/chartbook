@@ -346,10 +346,85 @@ class Hyperliquid:
         d = max([_decimals(mk.get("mark"))] + [_decimals(r.get("c")) for r in rows[-50:] if isinstance(r.get("c"), str)])
         return max(2, min(6, d))
 
+    # -- recent trades (for 1s and tick-by-tick sub-minute charts) --
+    def recent_trades(self, coin):
+        """Latest public trades for `coin`, ascending by timestamp."""
+        def make():
+            return self._post({"type": "recentTrades", "coin": coin})
+        try:
+            rows, _ = self._cached(("trades", coin), 1, make)
+        except UpstreamError:
+            return []
+        out = []
+        for r in rows if isinstance(rows, list) else []:
+            if not isinstance(r, dict):
+                continue
+            px, sz, tms = _f(r.get("px")), _f(r.get("sz")), _f(r.get("time"))
+            if px and px > 0 and tms and tms > 0:
+                out.append({"price": px, "size": max(0.0, sz or 0.0), "ts_ms": int(tms), "tid": r.get("tid")})
+        out.sort(key=lambda x: (x["ts_ms"], x["tid"] or 0))
+        return out
+
+    def _submin_chart(self, sym, mk, iv, now):
+        """Build an initial 1s or tick chart answer from Hyperliquid recentTrades (with 1m fallback)."""
+        trades = self.recent_trades(mk["coin"])
+        days, day_age = self._day_aged(mk["coin"], now)
+        hint = max([_decimals(mk.get("mark"))] + [_decimals(str(t["price"])) for t in trades[-20:]]) if trades else 2
+        hint = max(2, min(6, hint))
+        if not trades:
+            # Fallback seed from latest day price so the chart always has a valid starting point
+            last_px = _f(days[-1]["c"]) if days else _f(mk.get("mark"))
+            if last_px and last_px > 0:
+                trades = [{"price": last_px, "size": 0.0, "ts_ms": int(now * 1000), "tid": 0}]
+        extra = {
+            "dataGranularity": iv,
+            "range": "1d",
+            "validRanges": ["1d"],
+            "subMinute": True,
+            "regularMarketTime": int(trades[-1]["ts_ms"] / 1000) if trades else int(now - day_age),
+        }
+        if iv == "tick":
+            extra["isTick"] = True
+            extra["tickTimes"] = [t["ts_ms"] / 1000.0 for t in trades]
+            ts = list(range(1, len(trades) + 1))
+            q = {
+                "open": [t["price"] for t in trades],
+                "high": [t["price"] for t in trades],
+                "low": [t["price"] for t in trades],
+                "close": [t["price"] for t in trades],
+                "volume": [t["size"] for t in trades],
+            }
+        else:
+            buckets = []
+            for t in trades:
+                sec = t["ts_ms"] // 1000
+                px, sz = t["price"], t["size"]
+                if not buckets or buckets[-1][0] != sec:
+                    buckets.append([sec, px, px, px, px, sz])
+                else:
+                    b = buckets[-1]
+                    b[2] = max(b[2], px)
+                    b[3] = min(b[3], px)
+                    b[4] = px
+                    b[5] += sz
+            ts = [b[0] for b in buckets]
+            q = {
+                "open": [b[1] for b in buckets],
+                "high": [b[2] for b in buckets],
+                "low": [b[3] for b in buckets],
+                "close": [b[4] for b in buckets],
+                "volume": [b[5] for b in buckets],
+            }
+        meta = self._meta(sym, mk, now, days, hint, extra)
+        body = {"chart": {"result": [{"meta": meta, "timestamp": ts, "indicators": {"quote": [q]}}], "error": None}}
+        return Served(200, json.dumps(body).encode("utf-8"), "miss", 0.0)
+
     def chart(self, sym, iv, rng, p1, p2, now):
         mk = self.resolve(sym)
         if mk is None:
             return Served(404, error_body("not_found", f"{sym}: no Hyperliquid perpetual"), "miss", 0.0)
+        if iv in ("1s", "tick"):
+            return self._submin_chart(sym, mk, iv, now)
         hiv = HL_IV.get(iv)
         if hiv is None:
             return Served(400, error_body("bad_request", f"interval {iv}: Hyperliquid has no such candles"), "miss", 0.0)

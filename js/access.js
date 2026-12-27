@@ -14,6 +14,8 @@
    ACCESS_KEY deliberately does not start with "cd.": it is never carried over from localhost
    (carry.js), never part of the user's data document and never in a backup.
    A browser without the token gets 401 {error: "locked"}; sync.js then says how to unlock. */
+import { isLanOrigin } from "./lan-transport.js";
+
 export const ACCESS_KEY = "chartdesk.access";
 export const ACCESS_HEADER = "X-ChartDesk-Token";
 export const TICKET_PREFIX = "#cd-ticket=";
@@ -47,6 +49,7 @@ function setToken(t){ if(validToken(t)) storeHeaders[ACCESS_HEADER] = t; else de
 /** Read the stored token, and when the address carries a ticket trade it for a fresh one.
     env: {storage, hash, clearHash(), fetch}. Resolves "ticket" | "stored" | "none". Never rejects. */
 export async function unlock(env){
+  if(isLanOrigin()) return "lan";
   let stored = null;
   try{ stored = env.storage?.getItem(ACCESS_KEY) ?? null; }catch{ stored = null; }
   setToken(stored);
@@ -93,6 +96,7 @@ if(inBrowser && typeof window !== "undefined" && typeof window.addEventListener 
     ChartDesk tab in the default browser; when that is this browser, the token it gets reaches this tab too (one storage),
     which then loads afresh with the saved data. Resolves true when a tab was opened. */
 export async function askUnlock(win, env = browserEnv()){
+  if(isLanOrigin()) return false;
   win.addEventListener("storage", e => {
     if(e.key !== ACCESS_KEY || !validToken(e.newValue) || storeHeaders[ACCESS_HEADER]) return;
     try{ win.sessionStorage.removeItem(TAB_VIEW); }catch{ /* blocked */ }     // the defaults shown while locked are no choice

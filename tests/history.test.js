@@ -48,7 +48,7 @@ export default function(t){
     a.eq(chunkWindow({ symbol: "SNDKUSDC.P", interval: "1m", firstTs: now - 40 * DAY, nowS: now }).period1, now - 47 * DAY);
   });
   t.test("item 18: spans and ranges in calendar days; which interval can show which range (Yahoo's limits, at least ten bars)", a => {
-    a.eq(json(INITIAL_SPAN), json({ "1m": "2d", "5m": "10d", "15m": "20d", "30m": "30d", "60m": "6mo", "3m": "2d", "2h": "6mo", "4h": "1y", "12h": "2y", "1d": "2y", "1wk": "10y", "1mo": "max" }), "the plan's initial loads");
+    a.eq(json(INITIAL_SPAN), json({ "tick": "1d", "1s": "1d", "1m": "2d", "5m": "10d", "15m": "20d", "30m": "30d", "60m": "6mo", "3m": "2d", "2h": "6mo", "4h": "1y", "12h": "2y", "1d": "2y", "1wk": "10y", "1mo": "max" }), "the plan's initial loads");
     for(const [iv, list] of Object.entries(SPANS)) a.ok(list.includes(INITIAL_SPAN[iv]), `${iv}: its initial span is one of its spans`);
     a.near(spanDays("10d"), 14, 1e-9, "Nd counts sessions: 10 sessions are two calendar weeks"); a.near(spanDays("1mo"), 30.44, 1e-9); a.near(spanDays("2y"), 730.5, 1e-9);
     a.eq(spanDays("max"), Infinity); a.eq(spanDays("bogus"), 0);

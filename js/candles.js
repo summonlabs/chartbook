@@ -44,14 +44,17 @@ function parseRows(result, interval){
   const ts = result.timestamp || [], q = (result.indicators?.quote||[])[0] || {};
   const adj = (result.indicators?.adjclose||[])[0]?.adjclose || null;
   const daily = DAILY.includes(interval), bucketed = BUCKETED.includes(interval);
-  const offsetAt = offsetFnFor(meta, ts);
+  const isTick = interval === "tick";
+  const tickTimes = isTick && Array.isArray(meta.tickTimes) ? meta.tickTimes : null;
+  const offsetAt = isTick ? (() => 0) : offsetFnFor(meta, ts);
   const rmt = meta.regularMarketTime, lastIdx = ts.length - 1;
-  const starts = daily ? [] : partStarts(meta);          // item 38 fix round 1: the grid starts anew there
+  const starts = (daily || isTick) ? [] : partStarts(meta);          // item 38 fix round 1: the grid starts anew there
   const rmtBucket = daily ? quoteBucket(meta, offsetAt, interval) : null;
   // final audit A10: a future's evening row (the next trade date's session, under today's calendar date)
   const evening = daily && !result.eveningCut ? eveningRow(result) : null;
   const out = [], blank = new Set();
-  const timeOf = i => bucketed ? bucketStart(localDateStr(ts[i], offsetAt), interval)
+  const timeOf = i => isTick ? ts[i]
+                    : bucketed ? bucketStart(localDateStr(ts[i], offsetAt), interval)
                     : daily ? localDateStr(ts[i], offsetAt) : ts[i] + offsetAt(ts[i]);
   for(let i=0;i<ts.length;i++){
     let o=q.open?.[i], h=q.high?.[i], l=q.low?.[i], c=q.close?.[i];
@@ -70,14 +73,14 @@ function parseRows(result, interval){
     // is counted from the row before it, empty or not (at 00:00 UTC Yahoo's BTC-USD 5m range=1d answer was the 00:00 row
     // still empty and the live row at 00:00:45: with no bar before it the live row was kept as a bar of its own, beside
     // the 00:00 bar, and every later tick went to it), or from the session's start when it is the answer's first row
-    if(!daily && i === lastIdx && o === c && h === c && l === c && !(v > 0)){
+    if(!daily && !isTick && i === lastIdx && o === c && h === c && l === c && !(v > 0)){
       const step = IV_SECONDS[interval], p = out[out.length-1];
       const at = liveRowStart(i > 0 ? ts[i-1] : gridStart(meta, ts[i], step), ts[i], step, starts);
       if(at != null && p && at === p.ts){ out[out.length-1] = mergeInto(p, c, c, c, c, 0); continue; }
       if(at != null && (!p || at + offsetAt(at) > p.time)){ out.push({ ...bar(at + offsetAt(at), c, c, c, c, v, at), live: true }); continue; }
     }
     const af = daily && adj ? adjFactor(adj[i], c) : null;
-    let t = timeOf(i), rowTs = ts[i];
+    let t = timeOf(i), rowTs = isTick ? (Number.isFinite(tickTimes?.[i]) ? tickTimes[i] : ts[i]) : ts[i];
     // final audit A10: the evening row is the NEXT trade date's forming bar (TradingView's way): a D bar of that date
     // stamped at its local midnight (as Yahoo restamps the row after 00:00 New York), on W / M the trade date's bucket
     // (Sunday evening opens Monday's week, the last evening of a month the next month); the settled row of today's date

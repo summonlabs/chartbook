@@ -145,7 +145,7 @@ export const chartDiskTier = {
       whole, with `covered` false and no tail: loader.js never paints it while the span is asked, only when that
       request finds no answer (the server stopped), so a symbol seen before still displays offline. */
   async get(key, view){
-    if(!store || !view || !view.symbol) return null;
+    if(!store || !view || !view.symbol || view.interval === "1s" || view.interval === "tick") return null;
     const rec = await record(diskKey(view.symbol, view.interval, view.prepost));
     if(!rec || !rec.bars || !rec.bars.length) return null;
     const covered = coversSpan(rec.bars, view.span, view.interval, rec.atStart);
@@ -159,7 +159,7 @@ export const chartDiskTier = {
   /** A view's bars as they are on screen (switching.js cacheEntry), written soon. */
   put(entry){
     const v = entry && entry.view;
-    if(!store || !v || !v.symbol || !entry.candles || !entry.candles.length) return;
+    if(!store || !v || !v.symbol || v.interval === "1s" || v.interval === "tick" || !entry.candles || !entry.candles.length) return;
     saveLater(diskKey(v.symbol, v.interval, v.prepost), () => ({
       bars: entry.candles, meta: entry.meta, events: entry.events, dataAt: entry.dataAt, fetchedAt: entry.dataAt,
       atStart: startsData(entry.candles, v.interval, entry.meta, v.span),

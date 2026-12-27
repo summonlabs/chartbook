@@ -119,7 +119,7 @@ import { trApplies, trBar, trBars, trFactor, hasAdjustment, alignLiveFactors } f
 import { extBands, updateBands, sameBands, bandRects } from "./extended.js";
 import { chartPalette } from "./theme.js";
 import { withAlpha } from "./color.js";
-import { convertsBars, wallAt, instantOf, crossLabel, tickLabel, dayTimeTick, sameWallDay } from "./timezone.js";
+import { convertsBars, wallAt, instantOf, crossLabel, tickLabel, dayTimeTick, sameWallDay, formatTickAxis } from "./timezone.js";
 import { normLook, gridLines, watermarkText, scaleMargins, candleLook } from "./prefs.js";
 import { ivLabel } from "./state.js";
 import { alignIndex, indexAtOrBefore, quoteApplies, rsModel, rsBaseIdx, rsRebased, RS_AVG } from "./compare-model.js";   // item 20
@@ -316,7 +316,7 @@ const stepPlots = inst => linePlots(inst).filter(p => p.step);
 const priceFmt = prec => ({ type: "price", precision: prec, minMove: Math.pow(10, -prec) });
 /** Item 20: the chart type a main series is drawn with: a ratio ("AAPL/SPY") has closes only (item 25: a
     FRED series one value per date), so candles and bars are drawn as a line (the chosen type is kept for the next symbol). */
-export const drawnType = (type, symbol) => isQuoteless(symbol) && isOhlc(type) ? "line" : type;      // item 38: every type that needs open / high / low
+export const drawnType = (type, symbol, interval = "") => (isQuoteless(symbol) || interval === "tick") && isOhlc(type) ? "line" : type;      // item 38: every type that needs open / high / low
 /** Item 20: a compare line's series options (its colour: the palette's cmp[ci], item 42 tokens). */
 export function compareSeriesOptions(t, ci, sym){
   const color = (t.cmp && t.cmp[ci % t.cmp.length]) || t.line;
@@ -1596,8 +1596,20 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     return !sameWallDay(wall, wallOfBar(bars[lo]));
   }
   const makeFormatters = () => ({
-    cross: t => crossLabel(typeof t === "number" ? wallOfTime(t) : t, typeof t === "number", locale()),
+    cross: t => {
+      if(shownInterval === "tick" && typeof t === "number"){
+        const i = tIndex.get(t), b = i === undefined ? null : bars[i];
+        if(b && Number.isFinite(b.ts)) return formatTickAxis(b.ts, model.timezone, undefined, { ms: true, exchangeOffset: shownOffset });
+        return `#${Math.round(t)}`;
+      }
+      return crossLabel(typeof t === "number" ? wallOfTime(t) : t, typeof t === "number", locale());
+    },
     tick: (t, type, loc) => {
+      if(shownInterval === "tick" && typeof t === "number"){
+        const i = tIndex.get(t), b = i === undefined ? null : bars[i];
+        if(b && Number.isFinite(b.ts)) return formatTickAxis(b.ts, model.timezone, undefined, { ms: false, exchangeOffset: shownOffset });
+        return "";
+      }
       if(typeof t !== "number" || !convertsBars(model.timezone)) return null;   // Exchange, and dates: the library's own
       const wall = wallOfTime(t), lc = loc || locale();
       // fix rounds 1-2: a date tick that is not where its display date's bars begin says its time
@@ -2570,8 +2582,13 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
       last pane (the last host holds it: js/panes.js); written only when it changes. */
   let axisShown = null;
   function updateTimeAxes(){
-    const sig = String(shownIntraday);
-    if(sig !== axisShown){ axisShown = sig; main.chart.applyOptions({timeScale:{visible: true, timeVisible:shownIntraday, secondsVisible:false}}); }
+    const showSec = shownInterval === "1s" || shownInterval === "tick";
+    const sig = `${shownIntraday}|${showSec}`;
+    if(sig !== axisShown){
+      axisShown = sig;
+      main.chart.applyOptions({timeScale:{visible: true, timeVisible:shownIntraday, secondsVisible:showSec}});
+      applyTimeDisplay(true);
+    }
     updateMark();                                          // final audit A9: its owner, above the axis or not
   }
 
@@ -3408,11 +3425,11 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     setLines();
   }
   /** Item 20: the type the main series is drawn with for the bars on screen (a ratio: no candles). */
-  const effType = () => drawnType(model.type, shownSym || model.symbol);
+  const effType = () => drawnType(model.type, shownSym || model.symbol, shownInterval || model.interval);
   /** Chart-type change: swap the main series from the bars on screen; the visible range is kept
       (re-imposed at once and after two frames: the only place a series swap needs it). */
   function setType(type = model.type){
-    type = drawnType(type, shownSym || model.symbol);        // item 20
+    type = drawnType(type, shownSym || model.symbol, shownInterval || model.interval);        // item 20
     if(!main || disposed || type === mainType) return;
     const ts = main.chart.timeScale(), r = ts.getVisibleLogicalRange();
     swapMain(type, true);

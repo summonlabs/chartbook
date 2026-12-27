@@ -33,7 +33,7 @@ const chartSymbol = () => (activeChart()?.model ?? state).symbol;
 import { normPrefs, PREF_DEFAULTS } from "./prefs.js";
 import { registerSetting } from "./settings.js";
 import { setPref } from "./toolbar.js";
-import { COINBASE_WS, TICK_MIN_MS, STALL_MS, CONNECT_MS, HEALTHY_MS, OPEN_GAP_MS, SETTLE_MS, subscribeMessage, unsubscribeMessage, parseMessage, outOfOrder,
+import { COINBASE_WS, TICK_MIN_MS, SUBMIN_TICK_MS, STALL_MS, CONNECT_MS, HEALTHY_MS, OPEN_GAP_MS, SETTLE_MS, subscribeMessage, unsubscribeMessage, parseMessage, outOfOrder,
          createTickGate, reconnectDelay, streamWant, streamLine } from "./stream-model.js";
 
 import { hlFollow, hlLive, hlTick, hlView, resetHlForTests } from "./hl-stream.js";   // local: the perps' candles (Hyperliquid)
@@ -280,14 +280,15 @@ function onMessage(data){
       if(m.seq != null) st.lastSeq = m.seq;
       streamStats.ticks++;
       st.subscribed = true; clear("connectTimer");
-      st.gate.add({ price: m.price, ts: m.ts, at: now });
+      st.gate.add({ price: m.price, size: m.size || 0, tid: m.tid ?? null, ts: m.ts, at: now });
       scheduleFlush(now);
       return;
     default: return;                                             // heartbeats keep the socket alive (armStall above)
   }
 }
 function scheduleFlush(now){
-  const w = st.gate.wait(now);
+  const cap = (typeof sink?.all === "function" && (sink.all() || []).some(c => (c.interval === "1s" || c.interval === "tick") && c.symbol === st.symbol)) ? SUBMIN_TICK_MS : TICK_MIN_MS;
+  const w = Math.min(cap, st.gate.wait(now));
   if(w <= 0){ clear("flushTimer"); flush(); }                    // (a timer a background tab holds back waits for nothing)
   else if(!st.flushTimer && Number.isFinite(w)) st.flushTimer = setTimeout(() => { st.flushTimer = null; flush(); }, w);
 }

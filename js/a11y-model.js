@@ -33,7 +33,7 @@ export function tipPlacement(anchor, size, viewport, { gap = 6, margin = 8, besi
 /* ---------------- the live region ---------------- */
 const RANGE_WORDS = { "1d": "1 day", "5d": "5 days", "1mo": "1 month", "3mo": "3 months", "6mo": "6 months",
                       ytd: "year to date", "1y": "1 year", "2y": "2 years", "3y": "3 years", "5y": "5 years", "10y": "10 years", max: "all history" };
-const IV_WORDS = { "1m": "1-minute", "5m": "5-minute", "15m": "15-minute", "30m": "30-minute", "60m": "1-hour", "3m": "3-minute", "2h": "2-hour", "4h": "4-hour", "12h": "12-hour",
+const IV_WORDS = { "tick": "tick-by-tick", "1s": "1-second", "1m": "1-minute", "5m": "5-minute", "15m": "15-minute", "30m": "30-minute", "60m": "1-hour", "3m": "3-minute", "2h": "2-hour", "4h": "4-hour", "12h": "12-hour",
                    "1d": "daily", "1wk": "weekly", "1mo": "monthly" };
 /** "AAPL, daily bars, 1 year, extended hours. Last 271.23, up 1.20 (0.44%)." for a view that
     landed on screen. `q` = {price, chg} as written in the quote block (format.js), or null; the

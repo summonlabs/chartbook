@@ -107,11 +107,11 @@ function toggleLog(){
   setScaleMode(log ? "auto" : "log");
   say(log ? "Regular price scale." : "Logarithmic price scale.");
 }
-const IV_NAMES = { "1m": "1-minute bars", "5m": "5-minute bars", "15m": "15-minute bars", "30m": "30-minute bars", "60m": "1-hour bars",
+const IV_NAMES = { "tick": "Tick-by-tick", "1s": "1-second bars", "1m": "1-minute bars", "5m": "5-minute bars", "15m": "15-minute bars", "30m": "30-minute bars", "60m": "1-hour bars",
                    "3m": "3-minute bars", "2h": "2-hour bars", "4h": "4-hour bars", "12h": "12-hour bars",
                    "1d": "Daily bars", "1wk": "Weekly bars", "1mo": "Monthly bars" };
 /** The codes typed for an interval, the one shown first. */
-const IV_CODES = { "1m": ["1", "1m"], "5m": ["5", "5m"], "15m": ["15", "15m"], "30m": ["30", "30m"], "60m": ["60", "60m", "1h"],
+const IV_CODES = { "tick": [], "1s": ["1s"], "1m": ["1", "1m"], "5m": ["5", "5m"], "15m": ["15", "15m"], "30m": ["30", "30m"], "60m": ["60", "60m", "1h"],
                    "3m": ["3", "3m"], "2h": ["120", "2h"], "4h": ["240", "4h"], "12h": ["720", "12h"],   // local: TradingView's codes
                    "1d": ["D", "1D"], "1wk": ["W", "1W", "1wk"], "1mo": ["M", "1M", "1mo"] };
 

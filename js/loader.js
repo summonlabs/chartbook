@@ -61,7 +61,7 @@ import { announceSoon } from "./announce.js";
 import { syncChartEarnings } from "./chart-events.js";   // item 16: the earnings markers follow the bars on screen
 import { loadAnnouncement } from "./a11y-model.js";
 import { setStreamSink, streamFollow } from "./stream.js";                      // item 26: the Coinbase stream
-import { foldTicks, holdTicks, heldOver, overlayBar, settleClosed } from "./stream-model.js";
+import { foldTicks, foldTrades1s, foldTradesTick, MAX_SUBMIN_BARS, holdTicks, heldOver, overlayBar, settleClosed } from "./stream-model.js";
 /** Item 27 fix round 2: the failures where no answer could come (loadFailKind): the local server is not running, or it
     could not reach Yahoo Finance. A saved copy shorter than the view's span is shown then. */
 const NO_FEED = new Set(["server", "upstream"]);
@@ -1412,6 +1412,18 @@ export async function refreshLive(inst = activeChart()){
     const r = ans.data.chart?.result?.[0]; if(!r) return;
     if(ans.cache !== "stale") noteCopy(inst, null);           // final audit A7 fix round 1: a copy's failed refresh is over
     const meta = r.meta || {};
+    if(iv === "1s" || iv === "tick"){
+      sessions.noteMeta(sym, meta, answerAt(ans, Date.now()));
+      const held = heldOver(L.streamHeld, streamViewId(key), meta.regularMarketTime, Date.now());
+      if(!held && meta.regularMarketPrice > 0){
+        const cs = m.candles, prev = cs[cs.length - 1];
+        const tsVal = meta.regularMarketTime || Math.floor(Date.now() / 1000);
+        if(!prev || meta.regularMarketPrice !== prev.close || tsVal > Math.floor(prev.ts || 0)){
+          applyTicks(inst, sym, [{ price: meta.regularMarketPrice, size: 0, ts: tsVal, at: Date.now() }]);
+        }
+      }
+      return;
+    }
     // item 18: a W/M bar Yahoo's trailing row made alone takes the earlier days already asked for (no request)
     const cs = m.candles;
     // final audit A10: a coin's new day never opens with the day before's extremes (Yahoo's restamped row at 00:00 UTC);
@@ -1526,21 +1538,30 @@ export function applyTicks(inst, sym, ticks, placed = null){
   const key = viewKey(m), k = String(sym ?? "").toUpperCase();
   if(!liveMergeAllowed(m, key) || String(key.sym).toUpperCase() !== k || String(m.meta.symbol ?? "").toUpperCase() !== k) return false;
   const t0 = performance.now(), cs = m.candles, n0 = cs.length;
-  const { bars, last } = foldTicks(cs[n0 - 1], ticks, key.iv, m.meta);
+  const subMin = key.iv === "1s" || key.iv === "tick";
+  const { bars, last } = key.iv === "tick"
+    ? foldTradesTick(cs[n0 - 1], ticks)
+    : key.iv === "1s"
+      ? foldTrades1s(cs[n0 - 1], ticks, m.meta)
+      : foldTicks(cs[n0 - 1], ticks, key.iv, m.meta);
   if(!bars.length || !last) return false;
   // the header's price and its time (headerFigures: the newer of the meta's and the held quote's)
   m.meta.regularMarketPrice = last.price;
   m.meta.regularMarketTime = Math.floor(last.ts);
   const putOn = mergeLive(cs, bars);
+  if(subMin && cs.length > MAX_SUBMIN_BARS) cs.splice(0, cs.length - MAX_SUBMIN_BARS);
   // fix round 1: a bar the trades closed (the one before, and any they opened and closed in this batch) is not
   // Yahoo's own row of it yet: `live` until Yahoo's answer taken after its end replaced it (refreshLive,
   // stream-model.js settleClosed), so item 27's record never takes it for final meanwhile (bar-store-model.js formingFrom)
-  for(let i = Math.max(0, n0 - 1); i < cs.length - 1; i++) if(!cs[i].live) cs[i] = { ...cs[i], live: true };
+  if(!subMin){
+    for(let i = Math.max(0, n0 - 1); i < cs.length - 1; i++) if(!cs[i].live) cs[i] = { ...cs[i], live: true };
+  }
   return ticked(inst, key, putOn, bars, last, placed, n0, t0);
 }
 /** The end of a stream's tick, Coinbase's or Hyperliquid's: the merged bars `putOn` drawn, the figures that follow. */
 function ticked(inst, key, putOn, bars, last, placed, n0, t0){
   const L = my(inst), cs = inst.model.candles, active = isActive(inst);
+  const subMin = key.iv === "1s" || key.iv === "tick";
   inst.view.tickBars(putOn);                                // update() on every series, indicator tails only
   L.streamHeld = holdTicks(L.streamHeld, streamViewId(key), bars, last);
   if(typeof placed === "function") placed(last);
@@ -1555,8 +1576,17 @@ function ticked(inst, key, putOn, bars, last, placed, n0, t0){
   streamTickStats.count++; streamTickStats.last = ms; streamTickStats.sum += ms; if(ms > streamTickStats.max) streamTickStats.max = ms;
   streamTickStats.bars += bars.length; streamTickStats.opened += cs.length - n0;
   const since = Date.now() - L.liveSavedAt;
-  if(cs.length > n0 && (since >= LIVE_SAVE_MS || since < 0)) persistShown(inst);   // item 27, as a poll's new bars
+  if(!subMin && cs.length > n0 && (since >= LIVE_SAVE_MS || since < 0)) persistShown(inst);   // item 27, as a poll's new bars
   return true;
+}
+/** Local: Hyperliquid raw trades ([{price, size, ts (float s), tid}]) onto a 1s or tick chart. */
+export function applyTrades(inst, sym, interval, trades, placed = null){
+  const m = inst.model;
+  if(!m.candles.length || !inst.view.hasChart() || !m.meta) return false;
+  const key = viewKey(m), k = String(sym ?? "").toUpperCase();
+  if(key.iv !== interval || (interval !== "1s" && interval !== "tick")) return false;
+  if(!liveMergeAllowed(m, key) || String(key.sym).toUpperCase() !== k || String(m.meta.symbol ?? "").toUpperCase() !== k) return false;
+  return applyTicks(inst, sym, trades, placed);
 }
 /** Local: Hyperliquid's candles `rows` ([{ts, open, high, low, close, volume}], ascending, the last one forming) of `sym` at
     `interval` onto chart `inst` (js/hl-stream.js). They are the bars themselves, volume included, so they replace what
@@ -1589,6 +1619,12 @@ export const streamSink = {
   bars(sym, interval, rows, tick, placed = null){
     let ok = false;
     for(const inst of chartsShowing(sym)) if(inst.model.interval === interval && applyHlBars(inst, sym, interval, rows, tick, ok ? null : placed)) ok = true;
+    return ok;
+  },
+  /** Local: js/hl-stream.js's trades, onto every 1s or tick chart showing that symbol. */
+  trades(sym, interval, list, placed = null){
+    let ok = false;
+    for(const inst of chartsShowing(sym)) if(inst.model.interval === interval && applyTrades(inst, sym, interval, list, ok ? null : placed)) ok = true;
     return ok;
   },
   shown(){ const inst = activeChart(), m = inst?.model; return m ? { meta: m.meta, hasBars: m.candles.length > 0 && inst.view.hasChart() } : { meta: null, hasBars: false }; },

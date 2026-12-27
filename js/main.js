@@ -6,6 +6,7 @@
    drawn; changes made in another tab or browser arrive through applyRemote().
    ================================================================ */
 import { carryResult } from "./carry-boot.js";   // keep FIRST: runs before anything reads storage
+import "./lan-transport.js";                      // local: sealed X25519 + ChaCha20-Poly1305 LAN tunnel (no-op on 127.0.0.1)
 import "./access.js";                             // security pass: trade the launcher's ticket for the access token, early
 import "./custom-indicators.js";                  // local: the user's own indicators, before any layout is restored
 import { canRunApp } from "./boot-gate.js";
@@ -67,6 +68,7 @@ import { initNews, newsMarkersChanged } from "./news.js";              // item 2
 import { initInsights, levelsChanged } from "./insights.js";          // item 23
 import { initOptions } from "./options.js";                           // item 24
 import { initOptLab, isOptLabFullscreen, handleOptLabEscape } from "./optlab.js";                             // local: OptionStrat / OPC visualizer & optimizer
+import { initLanUi } from "./lan-ui.js";                                                                      // local: PC-side Remote access (OTP + QR)
 import { initMarketStrip } from "./market-strip.js";                // item 22
 import { initMarkets } from "./markets.js";                          // item 22
 import { initPortfolio, portfolioRemote, isPortfolioDialogOpen } from "./portfolio.js";   // item 28
@@ -357,6 +359,7 @@ async function boot(){
   initInsights();                       // item 23: the Details tab's Technical outlook; Auto levels / Analyst targets lines
   initOptions();                        // item 24: the Details tab's Options section, the implied move's band
   initOptLab();                         // local: Options Lab right-rail tab, drawer & optimizer
+  initLanUi();                          // local: PC-side Remote access (Settings > Remote access + knock card)
   initPerformance();                    // item 14: the Performance tab (order 20) and its Settings > Data rows
   initFinancials();                     // item 15: the Financials tab (order 30; stocks only)
   initChartEvents();                    // item 16: the earnings markers follow the summaries and quotes

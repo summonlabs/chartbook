@@ -16,10 +16,12 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -49,26 +51,53 @@ static class ChartDeskLauncher
         small = LoadImage(IntPtr.Zero, ico, 1, 16, 16, 0x10);
 
         string data = Path.Combine(here, "userdata");
-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--userdata") data = Path.GetFullPath(args[i + 1]);
+        bool attach = false;
+        var fwd = new List<string>();
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--attach") { attach = true; continue; }
+            fwd.Add(args[i]);
+            if (args[i] == "--userdata" && i + 1 < args.Length) { data = Path.GetFullPath(args[i + 1]); fwd.Add(args[++i]); }
+            else if (args[i] == "--port" && i + 1 < args.Length) { int.TryParse(args[i + 1], out port); fwd.Add(args[++i]); }
+        }
         placeFile = Path.Combine(data, "window.txt");
+        titleFile = Path.Combine(data, "title.txt");
         dataFile = Path.Combine(data, "userdata.json");
-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--port") int.TryParse(args[i + 1], out port);
-        extra = string.Join(" ", args.Select(Quote));
-        // in the tray already: that one opens the window
+        extra = string.Join(" ", fwd.Select(Quote));
+        // in the tray already: that one opens the window (unless --attach explicitly replaces helper)
         openName = "Local\\ChartDesk.open." + port + "." + data.ToLowerInvariant().Replace('\\', '/');
-        EventWaitHandle there;
-        if (EventWaitHandle.TryOpenExisting(openName, out there)) { there.Set(); there.Dispose(); return 0; }
+        if (!attach)
+        {
+            EventWaitHandle there;
+            if (EventWaitHandle.TryOpenExisting(openName, out there)) { there.Set(); there.Dispose(); return 0; }
+        }
 
         // heard from its first moment: the window is there some 50 ms before it is shown
         hook = OnWindowEvent;
-        foreach (uint e in new uint[] { EVENT_SHOW, EVENT_NAME }) SetWinEventHook(e, e, IntPtr.Zero, hook, 0, 0, 0);
+        foreach (uint e in new uint[] { EVENT_FOREGROUND, EVENT_MIN_START, EVENT_MIN_END, EVENT_SHOW, EVENT_HIDE, EVENT_LOCATION, EVENT_NAME })
+            SetWinEventHook(e, e, IntPtr.Zero, hook, 0, 0, 0);
 
-        if (!OpenWindow()) return 1;
-        var timer = new System.Windows.Forms.Timer { Interval = 500 };
+        overlay = new TitleOverlay();
+        if (attach)
+        {
+            hwnd = ChartDeskWindows().FirstOrDefault();
+            if (hwnd != IntPtr.Zero)
+            {
+                opening = false; shown = true;
+                Tag(hwnd, exe);
+                SetIcons();
+                overlay.Seed(false);
+                SyncOverlay();
+            }
+            else if (!OpenWindow()) return 1;
+        }
+        else if (!OpenWindow()) return 1;
+        var timer = new System.Windows.Forms.Timer { Interval = 200 };
         timer.Tick += (o, e) => Tick();
         timer.Start();
         Application.Run();
         GC.KeepAlive(hook);
+        if (overlay != null) { overlay.Dispose(); overlay = null; }
         if (tray != null) tray.Dispose();
         if (asked != null) asked.Dispose();
         return 0;
@@ -131,6 +160,7 @@ static class ChartDeskLauncher
     }
     static void EnterTray()
     {
+        if (overlay != null) overlay.HideOverlay();
         hwnd = IntPtr.Zero; opening = false; looks = 0;
         bool first = tray == null;
         if (first)
@@ -157,31 +187,49 @@ static class ChartDeskLauncher
     }
 
     static HashSet<IntPtr> before;
-    static string exe, placeFile;
+    static string exe, placeFile, titleFile;
     static IntPtr big, small, hwnd = IntPtr.Zero;
     static DateTime deadline;
     static Place saved, last;
     static bool shown;
     static WinEventProc hook;
+    static TitleOverlay overlay;
+
+    static void SyncOverlay()
+    {
+        if (overlay != null) overlay.Sync(hwnd, dataFile);
+    }
 
     /// The new app window, from its creation on: named "127.0.0.1_/" (the browser's name for an app window of this
-    /// address) until its page has a title. Put in its place while still hidden; maximised as it is shown.
+    /// address) or by its page's title. Put in its place while still hidden; maximised as it is shown.
     static void OnWindowEvent(IntPtr hk, uint ev, IntPtr h, int obj, int child, uint thread, uint time)
     {
-        if (obj != 0 || !opening || (hwnd != IntPtr.Zero && h != hwnd)) return;
+        if (obj != 0 || child != 0) return;
+        if (hwnd != IntPtr.Zero && (h == hwnd || ev == EVENT_FOREGROUND))
+        {
+            if (shown) SyncOverlay();
+            if (!opening) return;
+        }
+        if (!opening || (hwnd != IntPtr.Zero && h != hwnd)) return;
+        bool up = ev == EVENT_SHOW;
         if (hwnd == IntPtr.Zero)
         {
-            if (before.Contains(h) || ClassOf(h) != "Chrome_WidgetWin_1" || !TitleOf(h).StartsWith("127.0.0.1_/")) return;
+            if (before.Contains(h) || ClassOf(h) != "Chrome_WidgetWin_1") return;
+            string t = TitleOf(h);
+            if (!t.StartsWith("127.0.0.1_/") && !IsAppTitle(t)) return;
             hwnd = h;
             if (saved != null) saved.Move(h);       // first: the browser answers once the window is up, a blink later
             Tag(h, exe);
             SetIcons();
+            overlay.Seed(true);
+            up |= IsWindowVisible(h);               // named after it was shown: no EVENT_SHOW is left to wait for
         }
-        if (ev == EVENT_SHOW && !shown)
+        if (up && !shown)
         {
-            shown = true;
+            shown = true; opening = false;
             LeaveTray();
             if (saved != null) saved.Finish(h);
+            SyncOverlay();
         }
     }
 
@@ -189,8 +237,9 @@ static class ChartDeskLauncher
     {
         if (hwnd == IntPtr.Zero && !opening)
         {
+            if (overlay != null) overlay.HideOverlay();
             if (asked != null && asked.WaitOne(0)) { Reopen(); return; }
-            if (++looks % 10 == 0 && !ServerUp()) Application.Exit();       // stopped from a browser tab
+            if (++looks % 25 == 0 && !ServerUp()) Application.Exit();       // stopped from a browser tab
             return;
         }
         if (hwnd == IntPtr.Zero)
@@ -199,15 +248,328 @@ static class ChartDeskLauncher
             hwnd = ChartDeskWindows().FirstOrDefault(h => !before.Contains(h));
             if (hwnd == IntPtr.Zero) { if (DateTime.UtcNow > deadline) { if (tray != null) EnterTray(); else Application.Exit(); } return; }
             Tag(hwnd, exe);
-            shown = true;
+            overlay.Seed(true);
+            shown = true; opening = false;
             LeaveTray();
             if (saved != null) { saved.Move(hwnd); saved.Finish(hwnd); }
         }
-        if (!IsWindow(hwnd)) { if (TrayWanted() && ServerUp()) EnterTray(); else Application.Exit(); return; }
+        if (!IsWindow(hwnd))
+        {
+            if (overlay != null) overlay.HideOverlay();
+            if (TrayWanted() && ServerUp()) EnterTray(); else Application.Exit();
+            return;
+        }
         SetIcons();
         if (!shown) return;
+        SyncOverlay();
         var p = Place.Of(hwnd);
         if (p != null && (last == null || p.ToString() != last.ToString())) { last = p; p.Write(placeFile); }
+    }
+
+    // ---- owned, click-through caption overlay so ▲ +0.01% / ▼ -0.01% / ■ 0.00% render in real scheme colors ----
+    sealed class TitleOverlay : Form
+    {
+        static readonly Regex TitleRe = new Regex(@"^(.*?)([▲▼■](?:\s*[+\-]?\d+(?:\.\d+)?%)?)(.*)$", RegexOptions.Compiled);
+        static readonly Color DarkTextActive = Color.White;
+        static readonly Color DarkTextInactive = Color.FromArgb(0xA8, 0xAD, 0xB8);
+        static readonly Color LightTextActive = Color.FromArgb(0x17, 0x18, 0x1C);
+        static readonly Color LightTextInactive = Color.FromArgb(0x6B, 0x72, 0x80);
+
+        IntPtr ownerHwnd = IntPtr.Zero;
+        bool visibleNow = false;
+        int lastX, lastY, lastW, lastH;
+        string lastTitle = "", prefix = "", accent = "", suffix = "";
+        string theme = "dark", scheme = "green-red";
+        DateTime lastSettingsStamp = DateTime.MinValue;
+        Color activeBg = Color.Black, inactiveBg = Color.Black;
+        bool hasActiveBg = false, hasInactiveBg = false;
+        Color curBg = Color.Black, curBase = Color.White, curAccent = Color.White;
+        uint curDpi = 96;
+        Font cachedFont;
+        uint fontDpi = 0;
+
+        // the last quote title (title.txt), drawn while a new window's own title is still a placeholder
+        static readonly Regex PendingRe = new Regex(@"^(?:127\.0\.0\.1_/.*|(?:\S+ · )?ChartDesk)$", RegexOptions.Compiled);
+        const int SeedSeconds = 6, UnpaintedMs = 250;
+        string seedTitle, savedTitle;
+        DateTime seedUntil, sampleFrom;
+
+        /// A window was just found: its placeholder title shows the last quote title for at most SeedSeconds.
+        /// `fresh`: it has not painted its title bar yet, so the colour there is not sampled at first.
+        public void Seed(bool fresh)
+        {
+            seedTitle = null;
+            try
+            {
+                string t = File.ReadAllText(titleFile, Encoding.UTF8).Trim();
+                if (TitleRe.IsMatch(t) && IsAppTitle(t)) seedTitle = savedTitle = t;
+            }
+            catch { }
+            var now = DateTime.UtcNow;
+            seedUntil = now.AddSeconds(SeedSeconds);
+            sampleFrom = fresh ? now.AddMilliseconds(UnpaintedMs) : now;
+        }
+
+        static void SaveTitle(string t)
+        {
+            try { Directory.CreateDirectory(Path.GetDirectoryName(titleFile)); File.WriteAllText(titleFile, t); } catch { }
+        }
+
+        public TitleOverlay()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            DoubleBuffered = true;
+            AutoScaleMode = AutoScaleMode.None;
+            BackColor = Color.Black;
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.Style |= unchecked((int)0x80000000) /*WS_POPUP*/;
+                cp.ExStyle |= 0x08000000 /*WS_EX_NOACTIVATE*/
+                            | 0x00000080 /*WS_EX_TOOLWINDOW*/
+                            | 0x00000020 /*WS_EX_TRANSPARENT*/
+                            | 0x00080000 /*WS_EX_LAYERED*/;
+                return cp;
+            }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            SetLayeredWindowAttributes(Handle, 0, 255, 2 /*LWA_ALPHA*/);
+            try
+            {
+                int ncrp = 1 /*DWMNCRP_DISABLED*/;
+                DwmSetWindowAttribute(Handle, 2, ref ncrp, 4);
+                int corner = 1 /*DWMWCP_DONOTROUND*/;
+                DwmSetWindowAttribute(Handle, 33, ref corner, 4);
+            }
+            catch { }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0084 /*WM_NCHITTEST*/) { m.Result = (IntPtr)(-1) /*HTTRANSPARENT*/; return; }
+            if (m.Msg == 0x0021 /*WM_MOUSEACTIVATE*/) { m.Result = (IntPtr)3 /*MA_NOACTIVATE*/; return; }
+            base.WndProc(ref m);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && cachedFont != null) { cachedFont.Dispose(); cachedFont = null; }
+            base.Dispose(disposing);
+        }
+
+        public void HideOverlay()
+        {
+            if (!visibleNow) return;
+            visibleNow = false;
+            if (IsHandleCreated) ShowWindow(Handle, 0 /*SW_HIDE*/);
+        }
+
+        void RefreshPrefs(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            try
+            {
+                if (!File.Exists(path)) return;
+                var wt = File.GetLastWriteTimeUtc(path);
+                if (wt == lastSettingsStamp) return;
+                lastSettingsStamp = wt;
+                string json = File.ReadAllText(path, Encoding.UTF8);
+                var tm = Regex.Match(json, "\"theme\"\\s*:\\s*\"([a-z]+)\"");
+                if (tm.Success) theme = tm.Groups[1].Value;
+                var sm = Regex.Match(json, "\"scheme\"\\s*:\\s*\"([a-z\\-]+)\"");
+                if (sm.Success) scheme = sm.Groups[1].Value;
+            }
+            catch { }
+        }
+
+        static Color AccentFor(string glyph, string th, string sch, bool darkBg)
+        {
+            if (glyph.StartsWith("■")) return darkBg ? Color.White : LightTextActive;
+            bool up = glyph.StartsWith("▲");
+            if (sch == "blue-orange")
+            {
+                if (up) return darkBg ? Color.FromArgb(0x5A, 0xA9, 0xE6) : Color.FromArgb(0x0F, 0x56, 0xA8);
+                return darkBg ? Color.FromArgb(0xFF, 0xA6, 0x4D) : Color.FromArgb(0xC2, 0x5E, 0x00);
+            }
+            if (sch == "mono")
+            {
+                if (up) return darkBg ? Color.White : LightTextActive;
+                return darkBg ? Color.FromArgb(0x9D, 0xA1, 0xAC) : Color.FromArgb(0x55, 0x58, 0x5F);
+            }
+            if (up) return darkBg ? (th == "gold" ? Color.FromArgb(0x3F, 0xB2, 0x7F) : Color.FromArgb(0x2B, 0xBB, 0xAD))
+                                  : Color.FromArgb(0x00, 0x6B, 0x5E);
+            return darkBg ? (th == "gold" ? Color.FromArgb(0xEF, 0x7A, 0x66) : Color.FromArgb(0xF8, 0x7C, 0x79))
+                          : Color.FromArgb(0xB7, 0x1C, 0x1C);
+        }
+
+        public void Sync(IntPtr target, string settingsPath)
+        {
+            if (target == IntPtr.Zero || !IsWindow(target) || !IsWindowVisible(target) || IsIconic(target))
+            {
+                HideOverlay();
+                return;
+            }
+            string title = TitleOf(target);
+            var m = TitleRe.Match(title);
+            if (m.Success)
+            {
+                seedTitle = null;
+                if (title != savedTitle && IsAppTitle(title)) { savedTitle = title; SaveTitle(title); }
+            }
+            else if (seedTitle != null)
+            {
+                if (DateTime.UtcNow < seedUntil && PendingRe.IsMatch(title)) { title = seedTitle; m = TitleRe.Match(title); }
+                else seedTitle = null;
+            }
+            if (!m.Success)
+            {
+                HideOverlay();
+                return;
+            }
+
+            RECT ef;
+            if (DwmGetWindowAttribute(target, 9 /*DWMWA_EXTENDED_FRAME_BOUNDS*/, out ef, Marshal.SizeOf(typeof(RECT))) != 0)
+            {
+                if (!GetWindowRect(target, out ef)) { HideOverlay(); return; }
+            }
+
+            bool hasChild = false;
+            RECT cr = new RECT();
+            EnumChildWindows(target, (ch, l) =>
+            {
+                if (ClassOf(ch) == "Chrome_RenderWidgetHostHWND")
+                {
+                    if (GetWindowRect(ch, out cr) && cr.T > ef.T) hasChild = true;
+                    return false;
+                }
+                return true;
+            }, IntPtr.Zero);
+
+            uint dpi = 96;
+            try { uint d = GetDpiForWindow(target); if (d >= 72) dpi = d; } catch { }
+            double scale = dpi / 96.0;
+            int topInset = IsZoomed(target) ? 0 : 2;
+            int titleTop = ef.T + topInset;
+            int titleBot = hasChild ? cr.T : (ef.T + (int)Math.Round(30 * scale));
+            int titleH = titleBot - titleTop;
+            if (titleH < 18) { HideOverlay(); return; }
+
+            int leftPad = (int)Math.Round(25 * scale);
+            int rightPad = (int)Math.Round(215 * scale);
+            int x = ef.L + leftPad;
+            int y = titleTop;
+            int w = (ef.R - rightPad) - x;
+            int h = titleH;
+            if (w < 60) { HideOverlay(); return; }
+
+            RefreshPrefs(settingsPath);
+            bool active = GetForegroundWindow() == target;
+            int sx = ef.L + (int)Math.Round(22 * scale);
+            int sy = titleTop + 3;
+            try
+            {
+                IntPtr wp = DateTime.UtcNow < sampleFrom ? IntPtr.Zero : WindowFromPoint(new POINT { X = sx, Y = sy });
+                if (wp != IntPtr.Zero && GetAncestor(wp, 2 /*GA_ROOT*/) == target)
+                {
+                    IntPtr hdc = GetDC(IntPtr.Zero);
+                    if (hdc != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            uint c = GetPixel(hdc, sx, sy);
+                            if (c != 0xFFFFFFFFu)
+                            {
+                                var sampled = Color.FromArgb((int)(c & 0xFF), (int)((c >> 8) & 0xFF), (int)((c >> 16) & 0xFF));
+                                if (active) { activeBg = sampled; hasActiveBg = true; }
+                                else { inactiveBg = sampled; hasInactiveBg = true; }
+                            }
+                        }
+                        finally { ReleaseDC(IntPtr.Zero, hdc); }
+                    }
+                }
+            }
+            catch { }
+
+            Color fallback = theme == "light" ? Color.FromArgb(0xF8, 0xF8, 0xF6) : Color.Black;
+            Color bg = active ? (hasActiveBg ? activeBg : fallback) : (hasInactiveBg ? inactiveBg : fallback);
+            bool darkBg = (0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B) < 128.0;
+            Color baseCol = darkBg ? (active ? DarkTextActive : DarkTextInactive)
+                                   : (active ? LightTextActive : LightTextInactive);
+            Color accCol = AccentFor(m.Groups[2].Value, theme, scheme, darkBg);
+
+            bool repaint = title != lastTitle || bg != curBg || baseCol != curBase || accCol != curAccent || dpi != curDpi;
+            bool move = !visibleNow || x != lastX || y != lastY || w != lastW || h != lastH;
+
+            lastTitle = title;
+            prefix = m.Groups[1].Value;
+            accent = m.Groups[2].Value;
+            suffix = m.Groups[3].Value;
+            curBg = bg; curBase = baseCol; curAccent = accCol; curDpi = dpi;
+
+            if (!IsHandleCreated) CreateHandle();
+            if (ownerHwnd != target)
+            {
+                ownerHwnd = target;
+                SetOwnerWindow(Handle, target);
+            }
+            IntPtr prev = GetWindow(target, 3 /*GW_HWNDPREV*/);
+            bool needZ = prev != Handle;
+            if (move || needZ)
+            {
+                lastX = x; lastY = y; lastW = w; lastH = h;
+                visibleNow = true;
+                if (needZ)
+                    SetWindowPos(Handle, prev, x, y, w, h, 0x0010 /*SWP_NOACTIVATE*/ | 0x0040 /*SWP_SHOWWINDOW*/);
+                else
+                    SetWindowPos(Handle, IntPtr.Zero, x, y, w, h, 0x0010 /*SWP_NOACTIVATE*/ | 0x0004 /*SWP_NOZORDER*/ | 0x0040 /*SWP_SHOWWINDOW*/);
+                Invalidate();
+            }
+            else if (repaint)
+            {
+                Invalidate();
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            using (var br = new SolidBrush(curBg)) g.FillRectangle(br, ClientRectangle);
+            if (cachedFont == null || fontDpi != curDpi)
+            {
+                if (cachedFont != null) cachedFont.Dispose();
+                cachedFont = new Font("Segoe UI", (float)(12.0 * curDpi / 96.0), FontStyle.Regular, GraphicsUnit.Pixel);
+                fontDpi = curDpi;
+            }
+            var flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+            int cx = (int)Math.Round(2.0 * curDpi / 96.0);
+            if (prefix.Length > 0)
+            {
+                int pw = TextRenderer.MeasureText(g, prefix, cachedFont, new Size(int.MaxValue, Height), flags).Width;
+                TextRenderer.DrawText(g, prefix, cachedFont, new Rectangle(cx, 0, pw + 2, Height), curBase, flags);
+                cx += pw;
+            }
+            if (accent.Length > 0)
+            {
+                int aw = TextRenderer.MeasureText(g, accent, cachedFont, new Size(int.MaxValue, Height), flags).Width;
+                TextRenderer.DrawText(g, accent, cachedFont, new Rectangle(cx, 0, aw + 2, Height), curAccent, flags);
+                cx += aw;
+            }
+            if (suffix.Length > 0 && cx < Width - 4)
+            {
+                TextRenderer.DrawText(g, suffix, cachedFont, new Rectangle(cx, 0, Math.Max(0, Width - cx - 4), Height), curBase, flags | TextFormatFlags.EndEllipsis);
+            }
+        }
     }
 
     static void SetIcons()
@@ -304,12 +666,12 @@ static class ChartDeskLauncher
         {
             if (!IsWindowVisible(h) || ClassOf(h) != "Chrome_WidgetWin_1") return true;
             string t = TitleOf(h);
-            if (t.EndsWith("ChartDesk") && !t.Contains("Microsoft") && !t.Contains("Google Chrome"))
-                found.Add(h);
+            if (IsAppTitle(t)) found.Add(h);
             return true;
         }, IntPtr.Zero);
         return found;
     }
+    static bool IsAppTitle(string t) { return t.EndsWith("ChartDesk") && !t.Contains("Microsoft") && !t.Contains("Google Chrome"); }
 
     // ---- window identity (AppUserModelID and its relaunch properties) ----
     static void Tag(IntPtr hwnd, string exe)
@@ -350,9 +712,30 @@ static class ChartDeskLauncher
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
-    const uint EVENT_SHOW = 0x8002, EVENT_NAME = 0x800C;
+    const uint EVENT_FOREGROUND = 0x0003, EVENT_MIN_START = 0x0016, EVENT_MIN_END = 0x0017;
+    const uint EVENT_SHOW = 0x8002, EVENT_HIDE = 0x8003, EVENT_LOCATION = 0x800B, EVENT_NAME = 0x800C;
     delegate void WinEventProc(IntPtr hk, uint ev, IntPtr h, int obj, int child, uint thread, uint time);
     [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc f, uint pid, uint tid, uint flags);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr hdc);
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint crKey, byte alpha, uint flags);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern IntPtr SetWindowLong32(IntPtr h, int idx, IntPtr val);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLong64(IntPtr h, int idx, IntPtr val);
+    static void SetOwnerWindow(IntPtr child, IntPtr owner)
+    {
+        if (IntPtr.Size == 8) SetWindowLong64(child, -8 /*GWLP_HWNDPARENT*/, owner);
+        else SetWindowLong32(child, -8 /*GWLP_HWNDPARENT*/, owner);
+    }
+    [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr hdc, int x, int y);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int sz);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int sz);
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);

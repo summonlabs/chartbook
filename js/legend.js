@@ -353,7 +353,7 @@ function renderAt(inst, i, bar){
   // item 17: the first bar's change is against the range's previous close on the drawn basis
   // item 36 part 2: an indicator with no tracker (the volume profile) gives its readout through canvasValues
   const r = legendReadout(bar, i > 0 ? view.barAt(i - 1) : null, i, m.meta, layout, key => view.values(key) ?? (canvasValues ? canvasValues(inst, key) : null),
-                          i === 0 && bar ? view.factorAt(bar.time) : 1, b => barTimeText(b, m.timezone), i >= 0 ? view.drawnBar(i) : null);
+                          i === 0 && bar ? view.factorAt(bar.time) : 1, b => barTimeText(b, m.timezone, undefined, m.interval), i >= 0 ? view.drawnBar(i) : null);
   if(compareRows) compareRows(inst, i);                 // item 20: the compare rows at the same bar
   if(!r){ renderRowState(inst, rows.list.length); putClass(ohlc.box, "lg-line off"); return; }
   putClass(ohlc.box, "lg-line");                       // item 43: the line's backing

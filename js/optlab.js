@@ -4,20 +4,23 @@
    - Bottom drawer mode with freely resizable options table grip (220px..1600px, dblclick resets)
    - Dedicated In-App Fullscreen Studio mode (#optlabFs, Alt+Shift+O) with pinned header/rail/scenario
      bar, live ticker search overlay, Split-view draggable vertical divider, and full-height canvas
-   - Unified Build / Optimizer / Saved views with live chart sync (optlabTick) */
+   - Unified Build / Optimizer / Flow / Saved views with live chart sync (optlabTick) */
 import { toast } from "./dom.js";
 import { getDoc, commit, onRemoteChange } from "./sync.js";
 import { openDrawer, closeDrawer, drawerOpen } from "./drawer.js";
 import { registerSidebarTab } from "./sidebar.js";
 import { showChartView } from "./layout.js";
 import { openSearch } from "./search.js";
-import { fetchOptions, fetchQuote, isAbortError } from "./api.js";
+import { fetchOptions, fetchQuote, isAbortError, abortChannel } from "./api.js";
+import { flatSymbols } from "./userdata.js";
+import { activeOf } from "./watchlists-model.js";
+import { expired } from "./options-model.js";
 import { activeChart } from "./chart-instance.js";
 import { heldQuote } from "./quote-store.js";
 import { levelsChanged } from "./insights.js";
 import { setSymbol } from "./loader.js";
 import { setOptLabOpener } from "./options.js";
-import { fmtPrice, fmtPct, fmtDay, pricePrec, DASH } from "./format.js";
+import { fmtPrice, fmtPct, fmtDay, fmtBig, fmtInt, pricePrec, DASH } from "./format.js";
 import { downloadBlob } from "./screenshot.js";
 import {
   DEFAULT_RATE,
@@ -49,10 +52,11 @@ import {
   exportMatrixCsv,
   expiryClose,
 } from "./optlab-model.js";
-import { SENTIMENTS, recommendStrategies } from "./optlab-optimizer.js";
+import { SENTIMENTS, defaultSentimentTarget, formatOptMovePct, recommendStrategies } from "./optlab-optimizer.js";
 import { renderPayoffChart, renderMiniPayoffSvg, renderRecCardChart } from "./optlab-chart.js";
 import { renderHeatmap } from "./optlab-heatmap.js";
 import { renderStrikeRail, renderMonthExpiryBar, closeLegPopover } from "./optlab-rail.js";
+import { analyzeChainFlow, filterFlowRows, radarSymbols } from "./optlab-flow.js";
 
 const ID = "optlab";
 const CHAIN_TTL_MS = 60000;
@@ -77,6 +81,8 @@ const btn = (cls, text, onClick, title = "") => {
 let started = false;
 let sideTab = null, sideEl = null, sideGroup = "bullish";
 let drawerApi = null, fsEl = null, viewCtx = null; // viewCtx: active mounted drawer or fullscreen DOM
+const PAGES = [["build", "Build"], ["optimizer", "Optimizer"], ["flow", "Flow"], ["saved", "Saved"]];
+const isPage = p => PAGES.some(x => x[0] === p);
 let page = "build";
 let prefs = cleanOptLabPrefs(null);
 let labSym = null, seenChartSym = null, lastLiveSpot = null, tickThrottle = 0;
@@ -93,6 +99,8 @@ let paintFrame = 0, visFrame = 0, chartRO = null;
 let optState = {
   sentiment: "bullish",
   targetPrice: null,
+  expectedMove: null,
+  manualTarget: false,
   expiry: null,
   budget: "",
   balance: 0.5, // 0 = Max Return .. 1 = Max Chance
@@ -293,6 +301,8 @@ function syncSymbol(sym, { forceBuild = false } = {}){
     ivShift = 0;
     dateFrac = 0;
     optState.targetPrice = null;
+    optState.expectedMove = null;
+    optState.manualTarget = false;
     optState.results = [];
     if(forceBuild || !strategy || strategy.symbol !== next) strategy = null;
   }
@@ -431,7 +441,7 @@ export function openOptLab(p = null, opts = {}){
   askRate();
   if(opts.symbol) syncSymbol(opts.symbol);
   else if(!labSym) syncSymbol(chartSymbol());
-  if(p === "build" || p === "optimizer" || p === "saved") page = p;
+  if(isPage(p)) page = p;
   if(isOptLabFullscreen()) closeOptLabFullscreen();
   if(isOptLabOpen()){ paintView(); return; }
   showChartView();
@@ -442,7 +452,7 @@ export function openOptLab(p = null, opts = {}){
     onClose: () => {
       closeLegPopover();
       drawerApi = null;
-      if(viewCtx && !viewCtx.isFs){ cleanupChartRO(); viewCtx = null; savePopOpen = false; addPopOpen = false; morePopOpen = false; }
+      if(viewCtx && !viewCtx.isFs){ stopFlow(); cleanupChartRO(); viewCtx = null; savePopOpen = false; addPopOpen = false; morePopOpen = false; }
     },
   });
   paintView();
@@ -451,7 +461,7 @@ export function openOptLabFullscreen(p = null, opts = {}){
   askRate();
   if(opts.symbol) syncSymbol(opts.symbol);
   else if(!labSym) syncSymbol(chartSymbol());
-  if(p === "build" || p === "optimizer" || p === "saved") page = p;
+  if(isPage(p)) page = p;
   if(isOptLabOpen()) closeDrawer(ID);
   if(!fsEl){
     fsEl = el("section");
@@ -469,7 +479,7 @@ export function closeOptLabFullscreen(){
   if(!fsEl || fsEl.hidden) return;
   fsEl.hidden = true;
   fsEl.textContent = "";
-  if(viewCtx?.isFs){ cleanupChartRO(); viewCtx = null; savePopOpen = false; addPopOpen = false; morePopOpen = false; }
+  if(viewCtx?.isFs){ stopFlow(); cleanupChartRO(); viewCtx = null; savePopOpen = false; addPopOpen = false; morePopOpen = false; }
 }
 export function toggleOptLabFullscreen(p = null){
   if(isOptLabFullscreen()) closeOptLabFullscreen();
@@ -513,7 +523,7 @@ function paintSidebar(){
   if(!sideEl) return;
   const sym = chartSymbol();
   if(!labSym) syncSymbol(sym);
-  else if(labSym !== sym && (!strategy || !strategy.showOnChart)) syncSymbol(sym);
+  else if(labSym !== sym && !viewCtx && (!strategy || !strategy.showOnChart)) syncSymbol(sym);   // an open view keeps its own symbol ("Follow")
   sideEl.textContent = "";
 
   const head = el("div", "olab-side-head");
@@ -535,7 +545,7 @@ function paintSidebar(){
   if(strategy && strategy.legs.length){
     const cur = currentSummary();
     const sum = cur?.sum;
-    card.append(el("strong", null, strategy.name), el("div", "olab-side-legs num", fmtLegsSummary(strategy.legs)));
+    card.append(el("strong", null, strategy.symbol === sym ? strategy.name : `${strategy.symbol} · ${strategy.name}`), el("div", "olab-side-legs num", fmtLegsSummary(strategy.legs)));
     if(sum){
       const curves = buildCurves(strategy, { spot: cur.spot, evalTs: cur.evalTs, nowTs: cur.nowTs, off: cur.off, ivShift, samples: 48, summary: sum });
       card.append(renderMiniPayoffSvg(curves.points, { width: 220, height: 54, spot: cur.spot, ariaLabel: `${strategy.name} payoff` }));
@@ -622,7 +632,7 @@ function mountView(host, { isFs }){
   const tabs = el("div", "olab-tabs");
   tabs.setAttribute("role", "group"); tabs.setAttribute("aria-label", "Options Lab page");
   const tabBtns = new Map();
-  for(const [id, lbl] of [["build", "Build"], ["optimizer", "Optimizer"], ["saved", "Saved"]]){
+  for(const [id, lbl] of PAGES){
     const b = btn("olab-tab", lbl, () => { closeLegPopover(); page = id; savePopOpen = false; addPopOpen = false; morePopOpen = false; paintView(); });
     tabs.append(b);
     tabBtns.set(id, b);
@@ -683,8 +693,7 @@ function paintView(){
   const spot = chartSpotFor(labSym);
   const prec = chartPrec(labSym);
   const sm = statusMeta(labSym);
-  const titles = { build: "Build", optimizer: "Optimizer", saved: "Saved" };
-  if(drawerApi && !viewCtx.isFs) drawerApi.setTitle(`Options Lab · ${labSym} · ${titles[page]}`);
+  if(drawerApi && !viewCtx.isFs) drawerApi.setTitle(`Options Lab · ${labSym} · ${PAGES.find(x => x[0] === page)[1]}`);
   for(const [id, b] of viewCtx.tabBtns) b.setAttribute("aria-pressed", String(id === page));
   viewCtx.symName.textContent = labSym;
   viewCtx.symPx.textContent = fmtPrice(spot, prec);
@@ -718,9 +727,14 @@ function paintView(){
     if(typeof requestAnimationFrame === "function") requestAnimationFrame(() => inp.focus?.());
   } else viewCtx.pop.hidden = true;
 
+  // The Flow page stays in place (its scroll, focus and open menus) and refreshes only what changed
+  if(page === "flow" && viewCtx.flow){ refreshFlow(); return; }
+  if(page !== "flow") stopFlow();
+  viewCtx.flow = null;
   cleanupChartRO();
   viewCtx.main.textContent = "";
-  if(page === "build") paintBuildPage(spot, prec);
+  if(page === "flow") buildFlowPage();
+  else if(page === "build") paintBuildPage(spot, prec);
   else if(page === "optimizer") paintOptimizerPage(spot, prec);
   else paintSavedPage();
 }
@@ -1414,16 +1428,24 @@ const SENTIMENT_SVGS = {
   "very-bullish": '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg>',
 };
 
+function applySentimentDefaults(spot, exp){
+  const map = getChainsMap(labSym);
+  const ch = (exp != null && map.get(exp)) || getActiveChain(labSym) || null;
+  const d = defaultSentimentTarget(optState.sentiment, spot, ch, { expiry: exp ?? ch?.expiry });
+  optState.targetPrice = d.targetPrice;
+  optState.expectedMove = d.expectedMove;
+  return d;
+}
+
 function paintOptimizerPage(spot, prec){
   const wrap = el("div", "olab-scroll-page olab-opt-page");
   const se = symExpiries.get(labSym);
   const exps = se?.expiries || [];
-  const activeSent = SENTIMENTS.find(s => s.id === optState.sentiment) || SENTIMENTS[4];
-  if(optState.targetPrice == null){
-    optState.targetPrice = +(spot * (1 + (activeSent.id === "neutral" ? 0 : activeSent.pct))).toFixed(2);
-  }
   if(optState.expiry == null || !exps.includes(optState.expiry)){
     optState.expiry = activeExpiry ?? exps[0] ?? null;
+  }
+  if(optState.targetPrice == null || optState.expectedMove == null){
+    applySentimentDefaults(spot, optState.expiry);
   }
 
   const head = el("div", "olab-opt-head");
@@ -1435,8 +1457,8 @@ function paintOptimizerPage(spot, prec){
   for(const s of SENTIMENTS){
     const b = btn(`olab-sent-btn s-${s.id}`, "", () => {
       optState.sentiment = s.id;
-      if(s.id === "neutral") optState.targetPrice = +spot.toFixed(2);
-      else optState.targetPrice = +(spot * (1 + Math.abs(s.pct) * (s.dir < 0 ? -1 : 1))).toFixed(2);
+      optState.manualTarget = false;
+      applySentimentDefaults(spot, optState.expiry);
       paintView();
     }, s.label);
     b.setAttribute("aria-pressed", String(optState.sentiment === s.id));
@@ -1447,22 +1469,38 @@ function paintOptimizerPage(spot, prec){
   }
   head.append(sentRow);
 
-  // 2. Centered Target Price & Budget inputs
+  // 2. Centered Target Price / Expected Move & Budget inputs (matches OptionStrat)
   const inputsRow = el("div", "olab-opt-inputs");
   const tWrap = el("label", "olab-opt-f");
   const isDir = optState.sentiment === "directional";
-  tWrap.append(el("span", null, isDir ? "Target Move $:" : "Target Price: $"));
+  const isNeut = optState.sentiment === "neutral";
+  tWrap.append(el("span", null, isDir ? "Expected Move: $" : "Target Price: $"));
   const tIn = el("input", "scr-field num olab-target-in");
-  tIn.type = "number"; tIn.step = "0.5"; tIn.value = optState.targetPrice.toFixed(2);
+  tIn.type = "number"; tIn.step = "0.5";
+  tIn.value = (isDir ? optState.expectedMove : optState.targetPrice).toFixed(2);
+  const pctLabel = () => {
+    if(!(spot > 0)) return "";
+    if(isDir) return `(${formatOptMovePct(optState.expectedMove / spot, { plusMinus: true })})`;
+    const rel = (optState.targetPrice - spot) / spot;
+    if(isNeut && Math.abs(rel) < 0.0005) return "";
+    return `(${formatOptMovePct(rel)})`;
+  };
+  const tPctEl = el("i", "num olab-opt-pct", pctLabel());
   tIn.addEventListener("change", () => {
     const n = Number(tIn.value);
     if(fin(n) && n > 0){
-      optState.targetPrice = n;
-      tPctEl.textContent = spot > 0 ? `(${fmtPct((n - spot) / spot, { sign: true, digits: 0 })})` : "";
+      optState.manualTarget = true;
+      if(isDir){
+        optState.expectedMove = n;
+        optState.targetPrice = +(spot + n).toFixed(2);
+      } else {
+        optState.targetPrice = n;
+        optState.expectedMove = +Math.abs(n - spot).toFixed(2);
+      }
+      tPctEl.textContent = pctLabel();
       runOpt();
     }
   });
-  const tPctEl = el("i", "num olab-opt-pct", spot > 0 ? `(${isDir ? "±" + Math.abs(Math.round(((optState.targetPrice - spot) / spot) * 100)) + "%" : fmtPct((optState.targetPrice - spot) / spot, { sign: true, digits: 0 })})` : "");
   tWrap.append(tIn, tPctEl);
 
   const bWrap = el("label", "olab-opt-f");
@@ -1484,17 +1522,24 @@ function paintOptimizerPage(spot, prec){
       onSelect: exp => {
         optState.expiry = exp;
         activeExpiry = exp;
-        loadChain(labSym, exp).then(() => runOpt());
+        optState.manualTarget = false;
+        applySentimentDefaults(spot, exp);
+        loadChain(labSym, exp).then(() => {
+          if(!optState.manualTarget && optState.expiry === exp){
+            applySentimentDefaults(spot, exp);
+            if(page === "optimizer" && viewCtx) paintView();
+          } else runOpt();
+        });
         paintView();
       },
     }));
   }
 
-  // 4. Single Return <-> Chance balance slider
+  // 4. Single Return <-> Chance balance slider (11 discrete stops matching OptionStrat)
   const balRow = el("div", "olab-bal-row");
   balRow.append(el("span", "olab-bal-lbl", "← Max Return"));
   const balIn = el("input", "olab-bal-sl");
-  balIn.type = "range"; balIn.min = "0"; balIn.max = "100"; balIn.step = "5";
+  balIn.type = "range"; balIn.min = "0"; balIn.max = "100"; balIn.step = "10";
   balIn.value = String(Math.round(optState.balance * 100));
   balIn.setAttribute("aria-label", "Balance between Max Return and Max Chance of Profit");
   let balTimer = 0;
@@ -1517,15 +1562,21 @@ function paintOptimizerPage(spot, prec){
     if(!pExp) return;
     const compute = () => {
       const map = getChainsMap(labSym);
+      if(!optState.manualTarget && map.has(pExp)){
+        applySentimentDefaults(spot, pExp);
+        tIn.value = (isDir ? optState.expectedMove : optState.targetPrice).toFixed(2);
+        tPctEl.textContent = pctLabel();
+      }
       const budgetVal = Number(optState.budget);
-      const move = Math.max(spot * 0.02, Math.abs(optState.targetPrice - spot));
-      const targetLo = optState.sentiment === "directional" ? Math.max(0.01, spot - move) : null;
-      const targetHi = optState.sentiment === "directional" ? spot + move : null;
+      const move = Math.max(spot * 0.01, isDir ? optState.expectedMove : Math.abs(optState.targetPrice - spot));
+      const targetLo = isDir ? Math.max(0.01, spot - move) : null;
+      const targetHi = isDir ? spot + move : null;
       optState.results = recommendStrategies(map, {
         primaryExpiry: pExp,
         spot,
         sentiment: optState.sentiment,
         targetPrice: optState.targetPrice,
+        expectedMove: isDir ? optState.expectedMove : null,
         targetLo,
         targetHi,
         budget: fin(budgetVal) && budgetVal > 0 ? budgetVal : null,
@@ -1535,15 +1586,12 @@ function paintOptimizerPage(spot, prec){
         q: se?.divYield ?? 0,
         fillMode: strategy?.fillMode || "mid",
       });
-      paintOptCards(resHost, prec, spot, optState.sentiment === "directional" ? { targetLo, targetHi } : { targetPrice: optState.targetPrice });
+      paintOptCards(resHost, prec, spot, isDir ? { targetLo, targetHi } : { targetPrice: optState.targetPrice });
     };
     if(skipFetch && getChainsMap(labSym).has(pExp)){ compute(); return; }
     resHost.textContent = "";
     resHost.append(el("div", "olab-empty", "Ranking best strategies…"));
-    const tasks = [loadChain(labSym, pExp)];
-    const later = exps.find(e => e > pExp);
-    if(optState.sentiment === "neutral" && later) tasks.push(loadChain(labSym, later));
-    Promise.all(tasks).then(compute);
+    loadChain(labSym, pExp).then(compute);
   }
 
   runOpt(getChainsMap(labSym).has(optState.expiry));
@@ -1609,6 +1657,367 @@ function paintOptCards(host, prec, spot, targetOpts = {}){
     card.append(title, metrics, chartBox, openBtn);
     host.append(card);
   }
+}
+
+/* ---- Flow Page (js/optlab-flow.js does the figures) ---- */
+const FLOW_LIVE_MS = 20000, FLOW_GAP_MS = 200, FLOW_EXPIRIES = 4, FLOW_LIVE_EXPIRIES = 2, FLOW_MAX_ROWS = 200, FLOW_STRIKES = 21;
+const FLOW_CHANNEL = "optlab-flow";
+const newFlow = () => ({
+  scope: "sym", live: false,
+  filters: { minPremium: 0, minVolOi: 0, kind: "all", sentiment: "all", otmOnly: false, sort: "unusual" },
+  run: 0, timer: 0, key: null, busy: false, polling: [], ver: 0, at: 0,
+  chains: new Map(), vols: null, prints: [], lastPrint: new Map(), data: null, note: "", error: "", synthetic: false,
+});
+let flow = newFlow();
+const flowMoney = v => fin(v) ? `${v < 0 ? "−" : ""}$${fmtBig(Math.abs(v))}` : DASH;
+const flowRadarList = () => radarSymbols(flatSymbols(activeOf(getDoc())));
+/** What the scan covers: another key needs another scan. */
+const flowScanKey = () => flow.scope === "radar" ? `radar|${flowRadarList().join()}` : `sym|${labSym}`;
+
+/** Stop the live timer and whatever the Flow tab still waits for (leaving the tab, closing the view, another scan). */
+function stopFlow(){
+  if(!flow.timer && !flow.busy) return;
+  clearTimeout(flow.timer); flow.timer = 0;
+  if(!flow.busy) return;
+  flow.run++;
+  const polled = flow.polling;
+  flow.busy = false; flow.polling = [];
+  if(polled.length) for(const ch of polled) abortChannel(ch);
+  else { abortChannel(FLOW_CHANNEL); flow.key = null; }        // half a scan: the next visit starts over
+}
+function flowChanged(){ flow.ver++; if(viewCtx?.flow) refreshFlow(); }
+
+async function runFlowScan({ force = false, poll = false } = {}){
+  stopFlow();
+  const run = ++flow.run, key = flowScanKey();
+  if(key !== flow.key) Object.assign(flow, { key, chains: new Map(), vols: null, prints: [], lastPrint: new Map(), data: null, synthetic: false });
+  flow.busy = true; flow.error = ""; flow.note = poll ? flow.note : "Loading…";
+  if(!poll) flowChanged();
+  const alive = () => run === flow.run && page === "flow" && !!viewCtx?.flow && flowScanKey() === key;
+  try{
+    if(flow.scope === "radar") await scanFlowRadar(alive);
+    else await scanFlowSymbol(labSym, alive, { force, poll });
+  }catch(e){ if(alive()){ console.error(e); flow.error = "The scan failed. Press Refresh to try again."; } }
+  if(run !== flow.run) return;
+  flow.busy = false; flow.polling = [];
+  if(!alive()) return;
+  armFlowLive();
+  flowChanged();
+}
+function analyzeFlow(chains, prevVols = null){
+  const a = analyzeChainFlow(chains, { prevVols, todayOnly: true });
+  flow.vols = a.nextVols; flow.at = Date.now();
+  if(a.prints.length){
+    flow.prints = [...a.prints, ...flow.prints].slice(0, 40);
+    for(const p of a.prints) flow.lastPrint.set(p.key, p.at);
+  }
+  for(const r of a.rows) r.at = flow.lastPrint.get(r.key) ?? null;
+  flow.data = a;
+}
+async function scanFlowSymbol(sym, alive, { force, poll }){
+  let first = null;
+  if(!poll && (force || !symExpiries.has(sym))) first = await loadChain(sym, null, { force });
+  if(!alive()) return;
+  const se = symExpiries.get(sym);
+  flow.synthetic = !!se?.synthetic;
+  if(flow.synthetic){ flow.data = null; flow.note = ""; return; }
+  const exps = (se?.expiries || []).filter(e => !expired(e, se.off, Date.now())).slice(0, poll ? FLOW_LIVE_EXPIRIES : FLOW_EXPIRIES);
+  if(poll) flow.polling = exps.map(e => `optlab:${sym}:${e}`);
+  const got = (await Promise.all(exps.map(e => first?.expiry === e ? first : loadChain(sym, e, { force: force || poll })))).filter(c => c && !c.synthetic);
+  if(!alive()) return;
+  if(!got.length){
+    if(!flow.data) flow.error = `The option chain of ${sym} did not load. Press Refresh to try again.`;
+    else flow.note = "Last update failed";
+    return;
+  }
+  if(!poll) flow.chains = new Map();
+  for(const c of got) flow.chains.set(c.expiry, c);
+  const n = flow.chains.size;
+  flow.note = !poll && got.length < exps.length ? `${got.length} of ${exps.length} expirations loaded` : `${n} expiration${n === 1 ? "" : "s"}`;
+  analyzeFlow(flow.chains, flow.live ? flow.vols : null);
+}
+/** The watchlist's symbols one after another, each one's nearest expiration. The chains are kept for Build. */
+async function scanFlowRadar(alive){
+  const syms = flowRadarList(), chains = [], none = [];
+  for(const [i, sym] of syms.entries()){
+    if(i) await new Promise(ok => setTimeout(ok, FLOW_GAP_MS));
+    if(!alive()) return;
+    flow.note = `Scanning ${sym} (${i + 1} of ${syms.length})`;
+    flowChanged();
+    let ch = null;
+    try{ ch = parseLabChain((await fetchOptions(sym, null, { channel: FLOW_CHANNEL }))?.data, { r: rateNow }); }
+    catch(e){ if(isAbortError(e)) return; }
+    if(!alive()) return;
+    if(!ch?.rows.length || ch.expiry == null){ none.push(sym); continue; }
+    ch.symbol = sym;
+    symExpiries.set(sym, { expiries: ch.expiries, off: ch.off, divYield: ch.divYield, spot: ch.spot, optionSymbol: sym, synthetic: false, at: Date.now(), failed: false });
+    chainCache.set(`${sym}|${ch.expiry}`, { chain: ch, at: Date.now(), inflight: false, failed: false });
+    chains.push(ch);
+    analyzeFlow(chains);
+  }
+  flow.note = `${chains.length} symbol${chains.length === 1 ? "" : "s"}, nearest expiration${none.length ? ` · no chain: ${none.join(", ")}` : ""}`;
+  if(!syms.length) flow.error = "This watchlist has no symbols with options.";
+  else if(!chains.length) flow.error = "No option chain loaded for this watchlist. Press Refresh to try again.";
+}
+function armFlowLive(){
+  clearTimeout(flow.timer); flow.timer = 0;
+  if(!flow.live || flow.scope !== "sym" || flow.synthetic || flow.busy || page !== "flow" || !viewCtx?.flow) return;
+  flow.timer = setTimeout(() => {
+    flow.timer = 0;
+    if(typeof document !== "undefined" && document.hidden) armFlowLive();
+    else runFlowScan({ poll: !!flow.data });
+  }, FLOW_LIVE_MS);
+}
+
+/** A traded contract as a one-leg strategy in Build. */
+function openFlowContract(r){
+  const st = cleanStrategy({
+    symbol: r.symbol, name: r.kind === "call" ? "Long Call" : "Long Put", templateId: r.kind === "call" ? "long-call" : "long-put",
+    legs: [{ kind: r.kind, side: 1, qty: 1, strike: r.strike, expiry: r.expiry, price: r.price, iv: r.iv }],
+    rate: rateNow, divYield: symExpiries.get(r.symbol)?.divYield ?? 0,
+  });
+  if(!st) return;
+  if(labSym !== st.symbol){
+    labSym = st.symbol;
+    Object.assign(optState, { targetPrice: null, expectedMove: null, manualTarget: false, expiry: null, results: [] });
+  }
+  strategy = st;
+  activeExpiry = r.expiry;
+  rangePct = null; ivShift = 0; dateFrac = 0;
+  page = "build";
+  loadChain(st.symbol, r.expiry);
+  levelsChanged();
+  paintView();
+  paintSidebar();
+}
+
+function buildFlowPage(){
+  const wrap = el("div", "olab-scroll-page olab-flow");
+  const presses = [];                                          // [button, is it on?]
+  const seg = (label, items, isOn, pick) => {
+    const s = el("div", "olab-seg");
+    s.setAttribute("role", "group"); s.setAttribute("aria-label", label);
+    for(const [id, lbl] of items){
+      const b = btn("olab-seg-b", lbl, () => pick(id));
+      presses.push([b, () => isOn(id)]);
+      s.append(b);
+    }
+    return s;
+  };
+  const filterSeg = (label, name, items) => {
+    const g = el("div", "olab-flow-f");
+    g.append(el("span", "olab-flow-l", label), seg(label, items, v => flow.filters[name] === v, v => { flow.filters[name] = v; flowChanged(); }));
+    return g;
+  };
+  const check = (label, on, set, title = "") => {
+    const l = el("label", "olab-chk"), box = el("input");
+    box.type = "checkbox"; box.checked = on; if(title) l.title = title;
+    box.addEventListener("change", () => set(box.checked));
+    l.append(box, el("span", null, label));
+    return l;
+  };
+
+  const top = el("div", "olab-flow-bar");
+  const live = check("Live 20s", flow.live, on => {
+    flow.live = on;
+    if(on) armFlowLive(); else { clearTimeout(flow.timer); flow.timer = 0; }
+    flowChanged();
+  }, "Check the nearest two expirations every 20 seconds and list the new volume");
+  const note = el("span", "olab-flow-note");
+  const refresh = btn("olab-btn", "Refresh", () => runFlowScan({ force: true }));
+  top.append(seg("Flow scope", [["sym", "This Symbol"], ["radar", "Watchlist Radar"]], v => flow.scope === v, v => {
+    if(flow.scope === v) return;
+    stopFlow(); flow.scope = v; flowChanged();
+  }), live, el("span", "olab-acts-sp"), note, refresh);
+
+  const head = el("div", "olab-flow-head"), prints = el("div", "olab-flow-prints"), table = el("div", "olab-flow-tbl-wrap");
+  const bar = el("div", "olab-flow-bar olab-flow-filters");
+  const sort = el("select", "scr-field");
+  sort.setAttribute("aria-label", "Sort contracts by");
+  for(const [id, lbl] of [["unusual", "Sort: Unusual"], ["premium", "Sort: Premium"], ["volOi", "Sort: Vol/OI"], ["volume", "Sort: Volume"], ["recent", "Sort: Latest live print"]]){
+    const o = el("option", null, lbl); o.value = id; sort.append(o);
+  }
+  sort.value = flow.filters.sort;
+  sort.addEventListener("change", () => { flow.filters.sort = sort.value; flowChanged(); });
+  bar.append(
+    filterSeg("Premium", "minPremium", [[0, "All"], [10000, "$10K+"], [50000, "$50K+"], [250000, "$250K+"]]),
+    filterSeg("Vol/OI", "minVolOi", [[0, "Any"], [1, "1×"], [2, "2×"], [5, "5×"]]),
+    filterSeg("Kind", "kind", [["all", "All"], ["call", "Calls"], ["put", "Puts"]]),
+    filterSeg("Side", "sentiment", [["all", "All"], ["bullish", "Bullish"], ["bearish", "Bearish"]]),
+    check("OTM only", flow.filters.otmOnly, on => { flow.filters.otmOnly = on; flowChanged(); }),
+    sort
+  );
+  const pick = e => {
+    const key = e.target.closest?.("[data-flow]")?.dataset.flow, r = key && flow.data?.rows.find(x => x.key === key);
+    if(r) openFlowContract(r);
+  };
+  table.addEventListener("click", pick);
+  prints.addEventListener("click", pick);
+
+  wrap.append(top, head, prints, bar, table);
+  viewCtx.main.append(wrap);
+  viewCtx.flow = { presses, live, note, refresh, head, prints, bar, table, painted: -1 };
+  if(flow.key === flowScanKey() && !flow.busy){
+    if(Date.now() - flow.at > CHAIN_TTL_MS){ runFlowScan(); return; }
+    armFlowLive();
+  }
+  refreshFlow();
+}
+
+function refreshFlow(){
+  const ui = viewCtx?.flow;
+  if(!ui) return;
+  if(flow.key !== flowScanKey()){ runFlowScan(); return; }     // it paints this page itself
+  if(ui.painted === flow.ver) return;
+  ui.painted = flow.ver;
+  for(const [b, on] of ui.presses) b.setAttribute("aria-pressed", String(on()));
+  const radar = flow.scope === "radar", data = flow.data;
+  ui.live.hidden = radar || flow.synthetic;
+  ui.note.textContent = flow.error ? "" : flow.busy || !data ? flow.note
+    : [flow.note, `updated ${new Date(flow.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`].filter(Boolean).join(" · ");
+  ui.refresh.disabled = flow.busy && !flow.polling.length;
+  const held = document.activeElement?.closest?.("[data-flow]"), heldIn = held && (ui.table.contains(held) ? ui.table : ui.prints);
+  const heldKey = held?.dataset.flow;
+
+  const message = flow.synthetic ? `No Yahoo option chain for ${labSym}. The chain in Build is simulated: it has no volume or open interest, so there is no flow to show.`
+    : flow.error || (!data ? flow.note || "Loading…" : "");
+  ui.bar.hidden = !!message;
+  ui.head.replaceChildren(...(message || !data ? [] : flowHeader(data, radar, ui.table.clientWidth - 24)));
+  ui.head.hidden = !!message;
+  const showPrints = !message && flow.live && !radar;
+  ui.prints.hidden = !showPrints;
+  ui.prints.replaceChildren(...(showPrints ? flowPrints() : []));
+  ui.table.replaceChildren(message ? el("div", "olab-empty", message) : flowTable(data, radar));
+  if(heldKey && !held.isConnected) [...heldIn.querySelectorAll("button[data-flow]")].find(b => b.dataset.flow === heldKey)?.focus({ preventScroll: true });
+}
+
+function flowHeader(d, radar, width){
+  const out = [], sided = d.bullPremium + d.bearPremium;
+  const split = el("div", "olab-flow-split");
+  const cap = el("div", "olab-flow-split-cap");
+  cap.append(el("span", null, "Bullish "), el("strong", "num", flowMoney(d.bullPremium)), el("span", "olab-acts-sp"), el("span", null, "Bearish "), el("strong", "num", flowMoney(d.bearPremium)));
+  split.append(cap);
+  if(sided > 0){
+    const bar = el("div", "olab-flow-split-bar"), pct = Math.round(d.bullPremium / sided * 100);
+    bar.setAttribute("role", "img"); bar.setAttribute("aria-label", `${pct}% bullish, ${100 - pct}% bearish premium`);
+    for(const [cls, v] of [["bull", d.bullPremium], ["bear", d.bearPremium]]){
+      if(!(v > 0)) continue;
+      const part = el("span", cls); part.style.flexGrow = String(v / sided); bar.append(part);
+    }
+    split.append(bar);
+  } else split.append(el("p", "olab-muted", "No trade can be placed at the bid or the ask now."));
+  split.title = "Premium of contracts whose last trade was at the ask or at the bid. Bullish: calls at the ask, puts at the bid.";
+  out.push(split);
+
+  const prec = pricePrec(d.spot), px = v => v == null ? DASH : fmtPrice(v, prec), ratio = v => v == null ? DASH : v.toFixed(2);
+  const stats = el("div", "olab-flow-stats");
+  const cell = (label, value, title) => {
+    const c = el("div", "olab-stat5"); c.title = title;
+    c.append(el("span", "olab-stat5-l", label), el("strong", "num", value));
+    stats.append(c);
+  };
+  cell("P/C VOL", ratio(d.pcVolRatio), `Puts ${fmtInt(d.putVol)}, calls ${fmtInt(d.callVol)}`);
+  if(radar) cell("P/C OI", ratio(d.pcOiRatio), `Puts ${fmtInt(d.putOi)}, calls ${fmtInt(d.callOi)}`);
+  else {
+    cell("CALL WALL", px(d.callWall), "The strike with the most call gamma exposure");
+    cell("PUT WALL", px(d.putWall), "The strike with the most put gamma exposure");
+    cell("GAMMA FLIP", px(d.gammaFlip), "The price where net gamma exposure changes sign");
+    cell("MAX PAIN", px(d.maxPain), d.maxPainExpiry ? `The strike where options of ${fmtDay(d.maxPainExpiry)} pay out the least` : "No open interest");
+  }
+  out.push(stats);
+  if(!radar){ const g = flowGexChart(d, width); if(g) out.push(g); }
+  return out;
+}
+
+const FLOW_SVG = "http://www.w3.org/2000/svg";
+const flowSvg = (tag, attrs, text) => {
+  const e = document.createElementNS(FLOW_SVG, tag);
+  for(const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+  if(text != null) e.textContent = text;
+  return e;
+};
+/** GEX by strike around spot, the highest strike on top: puts to the left, calls to the right, a tick at the net. */
+function flowGexChart(d, width){
+  const rows = d.gexByStrike.filter(g => g.callGex || g.putGex)
+    .sort((a, b) => Math.abs(a.strike - d.spot) - Math.abs(b.strike - d.spot)).slice(0, FLOW_STRIKES).sort((a, b) => b.strike - a.strike);
+  if(!rows.length) return null;
+  const W = Math.max(280, Math.min(720, Math.round(width) || 560)), rowH = 15, top = 6, bottom = 18, left = 56, right = 12;
+  const H = top + rows.length * rowH + bottom, x0 = (left + W - right) / 2, half = (W - right - left) / 2;
+  const max = Math.max(...rows.map(g => Math.max(g.callGex, -g.putGex)));
+  const sx = v => x0 + v / max * half, cy = i => top + i * rowH + rowH / 2;
+  const fig = el("figure", "olab-flow-gex");
+  const cap = el("figcaption", "olab-flow-gex-cap");
+  cap.append(el("strong", null, "Gamma exposure"), el("span", null, `net ${flowMoney(d.netGexTotal)} per 1% move`), el("span", "olab-acts-sp"));
+  for(const [cls, lbl] of [["put", "Puts"], ["call", "Calls"], ["net", "Net"]]){
+    const k = el("span", "olab-leg-it"); k.append(el("i", `olab-flow-key ${cls}`), el("span", null, lbl)); cap.append(k);
+  }
+  cap.title = "Assumes dealers are long the calls and short the puts";
+  const svg = flowSvg("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: "olab-flow-svg", role: "img",
+    "aria-label": `Gamma exposure by strike, ${rows[rows.length - 1].strike} to ${rows[0].strike}: call wall ${d.callWall ?? "none"}, put wall ${d.putWall ?? "none"}, net ${flowMoney(d.netGexTotal)}` });
+  svg.append(flowSvg("line", { x1: x0, x2: x0, y1: top, y2: H - bottom, class: "olab-zero" }));
+  rows.forEach((g, i) => {
+    const y = cy(i) - 4, wall = g.strike === d.callWall || g.strike === d.putWall, row = flowSvg("g", { class: "olab-flow-gr" });
+    row.append(flowSvg("title", {}, `${g.strike}: calls ${flowMoney(g.callGex)}, puts ${flowMoney(g.putGex)}, net ${flowMoney(g.netGex)}`),
+      flowSvg("rect", { x: 0, y: cy(i) - rowH / 2, width: W, height: rowH, class: "hit" }),
+      flowSvg("text", { x: left - 8, y: cy(i) + 3.5, "text-anchor": "end", class: `olab-axis-txt${wall ? " wall" : ""}` }, String(g.strike)));
+    if(g.putGex) row.append(flowSvg("rect", { x: sx(g.putGex), y, width: x0 - sx(g.putGex), height: 8, class: "put" }));
+    if(g.callGex) row.append(flowSvg("rect", { x: x0, y, width: sx(g.callGex) - x0, height: 8, class: "call" }));
+    row.append(flowSvg("line", { x1: sx(g.netGex), x2: sx(g.netGex), y1: y - 2, y2: y + 10, class: "net" }));
+    svg.append(row);
+  });
+  const above = rows.filter(g => g.strike > d.spot).length;    // the rows over the spot line
+  if(above && above < rows.length){
+    const hi = rows[above - 1].strike, lo = rows[above].strike, y = cy(above - 1) + (hi - d.spot) / (hi - lo) * rowH;
+    svg.append(flowSvg("line", { x1: left, x2: W - right, y1: y, y2: y, class: "olab-spot-line" }),
+      flowSvg("text", { x: W - right, y: y - 3, "text-anchor": "end", class: "olab-spot-txt" }, `Spot ${fmtPrice(d.spot, pricePrec(d.spot))}`));
+  }
+  svg.append(flowSvg("text", { x: left, y: H - 4, class: "olab-axis-txt" }, flowMoney(-max)), flowSvg("text", { x: x0, y: H - 4, "text-anchor": "middle", class: "olab-axis-txt" }, "0"),
+    flowSvg("text", { x: W - right, y: H - 4, "text-anchor": "end", class: "olab-axis-txt" }, flowMoney(max)));
+  fig.append(cap, svg);
+  return fig;
+}
+
+const flowTone = s => s === "bullish" ? "up" : s === "bearish" ? "down" : "";
+const flowSideText = r => `${r.side === "ask" ? "Ask" : r.side === "bid" ? "Bid" : "Mid"}${r.sentiment === "neutral" ? "" : ` · ${r.sentiment === "bullish" ? "Bullish" : "Bearish"}`}`;
+function flowPrints(){
+  const strip = el("div", "olab-flow-strip");
+  if(!flow.prints.length) strip.append(el("span", "olab-muted", "No new volume yet."));
+  for(const p of flow.prints.slice(0, 20)){
+    const b = btn("olab-flow-print num", "", () => {}, `${flowSideText(p)}, ${fmtDay(p.expiry)}, ${new Date(p.at * 1000).toLocaleTimeString()}. Open in Build.`);
+    b.dataset.flow = p.key;
+    b.append(el("strong", null, `${p.strike}${p.kind === "call" ? "C" : "P"}`), el("span", null, `${p.dte}d`), el("span", flowTone(p.sentiment), `+${fmtInt(p.deltaVol)}`), el("span", null, flowMoney(p.deltaPremium)));
+    strip.append(b);
+  }
+  return [el("span", "olab-flow-l", "Live prints (ΔVol)"), strip];
+}
+const FLOW_TAGS = { UNUSUAL: "Unusual", WHALE: "Whale", OTM: "OTM", "0DTE": "0DTE", WEEKLY: "Weekly" };
+function flowTable(d, radar){
+  const rows = filterFlowRows(d.rows, flow.filters);
+  if(!rows.length) return el("div", "olab-empty", d.rows.length ? "No contract passes these filters." : "No contract has traded in this session yet.");
+  const t = el("table", "olab-flow-tbl"), hr = el("tr"), thead = el("thead"), tbody = el("tbody");
+  for(const [h, cls] of [["Contract", "l"], ["Expires", "l"], ["Side", "l"], ["Volume", ""], ["OI", "opt"], ["Vol/OI", ""], ["Price", "opt"], ["IV", "opt"], ["vs spot", "opt"], ["Premium", ""], ["Tags", "l opt"]]){
+    const th = el("th", cls, h); th.scope = "col"; hr.append(th);
+  }
+  thead.append(hr);
+  for(const r of rows.slice(0, FLOW_MAX_ROWS)){
+    const tr = el("tr"), td = (text, cls = "num") => { const c = el("td", cls, text); tr.append(c); return c; };
+    tr.dataset.flow = r.key;
+    const open = el("button", "olab-flow-open num", `${radar ? r.symbol + " " : ""}${r.strike}${r.kind === "call" ? "C" : "P"}`);
+    open.type = "button"; open.dataset.flow = r.key; open.title = `Open as a long ${r.kind} in Build`;
+    td("", "l").append(open);
+    td(`${fmtDay(r.expiry)} (${r.dte}d)`, "l num");
+    td(flowSideText(r), `l ${flowTone(r.sentiment)}`);
+    td(fmtInt(r.volume)); td(fmtInt(r.oi), "num opt"); td(r.oi > 0 ? `${r.volOi.toFixed(1)}×` : "New");
+    td(fmtPrice(r.price, 2), "num opt"); td(fmtPct(r.iv, { digits: 0 }), "num opt"); td(fmtPct(r.moneynessPct, { ratio: false, sign: true, digits: 1 }), "num opt");
+    td(flowMoney(r.premium), "num prem");
+    td(r.tags.map(x => FLOW_TAGS[x]).join(", "), "l opt tags");
+    tbody.append(tr);
+  }
+  t.append(thead, tbody);
+  if(rows.length <= FLOW_MAX_ROWS) return t;
+  const box = el("div");
+  box.append(t, el("p", "olab-muted", `The first ${FLOW_MAX_ROWS} of ${fmtInt(rows.length)} contracts. Filter to see the others.`));
+  return box;
 }
 
 /* ---- Saved Page ---- */
@@ -1702,6 +2111,7 @@ export function initOptLab(){
 
 export function resetOptLabForTests(){
   closeLegPopover();
+  stopFlow(); flow = { ...newFlow(), run: flow.run + 1 }; page = "build";
   cleanupChartRO();
   chainCache.clear(); symExpiries.clear(); strategy = null; labSym = null; seenChartSym = null; activeExpiry = null;
   ivShift = 0; dateFrac = 0; rangePct = null; started = false; sideTab = null; sideEl = null; drawerApi = null;

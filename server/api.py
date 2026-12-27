@@ -61,11 +61,12 @@ FRED_WARM_MAX = 16        # /api/fredwarm: the Macro tab's twelve, with room
 # ---- fixed parameter sets ----
 SYMBOL_RE = re.compile(r"^[A-Za-z0-9^.=&\-]{1,20}$")     # & for M&M.NS, - for BRK-B
 INTERVALS = frozenset("1m 2m 5m 15m 30m 60m 90m 1h 1d 5d 1wk 1mo 3mo".split())
+SUBMIN_INTERVALS = frozenset({"1s", "tick"})
 RANGES = frozenset("1d 5d 1mo 3mo 6mo 1y 2y 5y 10y ytd max".split())
 # item 18: a chart may also ask for the session counts of the chart's spans (js/history-model.js SPANS: "Nd" is
 # N sessions, e.g. range=10d&interval=5m = the last ten sessions; checked 2026-11-26)
 CHART_RANGES = RANGES | frozenset("2d 7d 10d 20d 30d 60d".split())
-IV_SECONDS = {"1m": 60, "2m": 120, "5m": 300, "15m": 900, "30m": 1800, "60m": 3600,
+IV_SECONDS = {"tick": 1, "1s": 1, "1m": 60, "2m": 120, "5m": 300, "15m": 900, "30m": 1800, "60m": 3600,
               "90m": 5400, "1h": 3600, "1d": 86400, "5d": 432000, "1wk": 604800,
               "1mo": 2678400, "3mo": 7948800}
 SUMMARY_MODULES = frozenset("""
@@ -405,10 +406,58 @@ def combine_spark(parts):
 
 # ---- routes: (query string, now) -> Plan | Multi ----
 
+def _combine_submin(want):
+    """Transform a Yahoo 1m chart response into a seed point for 1s or tick live-only charts."""
+    def run(parts):
+        s = parts[0]
+        if not 200 <= s.status < 300:
+            return s
+        try:
+            d = json.loads(s.body)
+            res = (d.get("chart") or {}).get("result") or []
+            if not res:
+                return s
+            r = res[0]
+            meta = dict(r.get("meta") or {})
+            meta["dataGranularity"] = want
+            meta["subMinute"] = True
+            meta["liveOnly"] = True
+            meta["range"] = "1d"
+            meta["validRanges"] = ["1d"]
+            px = meta.get("regularMarketPrice")
+            ts_val = meta.get("regularMarketTime")
+            ts_list = r.get("timestamp") or []
+            q = ((r.get("indicators") or {}).get("quote") or [{}])[0] or {}
+            closes = [c for c in (q.get("close") or []) if c is not None]
+            if (px is None or px <= 0) and closes:
+                px = closes[-1]
+            if ts_val is None and ts_list:
+                ts_val = ts_list[-1]
+            if px is None or ts_val is None:
+                return s
+            if want == "tick":
+                meta["isTick"] = True
+                meta["tickTimes"] = [float(ts_val)]
+                out_ts = [1]
+            else:
+                out_ts = [int(ts_val)]
+            out_q = {"open": [px], "high": [px], "low": [px], "close": [px], "volume": [0]}
+            d["chart"]["result"] = [{"meta": meta, "timestamp": out_ts, "indicators": {"quote": [out_q]}}]
+            return Served(s.status, json.dumps(d).encode("utf-8"), s.cache, s.age)
+        except (ValueError, KeyError, TypeError, IndexError):
+            return s
+    return run
+
+
 def r_chart(qs, now):
     q = Query(qs, {"symbol", "interval", "range", "period1", "period2", "prepost"})
     sym = q.symbol()
-    iv = want = q.choice("interval", INTERVALS | frozenset(DERIVED))
+    iv = want = q.choice("interval", INTERVALS | frozenset(DERIVED) | SUBMIN_INTERVALS)
+    if want in SUBMIN_INTERVALS:
+        params = [("range", "1d"), ("interval", "1m"), ("includePrePost", "true" if q.flag("prepost") else "false"),
+                  ("events", "div,split")]
+        plan = Plan("chart", "yahoo", f"v8/finance/chart/{qsym(sym)}?" + urllib.parse.urlencode(params), TTL_CHART_LIVE)
+        return Multi([plan], _combine_submin(want))
     step = 0
     if iv in DERIVED:          # local addition: 3m, 2h, 4h, 12h are joined from Yahoo's own bars (server/intervals.py)
         iv, step = DERIVED[iv]

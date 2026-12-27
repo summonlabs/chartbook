@@ -68,6 +68,9 @@ import tvSymbols from "./tv-symbols.test.js";            // final audit TVSYM
 
 import research from "./research.test.js";
 import optlab from "./optlab.test.js";
+import optlabFlow from "./optlab-flow.test.js";
+import submin from "./submin.test.js";
+import lan from "./lan.test.js";
 import customIndicators from "./custom-indicators.test.js";   // local: the user's own indicators
 export const SUITES = [
   ["indicators.test.js", indicators],
@@ -136,5 +139,8 @@ export const SUITES = [
   ["tv-symbols.test.js", tvSymbols],                   // final audit TVSYM
   ["research.test.js", research],                       // local
   ["optlab.test.js", optlab],                           // local
+  ["optlab-flow.test.js", optlabFlow],                  // local
+  ["submin.test.js", submin],                          // local
+  ["lan.test.js", lan],                                // local
   ["custom-indicators.test.js", customIndicators],     // local
 ];

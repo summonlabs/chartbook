@@ -69,18 +69,34 @@ export function instantOf(t, exchangeOffset){
   return t - (exchangeOffset(a) || 0);
 }
 
-/** "YYYY-MM-DD HH:MM" of a wall-clock epoch (as format.js fmtTime prints a bar time). */
-export function wallText(wall){
+/** "YYYY-MM-DD HH:MM" (or with :SS / .mmm when asked) of a wall-clock epoch. */
+export function wallText(wall, { seconds = false, ms = false } = {}){
   const d = new Date(wall * 1000);
-  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
+  const base = `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
+  if(!seconds && !ms) return base;
+  const s = `${base}:${pad2(d.getUTCSeconds())}`;
+  return ms ? `${s}.${String(d.getUTCMilliseconds()).padStart(3, "0")}` : s;
+}
+/** Short "HH:MM:SS" or "HH:MM:SS.mmm" label for tick/1s chart axes and crosshairs. */
+export function formatTickAxis(ts, mode, localOffset = browserOffset, { ms = false, exchangeOffset = null } = {}){
+  if(!Number.isFinite(ts)) return "";
+  const w = convertsBars(mode) ? wallAt(ts, mode, localOffset) : (typeof exchangeOffset === "function" ? ts + (exchangeOffset(ts) || 0) : ts);
+  const d = new Date(w * 1000);
+  const s = `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`;
+  return ms ? `${s}.${String(d.getUTCMilliseconds()).padStart(3, "0")}` : s;
 }
 /** The legend's time of a bar in `mode`: a daily bar's date as it is; an intraday bar's own
-    (exchange) time in Exchange mode, else its instant (bar.ts) in UTC or Local. */
-export function barTimeText(bar, mode, localOffset = browserOffset){
+    (exchange) time in Exchange mode, else its instant (bar.ts) in UTC or Local.
+    1s shows HH:MM:SS; tick shows HH:MM:SS.mmm using bar.ts. */
+export function barTimeText(bar, mode, localOffset = browserOffset, interval = ""){
   const t = bar.time;
   if(typeof t === "string") return t;
-  if(!convertsBars(mode) || !Number.isFinite(bar.ts)) return wallText(t);
-  return wallText(wallAt(bar.ts, mode, localOffset));
+  if(interval === "tick" && Number.isFinite(bar.ts)){
+    return wallText(convertsBars(mode) ? wallAt(bar.ts, mode, localOffset) : bar.ts, { seconds: true, ms: true });
+  }
+  const sec = interval === "1s";
+  if(!convertsBars(mode) || !Number.isFinite(bar.ts)) return wallText(t, { seconds: sec });
+  return wallText(wallAt(bar.ts, mode, localOffset), { seconds: sec });
 }
 
 /* ---- the library's own label formats, re-created (lightweight-charts 4.2.0, vendored; item 41: 5.3.0's are the same:

@@ -1,9 +1,10 @@
-/* ---------------- Options Lab: pure BSM pricing, chains, strategies, P&L, matrix & curves (no DOM) ----------------
+/* ---------------- Options Lab: pure Bjerksund-Stensland (2002) American pricing, chains, strategies, P&L, matrix & curves (no DOM) ----------------
    High-fidelity OptionStrat + OptionsProfitCalculator engine:
-   - Black-Scholes-Merton pricing with continuous dividend yield (q) and risk-free rate (r)
-   - Full analytical Greeks (Delta, Gamma, Theta/cal-day, Vega/1% IV, Rho/1% rate)
-   - Safeguarded Newton-Raphson + bisection IV solver
-   - Yahoo /api/options parser with live mid -> today's last -> prior last -> BSM model waterfall
+   - Bjerksund-Stensland (2002) two-boundary closed-form American pricing with continuous dividend yield (q) and risk-free rate (r)
+   - Drezner-Wesolowsky 10-point Gauss-Legendre bivariate normal CDF (bivariateNcdf)
+   - Analytical BSM Greeks (exact when early exercise is optimal never) & smooth finite-difference American Greeks
+   - Safeguarded Newton-Raphson + bisection American (and European) IV solver
+   - Yahoo /api/options parser with live mid -> today's last -> prior last -> model waterfall
    - Theoretical synthetic chain generator for non-optionable / crypto / offline symbols
    - 37 preset strategy templates (Bullish, Bearish, Neutral, Volatility) + Custom (up to 8 legs)
    - Exact expiration payoff scanning, asymptotic unbounded checks, bisection breakevens
@@ -31,7 +32,24 @@ const pos = v => fin(v) && v > 0 ? v : null;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const dayNo = (ts, off) => Math.floor((ts + off) / DAY);
 
-/* ---------------- Black-Scholes-Merton & IV solver ---------------- */
+/* ---------------- Bjerksund-Stensland (2002) American Pricing & IV Solver ---------------- */
+// 10-point Gauss-Legendre quadrature nodes and weights on [0, 1]
+const GL_X = [
+  0.01304673574141413996, 0.06746831665550774463, 0.16029521585048779688, 0.28330230293537640460, 0.42556283050918439456,
+  0.57443716949081560544, 0.71669769706462359540, 0.83970478414951220312, 0.93253168334449225537, 0.98695326425858586004,
+];
+const GL_W = [
+  0.03333567215434406879, 0.07472567457529029657, 0.10954318125799102200, 0.13463335965499817755, 0.14776211235737643508,
+  0.14776211235737643508, 0.13463335965499817755, 0.10954318125799102200, 0.07472567457529029657, 0.03333567215434406879,
+];
+const RHO_2002 = Math.sqrt(0.5 * (Math.sqrt(5) - 1));
+const ASR_POS = Math.asin(RHO_2002);
+const ASR_NEG = -ASR_POS;
+const SN_POS = GL_X.map(x => Math.sin(ASR_POS * x));
+const CS2_POS = GL_X.map(x => 2 * Math.cos(ASR_POS * x) ** 2);
+const SN_NEG = GL_X.map(x => Math.sin(ASR_NEG * x));
+const CS2_NEG = GL_X.map(x => 2 * Math.cos(ASR_NEG * x) ** 2);
+
 /** Standard normal probability density function. */
 export function npdf(x){
   return Math.exp(-0.5 * x * x) / SQRT2PI;
@@ -43,23 +61,76 @@ export function ncdf(x){
   return x >= 0 ? 1 - p : p;
 }
 
-/** Intrinsic value of a call or put at spot S and strike K. */
-export function intrinsicValue(S, K, kind){
-  if(!(S >= 0 && K > 0)) return 0;
-  return kind === "put" ? Math.max(0, K - S) : Math.max(0, S - K);
+/** Bivariate standard normal CDF P(X <= a, Y <= b) with correlation rho via Drezner-Wesolowsky
+    10-point Gauss-Legendre quadrature (with tail transformation for |rho| >= 0.925). */
+export function bivariateNcdf(a, b, rho){
+  if(rho <= -1) return Math.max(0, ncdf(a) + ncdf(b) - 1);
+  if(rho >= 1) return ncdf(Math.min(a, b));
+  if(a <= -37 || b <= -37) return 0;
+  if(a >= 37) return ncdf(b);
+  if(b >= 37) return ncdf(a);
+  if(rho === 0) return ncdf(a) * ncdf(b);
+  const a2b2 = a * a + b * b;
+  const ab2 = 2 * a * b;
+  const asr = Math.asin(rho);
+  if(Math.abs(rho) < 0.925){
+    let sum = 0;
+    for(let i = 0; i < 10; i++){
+      const th = asr * GL_X[i];
+      const sn = Math.sin(th);
+      const cs2 = 2 * Math.cos(th) ** 2;
+      const ex = -(a2b2 - ab2 * sn) / cs2;
+      if(ex > -700) sum += GL_W[i] * Math.exp(ex);
+    }
+    return clamp(ncdf(a) * ncdf(b) + (asr / (2 * Math.PI)) * sum, 0, 1);
+  }
+  const target = rho > 0 ? Math.PI / 2 : -Math.PI / 2;
+  const span = target - asr;
+  let sum = 0;
+  for(let i = 0; i < 10; i++){
+    const th = asr + span * GL_X[i];
+    const sn = Math.sin(th);
+    const cs2 = 2 * Math.cos(th) ** 2;
+    if(cs2 > 1e-18){
+      const ex = -(a2b2 - ab2 * sn) / cs2;
+      if(ex > -700) sum += GL_W[i] * Math.exp(ex);
+    }
+  }
+  const limit = rho > 0 ? ncdf(Math.min(a, b)) : Math.max(0, ncdf(a) + ncdf(b) - 1);
+  return clamp(limit - (span / (2 * Math.PI)) * sum, 0, 1);
 }
 
-/** Black-Scholes-Merton option price with continuous dividend yield q.
-    americanFloor (default true) prevents deep-ITM options from pricing below intrinsic value. */
-export function bsPrice(S, K, T, r, q, sigma, kind, { americanFloor = true } = {}){
+function biv2002(a, b, neg){
+  if(a <= -37 || b <= -37) return 0;
+  if(a >= 37) return ncdf(b);
+  if(b >= 37) return ncdf(a);
+  const sn = neg ? SN_NEG : SN_POS;
+  const cs2 = neg ? CS2_NEG : CS2_POS;
+  const asr = neg ? ASR_NEG : ASR_POS;
+  const a2b2 = a * a + b * b;
+  const ab2 = 2 * a * b;
+  let sum = 0;
+  for(let i = 0; i < 10; i++){
+    const ex = -(a2b2 - ab2 * sn[i]) / cs2[i];
+    if(ex > -700) sum += GL_W[i] * Math.exp(ex);
+  }
+  return clamp(ncdf(a) * ncdf(b) + (asr / (2 * Math.PI)) * sum, 0, 1);
+}
+
+function scaledTerm(logCoeff, prob){
+  if(!(prob > 0)) return 0;
+  const v = logCoeff + Math.log(prob);
+  return v < -700 ? 0 : Math.exp(Math.min(v, 700));
+}
+
+function bsmEuroPrice(S, K, T, r, q, sigma, kind){
   const intr = intrinsicValue(Math.max(0, S), K, kind);
   if(!(S > 0 && K > 0)) return intr;
   if(!(T > 0) || !(sigma > 0)){
     const dfR = T > 0 ? Math.exp(-r * T) : 1;
     const dfQ = T > 0 ? Math.exp(-q * T) : 1;
     const f = kind === "put" ? K * dfR - S * dfQ : S * dfQ - K * dfR;
-    const euro = Math.max(0, T > 0 ? f : intr);
-    return americanFloor ? Math.max(intr, euro) : euro;
+    return Math.max(0, T > 0 ? f : intr);
   }
   const sqT = Math.sqrt(T);
   const v = sigma * sqT;
@@ -67,15 +138,106 @@ export function bsPrice(S, K, T, r, q, sigma, kind, { americanFloor = true } = {
   const d2 = d1 - v;
   const dfQ = Math.exp(-q * T);
   const dfR = Math.exp(-r * T);
-  const euro = kind === "put"
+  return kind === "put"
     ? Math.max(0, K * dfR * ncdf(-d2) - S * dfQ * ncdf(-d1))
     : Math.max(0, S * dfQ * ncdf(d1) - K * dfR * ncdf(d2));
-  return americanFloor ? Math.max(intr, euro) : euro;
 }
 
-/** Black-Scholes-Merton price and analytical Greeks:
+function bs2002Call(S, K, T, r, b, sigma){
+  const intr = Math.max(0, S - K);
+  const v = sigma * sigma;
+  const sqT = Math.sqrt(T);
+  const sv = sigma * sqT;
+  const d1 = (Math.log(S / K) + (b + 0.5 * v) * T) / sv;
+  const eu = Math.max(0, S * Math.exp((b - r) * T) * ncdf(d1) - K * Math.exp(-r * T) * ncdf(d1 - sv));
+  if(b >= r - 1e-12) return eu;
+  const disc = (b / v - 0.5) ** 2 + (2 * r) / v;
+  if(disc < 0) return Math.max(intr, eu);
+  const beta = (0.5 - b / v) + Math.sqrt(disc);
+  if(!(beta > 1 + 1e-9)) return Math.max(intr, eu);
+  const bInf = (beta / (beta - 1)) * K;
+  const b0 = Math.max(K, (r / (r - b)) * K);
+  if(!(bInf > b0 + 1e-12)) return Math.max(intr, eu);
+  const t1 = 0.5 * (Math.sqrt(5) - 1) * T;
+  const kFac = (K * K) / ((bInf - b0) * b0);
+  const h2 = Math.min(0, -(b * T + 2 * sv) * kFac);
+  const h1 = Math.min(0, -(b * (T - t1) + 2 * sigma * Math.sqrt(T - t1)) * kFac);
+  const X2 = b0 + (bInf - b0) * (1 - Math.exp(h2));
+  const X1 = Math.max(b0, Math.min(X2, b0 + (bInf - b0) * (1 - Math.exp(h1))));
+  if(S >= X2) return intr;
+
+  const lnS = Math.log(S);
+  const s1 = sigma * Math.sqrt(t1);
+  const lnX2S = Math.log(X2 / S);
+  const lnX1S = Math.log(X1 / S);
+  const lnX1X2 = Math.log(X1 / X2);
+
+  const phi = (gam, H, lnIS) => {
+    const lam = -r + gam * b + 0.5 * gam * (gam - 1) * v;
+    const kap = (2 * b) / v + (2 * gam - 1);
+    const d = -(Math.log(S / H) + (b + (gam - 0.5) * v) * t1) / s1;
+    const d2 = d - (2 * lnIS) / s1;
+    const baseLog = lam * t1 + gam * lnS;
+    return scaledTerm(baseLog, ncdf(d)) - scaledTerm(baseLog + kap * lnIS, ncdf(d2));
+  };
+  const psi = (gam, H) => {
+    const lam = -r + gam * b + 0.5 * gam * (gam - 1) * v;
+    const kap = (2 * b) / v + (2 * gam - 1);
+    const mu = b + (gam - 0.5) * v;
+    const e1 = (-lnX1S + mu * t1) / s1;
+    const e2 = (2 * lnX2S - lnX1S + mu * t1) / s1;
+    const e3 = (-lnX1S - mu * t1) / s1;
+    const e4 = (2 * lnX2S - lnX1S - mu * t1) / s1;
+    const lnSH = Math.log(S / H);
+    const f1 = (lnSH + mu * T) / sv;
+    const f2 = (2 * lnX2S + lnSH + mu * T) / sv;
+    const f3 = (2 * lnX1S + lnSH + mu * T) / sv;
+    const f4 = (2 * lnX1X2 + lnSH + mu * T) / sv;
+    const baseLog = lam * T + gam * lnS;
+    return scaledTerm(baseLog, biv2002(-e1, -f1, false))
+         - scaledTerm(baseLog + kap * lnX2S, biv2002(-e2, -f2, false))
+         - scaledTerm(baseLog + kap * lnX1S, biv2002(-e3, -f3, true))
+         + scaledTerm(baseLog + kap * lnX1X2, biv2002(-e4, -f4, true));
+  };
+
+  const a2 = (X2 - K) * Math.pow(X2, -beta);
+  const a1 = (X1 - K) * Math.pow(X1, -beta);
+  const val = a2 * Math.pow(S, beta) - a2 * phi(beta, X2, lnX2S)
+    + phi(1, X2, lnX2S) - phi(1, X1, lnX2S)
+    - K * phi(0, X2, lnX2S) + K * phi(0, X1, lnX2S)
+    + a1 * phi(beta, X1, lnX2S) - a1 * psi(beta, X1)
+    + psi(1, X1) - psi(1, K)
+    - K * psi(0, X1) + K * psi(0, K);
+  return Number.isFinite(val) ? Math.max(intr, eu, val) : Math.max(intr, eu);
+}
+
+/** Bjerksund-Stensland (2002) two-boundary closed-form American option price. */
+export function bs2002Price(S, K, T, r, q, sigma, kind){
+  const intr = intrinsicValue(Math.max(0, S), K, kind);
+  if(!(S > 0 && K > 0) || !(T > 0)) return intr;
+  if(!(sigma > 0)) return Math.max(intr, bsmEuroPrice(S, K, T, r, q, sigma, kind));
+  const b = r - q;
+  if(kind === "put") return bs2002Call(K, S, T, r - b, -b, sigma);
+  return bs2002Call(S, K, T, r, b, sigma);
+}
+
+/** Intrinsic value of a call or put at spot S and strike K. */
+export function intrinsicValue(S, K, kind){
+  if(!(S >= 0 && K > 0)) return 0;
+  return kind === "put" ? Math.max(0, K - S) : Math.max(0, S - K);
+}
+
+/** Option price: Bjerksund-Stensland (2002) American when `american`/`americanFloor` is true (default),
+    else pure European Black-Scholes-Merton. */
+export function bsPrice(S, K, T, r, q, sigma, kind, { americanFloor = true, american = americanFloor } = {}){
+  if(american && T > 0 && sigma > 0) return bs2002Price(S, K, T, r, q, sigma, kind);
+  return bsmEuroPrice(S, K, T, r, q, sigma, kind);
+}
+
+/** Option price and Greeks: analytical BSM Greeks when exact (European, non-dividend calls, zero-rate puts),
+    smooth central finite-difference American BS2002 Greeks otherwise.
     theta per calendar day (/365), vega per +1% IV (/100), rho per +1% rate (/100). */
-export function bsGreeks(S, K, T, r, q, sigma, kind, { americanFloor = true } = {}){
+export function bsGreeks(S, K, T, r, q, sigma, kind, { americanFloor = true, american = americanFloor } = {}){
   const intr = intrinsicValue(Math.max(0, S), K, kind);
   if(!(S > 0 && K > 0)){
     return { price: intr, delta: kind === "put" ? (S < K ? -1 : 0) : (S > K ? 1 : 0), gamma: 0, theta: 0, vega: 0, rho: 0 };
@@ -84,53 +246,75 @@ export function bsGreeks(S, K, T, r, q, sigma, kind, { americanFloor = true } = 
     const delta = kind === "put" ? (S < K ? -1 : S === K ? -0.5 : 0) : (S > K ? 1 : S === K ? 0.5 : 0);
     return { price: intr, delta, gamma: 0, theta: 0, vega: 0, rho: 0 };
   }
-  const sqT = Math.sqrt(T);
-  const v = sigma * sqT;
-  const d1 = (Math.log(S / K) + (r - q + 0.5 * sigma * sigma) * T) / v;
-  const d2 = d1 - v;
-  const dfQ = Math.exp(-q * T);
-  const dfR = Math.exp(-r * T);
-  const nd1 = ncdf(d1), nd2 = ncdf(d2), pdf = npdf(d1);
-  const gamma = (dfQ * pdf) / (S * v);
-  const vega = (S * dfQ * pdf * sqT) / 100;
-  const term = -(S * dfQ * pdf * sigma) / (2 * sqT);
-  if(kind === "put"){
-    const euro = Math.max(0, K * dfR * ncdf(-d2) - S * dfQ * ncdf(-d1));
-    const price = americanFloor ? Math.max(intr, euro) : euro;
-    const delta = dfQ * (nd1 - 1);
-    const theta = (term + r * K * dfR * ncdf(-d2) - q * S * dfQ * ncdf(-d1)) / 365;
-    const rho = (-K * T * dfR * ncdf(-d2)) / 100;
+  const useEuroGreeks = !american || (kind === "call" && q <= 1e-12) || (kind === "put" && r <= 1e-12 && r >= 0);
+  if(useEuroGreeks){
+    const sqT = Math.sqrt(T);
+    const v = sigma * sqT;
+    const d1 = (Math.log(S / K) + (r - q + 0.5 * sigma * sigma) * T) / v;
+    const d2 = d1 - v;
+    const dfQ = Math.exp(-q * T);
+    const dfR = Math.exp(-r * T);
+    const nd1 = ncdf(d1), nd2 = ncdf(d2), pdf = npdf(d1);
+    const gamma = (dfQ * pdf) / (S * v);
+    const vega = (S * dfQ * pdf * sqT) / 100;
+    const term = -(S * dfQ * pdf * sigma) / (2 * sqT);
+    if(kind === "put"){
+      const price = Math.max(0, K * dfR * ncdf(-d2) - S * dfQ * ncdf(-d1));
+      const delta = dfQ * (nd1 - 1);
+      const theta = (term + r * K * dfR * ncdf(-d2) - q * S * dfQ * ncdf(-d1)) / 365;
+      const rho = (-K * T * dfR * ncdf(-d2)) / 100;
+      return { price, delta, gamma, theta, vega, rho };
+    }
+    const price = Math.max(0, S * dfQ * nd1 - K * dfR * nd2);
+    const delta = dfQ * nd1;
+    const theta = (term - r * K * dfR * nd2 + q * S * dfQ * nd1) / 365;
+    const rho = (K * T * dfR * nd2) / 100;
     return { price, delta, gamma, theta, vega, rho };
   }
-  const euro = Math.max(0, S * dfQ * nd1 - K * dfR * nd2);
-  const price = americanFloor ? Math.max(intr, euro) : euro;
-  const delta = dfQ * nd1;
-  const theta = (term - r * K * dfR * nd2 + q * S * dfQ * nd1) / 365;
-  const rho = (K * T * dfR * nd2) / 100;
+  const price = bs2002Price(S, K, T, r, q, sigma, kind);
+  const dS = Math.max(1e-3, S * 5e-4);
+  const sLo = Math.max(1e-6, S - dS);
+  const pUp = bs2002Price(S + dS, K, T, r, q, sigma, kind);
+  const pDn = bs2002Price(sLo, K, T, r, q, sigma, kind);
+  const delta = (pUp - pDn) / (S + dS - sLo);
+  const gamma = Math.max(0, (pUp - 2 * price + pDn) / (dS * dS));
+  const dV = 1e-4;
+  const vLo = Math.max(1e-5, sigma - dV);
+  const vega = (bs2002Price(S, K, T, r, q, sigma + dV, kind) - bs2002Price(S, K, T, r, q, vLo, kind)) / ((sigma + dV - vLo) * 100);
+  const dR = 1e-4;
+  const rho = (bs2002Price(S, K, T, r + dR, q, sigma, kind) - bs2002Price(S, K, T, r - dR, q, sigma, kind)) / (2 * dR * 100);
+  const dT = Math.min(1 / 365, T * 0.5);
+  const theta = (bs2002Price(S, K, T - dT, r, q, sigma, kind) - price) / (dT * 365);
   return { price, delta, gamma, theta, vega, rho };
 }
 
 /** Safeguarded Newton-Raphson + bisection implied volatility solver on [IV_LO, IV_HI].
-    Returns null if price is invalid, T <= 0, or below discounted intrinsic value. */
-export function impliedVol(price, S, K, T, r, q, kind){
+    Uses Bjerksund-Stensland (2002) American pricing by default (pass { american: false } for European).
+    Returns null if price is invalid, T <= 0, or outside arbitrage bounds. */
+export function impliedVol(price, S, K, T, r, q, kind, { american = true } = {}){
   if(!(price > 0 && S > 0 && K > 0 && T > 1e-6)) return null;
-  const dfQ = Math.exp(-q * T), dfR = Math.exp(-r * T);
-  const minPx = Math.max(0, kind === "put" ? K * dfR - S * dfQ : S * dfQ - K * dfR);
-  const maxPx = kind === "put" ? K * dfR : S * dfQ;
+  let minPx, maxPx;
+  if(american){
+    minPx = intrinsicValue(S, K, kind);
+    maxPx = kind === "put" ? K : S;
+  } else {
+    const dfQ = Math.exp(-q * T), dfR = Math.exp(-r * T);
+    minPx = Math.max(0, kind === "put" ? K * dfR - S * dfQ : S * dfQ - K * dfR);
+    maxPx = kind === "put" ? K * dfR : S * dfQ;
+  }
   if(price <= minPx + 1e-7 || price >= maxPx - 1e-7) return null;
   let lo = IV_LO, hi = IV_HI;
-  const eu = { americanFloor: false };
-  if(price < bsPrice(S, K, T, r, q, lo, kind, eu) || price > bsPrice(S, K, T, r, q, hi, kind, eu)) return null;
+  const opt = { american };
+  if(price < bsPrice(S, K, T, r, q, lo, kind, opt) || price > bsPrice(S, K, T, r, q, hi, kind, opt)) return null;
   // Brenner-Subrahmanyam initial guess clamped inside [lo, hi]
   let sigma = clamp(Math.sqrt(2 * Math.PI / T) * (price / S), 0.05, 2.0);
-  const sqT = Math.sqrt(T);
+  const dV = 1e-4;
   for(let i = 0; i < 40; i++){
-    const px = bsPrice(S, K, T, r, q, sigma, kind, eu);
+    const px = bsPrice(S, K, T, r, q, sigma, kind, opt);
     const diff = px - price;
     if(Math.abs(diff) < 1e-6) return sigma;
     if(diff < 0) lo = sigma; else hi = sigma;
-    const d1 = (Math.log(S / K) + (r - q + 0.5 * sigma * sigma) * T) / (sigma * sqT);
-    const vegaRaw = S * dfQ * npdf(d1) * sqT;
+    const vegaRaw = (bsPrice(S, K, T, r, q, sigma + dV, kind, opt) - px) / dV;
     let next = vegaRaw > 1e-7 ? sigma - diff / vegaRaw : (lo + hi) / 2;
     if(!(next > lo && next < hi)) next = (lo + hi) / 2;
     if(Math.abs(hi - lo) < 1e-6) return next;
@@ -518,8 +702,8 @@ export function horizonOf(legs){
   return min;
 }
 
-/** Evaluate a single leg at spot S and time evalTs (epoch s). */
-export function evalLeg(leg, S, evalTs, { r = DEFAULT_RATE, q = 0, ivShift = 0, commission = 0, off = -5 * 3600 } = {}){
+/** Evaluate a single leg at spot S and time evalTs (epoch s). Pass priceOnly: true to skip Greeks. */
+export function evalLeg(leg, S, evalTs, { r = DEFAULT_RATE, q = 0, ivShift = 0, commission = 0, off = -5 * 3600, priceOnly = false } = {}){
   const qty = pos(leg?.qty) ?? 1;
   const side = leg?.side < 0 ? -1 : 1;
   const entry = fin(leg?.price) ? leg.price : 0;
@@ -527,16 +711,20 @@ export function evalLeg(leg, S, evalTs, { r = DEFAULT_RATE, q = 0, ivShift = 0, 
     const mult = side * qty;
     const value = mult * S;
     const cost = mult * entry;
-    return { value, cost, pnl: value - cost, delta: mult, gamma: 0, theta: 0, vega: 0, rho: 0 };
+    return { value, cost, pnl: value - cost, delta: priceOnly ? 0 : mult, gamma: 0, theta: 0, vega: 0, rho: 0 };
   }
   const mult = side * qty * 100;
   const comm = (fin(commission) ? Math.max(0, commission) : 0) * qty;
   const T = Math.max(0, expiryClose(leg.expiry, off) - evalTs) / YEAR_S;
   const baseIv = pos(leg.iv) ?? DEFAULT_IV;
   const sigma = clamp(baseIv * (1 + ivShift) + (fin(leg.ivOffset) ? leg.ivOffset : 0), IV_LO, IV_HI);
+  const cost = mult * entry;
+  if(priceOnly){
+    const value = mult * bsPrice(S, leg.strike, T, r, q, sigma, leg.kind);
+    return { value, cost, pnl: value - cost - comm, delta: 0, gamma: 0, theta: 0, vega: 0, rho: 0 };
+  }
   const g = bsGreeks(S, leg.strike, T, r, q, sigma, leg.kind);
   const value = mult * g.price;
-  const cost = mult * entry;
   return {
     value,
     cost,
@@ -557,17 +745,20 @@ export function evalStrategy(strategy, S, evalTs, opts = {}){
   const q = opts.q ?? strategy?.divYield ?? 0;
   const ivShift = opts.ivShift ?? 0;
   const off = opts.off ?? -5 * 3600;
+  const priceOnly = !!opts.priceOnly;
   for(const l of strategy?.legs || []){
     if(l.enabled === false) continue;
-    const e = evalLeg(l, S, evalTs, { r, q, ivShift, commission: comm, off });
+    const e = evalLeg(l, S, evalTs, { r, q, ivShift, commission: comm, off, priceOnly });
     out.value += e.value;
     out.cost += e.cost;
     out.pnl += e.pnl;
-    out.delta += e.delta;
-    out.gamma += e.gamma;
-    out.theta += e.theta;
-    out.vega += e.vega;
-    out.rho += e.rho;
+    if(!priceOnly){
+      out.delta += e.delta;
+      out.gamma += e.gamma;
+      out.theta += e.theta;
+      out.vega += e.vega;
+      out.rho += e.rho;
+    }
   }
   return out;
 }
@@ -667,7 +858,7 @@ export function strategySummary(strategy, { spot, evalTs = null, nowTs = null, i
     if(p > 1e-4) pts.add(p);
   }
   const grid = [...pts].sort((a, b) => a - b);
-  const pnlAt = p => evalStrategy(strategy, p, horizonTs, { r: rate, q: div, ivShift, commission: comm, off }).pnl;
+  const pnlAt = p => evalStrategy(strategy, p, horizonTs, { r: rate, q: div, ivShift, commission: comm, off, priceOnly: true }).pnl;
 
   const vals = grid.map(pnlAt);
   let maxProfit = -Infinity, maxLoss = Infinity;
@@ -995,7 +1186,7 @@ export function buildCurves(strategy, { spot, evalTs = null, nowTs = Math.floor(
   let maxPdf = 0;
   const T = Math.max(1e-5, sum.T);
   const points = prices.map(price => {
-    const exp = evalStrategy(strategy, price, sum.horizonTs, { r: rate, q: div, ivShift, commission: comm, off });
+    const exp = evalStrategy(strategy, price, sum.horizonTs, { r: rate, q: div, ivShift, commission: comm, off, priceOnly: true });
     const cur = evalStrategy(strategy, price, evTs, { r: rate, q: div, ivShift, commission: comm, off });
     const pdf = sum.T > 1e-6 ? logNormalPdf(price, S, T, rate, div, sum.avgIv) : 0;
     if(pdf > maxPdf) maxPdf = pdf;

@@ -39,7 +39,7 @@ import { openSettings } from "./settings.js";
 import { openAlertDialog } from "./alerts.js";
 import { showChartView } from "./layout.js";
 
-const IV_WORDS = { "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "60m": "1h", "1d": "D", "1wk": "W", "1mo": "M" };
+const IV_WORDS = { "tick": "Tick", "1s": "1s", "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "60m": "1h", "1d": "D", "1wk": "W", "1mo": "M" };
 const ivWord = iv => IV_WORDS[iv] || iv;
 const lineKind = d => !!d && isLineKind(d.type);   // item 37 part 2: every line an alert can follow
 /** Can drawing `d` have a colour, width and style of its own? */

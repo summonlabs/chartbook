@@ -5,6 +5,7 @@
 # Final audit, part STOP: POST /api/shutdown (the app's "Stop ChartDesk") answers, then stops the
 # server: ChartDeskServer.stop_from_app / server_close below.
 import datetime
+import email.message
 import email.utils
 import functools
 import http.server
@@ -13,13 +14,14 @@ import os
 import re
 import socket
 import socketserver
+import struct
 import sys
 import threading
 import time
 import traceback
 import urllib.parse
 
-from . import access, links
+from . import access, lan, links
 from .guards import (APP_CSP, DATA_CSP, FRAME_OPTIONS, canonical_url, classify_host, cross_site_blocked,
                      localhost_move_page, state_change_allowed, static_file_allowed,
                      static_path_allowed, wants_move_page, yahoo_path_allowed)
@@ -129,7 +131,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             note(self.connection, True)         # a request line arrived (final audit STOP)
         if not super().parse_request():
             return False
-        kind = classify_host(self.headers.get("Host"), self.port)
+        extra_host = getattr(self.server, "lan_host", None)
+        kind = classify_host(self.headers.get("Host"), self.port, extra_host=extra_host)
         if kind == "ok":
             if getattr(self.server, "stopping", False):
                 # final audit STOP: stopped from the app; nothing more is served while it winds down
@@ -184,8 +187,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def is_data_path(self):
         return self.is_proxy_path() or self.is_api_path()
 
+    def is_lan_listener(self):
+        return bool(getattr(self.server, "is_lan", False))
+
+    def lan_origin(self):
+        lh = getattr(self.server, "lan_host", None)
+        return f"http://{lh}" if lh else None
+
     # ---- methods -------------------------------------------------------------------------
     def do_GET(self):
+        if self.is_lan_listener() and self.is_data_path():
+            self.drop_unread_body()
+            return self.send_json_error(403, "encrypted transport required over LAN", {"Cache-Control": "no-store"})
         if self.is_proxy_path():
             rest = self.path[len("/yahoo/"):]
             if cross_site_blocked(self.headers, self.port):
@@ -196,18 +209,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.is_api_path():
             if cross_site_blocked(self.headers, self.port):
                 return self.send_json_error(403, "cross-site request refused")
-            if is_store_path(urllib.parse.urlsplit(self.path).path):
+            route_path = urllib.parse.urlsplit(self.path).path
+            if is_store_path(route_path):
                 return self.store_request()
-            if is_desktop_path(urllib.parse.urlsplit(self.path).path):
+            if is_desktop_path(route_path):
                 return self.desktop_request()
-            if is_shutdown_path(urllib.parse.urlsplit(self.path).path):
+            if is_shutdown_path(route_path):
                 return self.shutdown_request_route()    # guarded, then 405 (POST only)
-            if is_window_path(urllib.parse.urlsplit(self.path).path):
+            if is_window_path(route_path):
                 return self.window_request_route()      # guarded, then 405 (POST only)
-            if is_link_path(urllib.parse.urlsplit(self.path).path):
+            if is_link_path(route_path):
                 return self.link_request_route()        # guarded, then 405 (POST only)
-            if access.is_access_path(urllib.parse.urlsplit(self.path).path):
+            if access.is_access_path(route_path):
                 return self.access_request()            # guarded, then 405 (POST only)
+            if lan.is_lan_path(route_path):
+                return self.lan_admin_request()
             return self.api_get()
         f = self.send_head()
         if f:
@@ -245,21 +261,31 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def other_method(self):
         """PUT/POST/DELETE/PATCH/OPTIONS: only the user-data and key routes (item 10), the
-        desktop-shortcut route (item 53), POST /api/shutdown (final audit STOP), /api/window and
-        /api/open-link accept any of them, always behind state_change_allowed(); everything else
-        is 405."""
-        if self.is_api_path() and is_store_path(urllib.parse.urlsplit(self.path).path):
+        desktop-shortcut route (item 53), POST /api/shutdown (final audit STOP), /api/window,
+        /api/open-link, and /api/lan/* accept any of them, always behind state_change_allowed();
+        everything else is 405."""
+        route_path = urllib.parse.urlsplit(self.path).path
+        if self.is_lan_listener():
+            if self.command == "POST" and route_path == lan.HELLO_PATH:
+                return self.lan_hello_request()
+            if self.command == "POST" and route_path == lan.SEALED_PATH:
+                return self.lan_sealed_request()
+            self.drop_unread_body()
+            return self.send_json_error(403, "encrypted transport required over LAN", {"Cache-Control": "no-store"})
+        if self.is_api_path() and is_store_path(route_path):
             return self.store_request()
-        if self.is_api_path() and is_desktop_path(urllib.parse.urlsplit(self.path).path):
+        if self.is_api_path() and is_desktop_path(route_path):
             return self.desktop_request()
-        if self.is_api_path() and is_shutdown_path(urllib.parse.urlsplit(self.path).path):
+        if self.is_api_path() and is_shutdown_path(route_path):
             return self.shutdown_request_route()
-        if self.is_api_path() and is_window_path(urllib.parse.urlsplit(self.path).path):
+        if self.is_api_path() and is_window_path(route_path):
             return self.window_request_route()
-        if self.is_api_path() and is_link_path(urllib.parse.urlsplit(self.path).path):
+        if self.is_api_path() and is_link_path(route_path):
             return self.link_request_route()
-        if self.is_api_path() and access.is_access_path(urllib.parse.urlsplit(self.path).path):
+        if self.is_api_path() and access.is_access_path(route_path):
             return self.access_request()
+        if self.is_api_path() and lan.is_lan_path(route_path):
+            return self.lan_admin_request()
         return self.method_not_allowed()
 
     def locked(self):
@@ -445,6 +471,174 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except OSError as e:
             return self.send_json_error(502, "the default browser did not open it: " + str(e), no_store)
         self.send_bytes(200, b'{"ok": true}', JSON_CT, no_store)
+
+    # ---- /api/lan/* (encrypted LAN & phone pairing, Tephra-style) -------------------------------
+    def lan_hello_request(self):
+        no_store = {"Cache-Control": "no-store"}
+        mgr = getattr(self.server, "lan_manager", None)
+        if mgr is None or not state_change_allowed(self.headers, self.port, origin_override=self.lan_origin()):
+            self.drop_unread_body()
+            return self.send_json_error(403, "refused (header X-ChartDesk: 1, same origin)", no_store)
+        body = self.read_body(1024, lan.HELLO_PATH)
+        if body is None:
+            return
+        try:
+            pub_hex = body.decode("ascii").strip()
+        except UnicodeDecodeError:
+            return self.send_json_error(400, "invalid public key", no_store)
+        res = mgr.state.lines.hello(pub_hex)
+        if res is None:
+            return self.send_json_error(400, "invalid public key", no_store)
+        line_id, server_pub = res
+        self.send_bytes(200, json.dumps({"id": line_id, "open": server_pub}).encode("utf-8"), JSON_CT, no_store)
+
+    def _seal_reply(self, mgr, line_id, seq, status, body_bytes, headers=None):
+        no_store = {"Cache-Control": "no-store"}
+        head = json.dumps({"status": int(status), "headers": headers or {}}).encode("utf-8")
+        plain = struct.pack(">I", len(head)) + head + body_bytes
+        sealed = mgr.state.lines.seal(line_id, seq, plain)
+        if sealed is None:
+            return self.send_bytes(409, b"", "text/plain; charset=utf-8", no_store)
+        return self.send_bytes(200, sealed, "application/octet-stream", no_store)
+
+    def _dispatch_lan_inner(self, method, target, inner_headers, body_bytes):
+        parts = urllib.parse.urlsplit(target or "/")
+        path = parts.path
+        qs = parts.query
+        if lan.is_host_only_path(path):
+            return 403, b'{"error": "host_only", "detail": "This action is only allowed on the PC."}', {}
+        if path.startswith("/yahoo/"):
+            rest = target[len("/yahoo/"):]
+            if method != "GET":
+                return 405, b'{"error": "method_not_allowed"}', {"Allow": "GET"}
+            if not yahoo_path_allowed(rest):
+                return 403, b'{"error": "path_not_allowed"}', {}
+            st, out = self.app.passthrough(rest)
+            return st, out, {"X-CD-Cache": "miss", "X-CD-Age": "0"}
+        if path.startswith("/api/"):
+            if is_store_path(path):
+                hdr = email.message.Message()
+                for k, v in (inner_headers or {}).items():
+                    if isinstance(k, str) and v is not None:
+                        hdr[k] = str(v)
+                return self.app.handle_store(method, path, qs, hdr, body_bytes)
+            route = path[len("/api/"):]
+            if not _ROUTE.fullmatch(route):
+                return 404, b'{"error": "unknown_route"}', {}
+            if method != "GET":
+                return 405, b'{"error": "method_not_allowed"}', {"Allow": "GET"}
+            if route in ("fred", "fredwarm"):
+                return self.app.handle(route, qs, allow_fred_key=True)
+            return self.app.handle(route, qs)
+        return 404, b'{"error": "not_found"}', {}
+
+    def lan_sealed_request(self):
+        no_store = {"Cache-Control": "no-store"}
+        mgr = getattr(self.server, "lan_manager", None)
+        if mgr is None or not state_change_allowed(self.headers, self.port, origin_override=self.lan_origin()):
+            self.drop_unread_body()
+            return self.send_json_error(403, "refused (header X-ChartDesk: 1, same origin)", no_store)
+        line_id = (self.headers.get("X-Lan-Line") or "").strip()
+        try:
+            seq = int((self.headers.get("X-Lan-Seq") or "").strip())
+        except ValueError:
+            self.drop_unread_body()
+            return self.send_bytes(400, b"", "text/plain; charset=utf-8", no_store)
+        known_line = mgr.state.lines.is_known(line_id)
+        if known_line is None:
+            self.drop_unread_body()
+            return self.send_bytes(409, b"", "text/plain; charset=utf-8", no_store)
+        limit = lan.LARGE_BODY if known_line else lan.LITTLE_BODY
+        body = self.read_body(limit, lan.SEALED_PATH)
+        if body is None:
+            return
+        plain = mgr.state.lines.open(line_id, seq, body)
+        if plain is None:
+            return self.send_bytes(409, b"", "text/plain; charset=utf-8", no_store)
+        try:
+            if len(plain) < 4:
+                raise ValueError("short envelope")
+            hlen = struct.unpack(">I", plain[:4])[0]
+            if 4 + hlen > len(plain):
+                raise ValueError("bad header length")
+            head = json.loads(plain[4:4 + hlen].decode("utf-8"))
+            inner_body = plain[4 + hlen:]
+            method = str(head.get("method") or "GET").upper()
+            target = str(head.get("path") or "/")
+            dev_key = str(head.get("key") or "")
+            page = int(head.get("page") or 0)
+            inner_headers = head.get("headers") if isinstance(head.get("headers"), dict) else {}
+        except (ValueError, TypeError, UnicodeDecodeError):
+            return self._seal_reply(mgr, line_id, seq, 400, b'{"error": "bad_request"}')
+        if not lan.KEY_RE.fullmatch(dev_key):
+            return self._seal_reply(mgr, line_id, seq, 400, b'{"error": "bad_device_key"}')
+        dev_id = lan.device_hash(dev_key)
+        admitted = mgr.state.is_admitted(dev_id)
+        mgr.state.lines.mark_known(line_id, admitted)
+        if not admitted:
+            k = mgr.state.knock(dev_id, page, self.headers.get("User-Agent", ""))
+            if k is None:
+                return self._seal_reply(mgr, line_id, seq, 403, b'{"error": "rejected"}')
+            code, left = k
+            out = json.dumps({"error": "unlinked", "number": code, "left": left}).encode("utf-8")
+            return self._seal_reply(mgr, line_id, seq, 401, out, {"Content-Type": JSON_CT})
+        try:
+            st, out, hdrs = self._dispatch_lan_inner(method, target, inner_headers, inner_body)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc(file=sys.stderr)
+            st, out, hdrs = 500, b'{"error": "internal_error"}', {}
+        if st == 304:
+            out = b""
+        return self._seal_reply(mgr, line_id, seq, st, out, hdrs)
+
+    def lan_admin_request(self):
+        parts = urllib.parse.urlsplit(self.path)
+        no_store = {"Cache-Control": "no-store"}
+        mgr = getattr(self.server, "lan_manager", None)
+        if mgr is None:
+            self.drop_unread_body()
+            return self.send_json_error(404, "LAN access unavailable", no_store)
+        if not state_change_allowed(self.headers, self.port):
+            self.drop_unread_body()
+            return self.send_json_error(403, "refused (header X-ChartDesk: 1, same origin)", no_store)
+        if self.locked():
+            return
+        if parts.path == "/api/lan/status":
+            if self.command != "GET":
+                return self.send_json_error(405, "method not allowed", {"Allow": "GET", **no_store})
+            fw = "fw=1" in (parts.query or "")
+            return self.send_bytes(200, json.dumps(mgr.status(include_firewall=fw)).encode("utf-8"), JSON_CT, no_store)
+        if self.command != "POST":
+            self.drop_unread_body()
+            return self.send_json_error(405, "method not allowed", {"Allow": "POST", **no_store})
+        body = self.read_body(2048, parts.path)
+        if body is None:
+            return
+        try:
+            msg = json.loads(body.decode("utf-8")) if body else {}
+            if not isinstance(msg, dict):
+                raise ValueError
+        except (ValueError, UnicodeDecodeError):
+            return self.send_json_error(400, "invalid JSON body", no_store)
+        if parts.path == "/api/lan/config":
+            enabled = bool(msg.get("enabled"))
+            return self.send_bytes(200, json.dumps(mgr.configure(enabled)).encode("utf-8"), JSON_CT, no_store)
+        if parts.path == "/api/lan/admit":
+            ok, err = mgr.state.admit(str(msg.get("id") or ""), msg.get("code"))
+            if not ok:
+                return self.send_bytes(400, json.dumps({"error": err}).encode("utf-8"), JSON_CT, no_store)
+            return self.send_bytes(200, json.dumps(mgr.status()).encode("utf-8"), JSON_CT, no_store)
+        if parts.path == "/api/lan/reject":
+            mgr.state.reject(str(msg.get("id") or ""))
+            return self.send_bytes(200, json.dumps(mgr.status()).encode("utf-8"), JSON_CT, no_store)
+        if parts.path == "/api/lan/forget":
+            mgr.state.forget(str(msg.get("id") or ""))
+            return self.send_bytes(200, json.dumps(mgr.status()).encode("utf-8"), JSON_CT, no_store)
+        if parts.path == "/api/lan/firewall":
+            ip = mgr.ip or lan.home_address()
+            port = mgr.port or mgr.base_port
+            return self.send_bytes(200, json.dumps(lan.allow_windows_firewall(ip, port)).encode("utf-8"), JSON_CT, no_store)
+        return self.send_json_error(404, "unknown lan route", no_store)
 
     def drop_unread_body(self):
         if self.headers.get("Content-Length", "0") != "0" or self.headers.get("Transfer-Encoding"):

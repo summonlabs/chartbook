@@ -64,19 +64,21 @@ FRAME_OPTIONS = "DENY"
 DATA_CSP = "default-src 'none'; frame-ancestors 'none'"
 
 
-def allowed_hosts(port):
+def allowed_hosts(port, extra_host=None):
     """Host header values that reach the app, as {value: kind}."""
+    if extra_host:
+        return {extra_host.strip().lower(): "ok"}
     hosts = {f"{CANONICAL_HOST}:{port}": "ok", f"localhost:{port}": "redirect"}
     if port == 80:  # browsers leave the default port out of Host
         hosts.update({CANONICAL_HOST: "ok", "localhost": "redirect"})
     return hosts
 
 
-def classify_host(host, port):
+def classify_host(host, port, extra_host=None):
     """'ok' | 'redirect' | 'forbidden' for a Host header on a server bound to `port`."""
     if not host:
         return "forbidden"
-    return allowed_hosts(port).get(host.strip().lower(), "forbidden")
+    return allowed_hosts(port, extra_host=extra_host).get(host.strip().lower(), "forbidden")
 
 
 def server_origin(port):
@@ -115,24 +117,26 @@ def yahoo_path_allowed(rest):
     return False
 
 
-def cross_site_blocked(headers, port):
+def cross_site_blocked(headers, port, origin_override=None):
     """True when a data request comes from another site's page. Browsers send Origin on
     cross-origin fetches and Sec-Fetch-Site on all of them; curl sends neither."""
+    expect = origin_override or server_origin(port)
     origin = headers.get("Origin")
-    if origin is not None and origin != server_origin(port):
+    if origin is not None and origin != expect:
         return True
     site = headers.get("Sec-Fetch-Site")
     return site is not None and site.lower() not in ("same-origin", "none")
 
 
-def state_change_allowed(headers, port):
+def state_change_allowed(headers, port, origin_override=None):
     """Rule for state-changing routes (PUT /api/userdata from item 10, keys from item 52):
     header X-ChartDesk: 1 (a cross-site page cannot add it without a preflight the server
     never answers) and an Origin that is absent or equals the server origin."""
     if headers.get("X-ChartDesk") != "1":
         return False
+    expect = origin_override or server_origin(port)
     origin = headers.get("Origin")
-    if origin is not None and origin != server_origin(port):
+    if origin is not None and origin != expect:
         return False
     site = headers.get("Sec-Fetch-Site")
     return site is None or site.lower() == "same-origin"

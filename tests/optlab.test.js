@@ -24,9 +24,14 @@ export default t => {
     // American early-exercise intrinsic floor prevents deep-ITM puts from pricing below intrinsic
     a.ok(M.bsPrice(50, 100, 1, 0.05, 0, 0.20, "put", eu) < 50, "European deep-ITM put sits below intrinsic");
     a.eq(M.bsPrice(50, 100, 1, 0.05, 0, 0.20, "put"), 50, "American floor clamps deep-ITM put to intrinsic");
-    // Reference sanity for q=0, S=100, K=100, T=1, r=0.05, sigma=0.20 -> C ≈ 10.4506, P ≈ 5.5735
-    a.near(M.bsPrice(100, 100, 1, 0.05, 0, 0.20, "call"), 10.4506, 0.005, "ATM 1y call reference");
-    a.near(M.bsPrice(100, 100, 1, 0.05, 0, 0.20, "put"), 5.5735, 0.005, "ATM 1y put reference");
+    // Reference sanity for q=0, S=100, K=100, T=1, r=0.05, sigma=0.20:
+    //   European BSM: C ≈ 10.4506, P ≈ 5.5735
+    //   American Bjerksund-Stensland (2002): C = 10.4506 (q=0 -> never early exercise), P ≈ 6.0450 (> European)
+    a.near(M.bsPrice(100, 100, 1, 0.05, 0, 0.20, "call"), 10.4506, 0.005, "ATM 1y American call (q=0) reference");
+    a.near(M.bsPrice(100, 100, 1, 0.05, 0, 0.20, "put", eu), 5.5735, 0.005, "ATM 1y European put reference");
+    const amPut = M.bsPrice(100, 100, 1, 0.05, 0, 0.20, "put");
+    a.near(amPut, 6.0450, 0.01, "ATM 1y American put (BS2002) reference");
+    a.ok(amPut > 5.5735 + 0.4, "American put includes substantial early-exercise premium");
     // Higher dividend lowers call and raises put
     a.ok(M.bsPrice(S, K, T, r, 0.04, sigma, "call") < c, "dividend lowers call");
     a.ok(M.bsPrice(S, K, T, r, 0.04, sigma, "put") > p, "dividend raises put");
@@ -89,21 +94,90 @@ export default t => {
     a.eq(expC.delta, 1); a.eq(expC.gamma, 0); a.eq(expC.theta, 0); a.eq(expC.vega, 0);
   });
 
-  t.test("optlab impliedVol: accurate round-trips and null below intrinsic", a => {
+  t.test("optlab impliedVol: accurate round-trips for American BS2002 and European BSM, null outside bounds", a => {
     const S = 200, T = 0.25, r = 0.04, q = 0.01;
-    for(const kind of ["call", "put"]){
-      for(const K of [170, 200, 230]){
-        for(const sig of [0.15, 0.35, 0.85]){
-          const px = M.bsPrice(S, K, T, r, q, sig, kind, { americanFloor: false });
-          const solved = M.impliedVol(px, S, K, T, r, q, kind);
-          a.ok(solved != null, `solved ${kind} K=${K} sig=${sig}`);
-          a.near(solved, sig, 1e-4, `round-trip ${kind} K=${K} sig=${sig}`);
+    for(const american of [true, false]){
+      for(const kind of ["call", "put"]){
+        for(const K of [170, 200, 230]){
+          for(const sig of [0.15, 0.35, 0.85]){
+            const px = M.bsPrice(S, K, T, r, q, sig, kind, { american });
+            const intr = M.intrinsicValue(S, K, kind);
+            const solved = M.impliedVol(px, S, K, T, r, q, kind, { american });
+            if(american && px <= intr + 1e-7){
+              // Optimal immediate exercise: price sits flat at intrinsic, so IV is not uniquely invertible
+              a.eq(solved, null, `AM ${kind} K=${K} sig=${sig} at intrinsic returns null`);
+              continue;
+            }
+            a.ok(solved != null, `solved ${american ? "AM" : "EU"} ${kind} K=${K} sig=${sig}`);
+            a.near(solved, sig, 1e-4, `round-trip ${american ? "AM" : "EU"} ${kind} K=${K} sig=${sig}`);
+          }
         }
       }
     }
     a.eq(M.impliedVol(0, S, 200, T, r, q, "call"), null);
     a.eq(M.impliedVol(1, S, 150, T, r, q, "call"), null, "below intrinsic");
     a.eq(M.impliedVol(5, S, 200, 0, r, q, "call"), null, "zero time");
+  });
+
+  t.test("optlab Bjerksund-Stensland (2002): bivariateNcdf identities & American pricing vs 500-step CRR tree", a => {
+    // bivariateNcdf symmetry & boundary checks
+    a.near(M.bivariateNcdf(0, 0, 0), 0.25, 1e-6, "rho=0 quadrant");
+    a.near(M.bivariateNcdf(0, 0, 0.5), 1 / 3, 1e-5, "rho=0.5 exact 1/3");
+    a.near(M.bivariateNcdf(0, 0, -0.5), 1 / 6, 1e-5, "rho=-0.5 exact 1/6");
+    a.near(M.bivariateNcdf(0.4, -0.3, 0.786), M.bivariateNcdf(-0.3, 0.4, 0.786), 1e-7, "symmetry");
+    a.near(M.bivariateNcdf(0.5, 0.2, 0.98), M.bivariateNcdf(0.2, 0.5, 0.98), 1e-5, "high-rho symmetry");
+    a.near(M.bivariateNcdf(0.5, 0.2, 1), M.ncdf(0.2), 1e-7, "rho=+1 limit");
+    a.near(M.bivariateNcdf(0.5, 0.2, -1), Math.max(0, M.ncdf(0.5) + M.ncdf(0.2) - 1), 1e-7, "rho=-1 limit");
+    a.ok(M.bivariateNcdf(0.3, 0.3, 0.98) < M.bivariateNcdf(0.3, 0.3, 1) && M.bivariateNcdf(0.3, 0.3, 0.98) > M.bivariateNcdf(0.3, 0.3, 0.9), "high-rho monotone");
+
+    const crrAm = (S, K, T, r, q, sig, kind, N = 500) => {
+      const dt = T / N, u = Math.exp(sig * Math.sqrt(dt)), d = 1 / u;
+      const p = (Math.exp((r - q) * dt) - d) / (u - d), df = Math.exp(-r * dt);
+      const vals = new Float64Array(N + 1);
+      for(let i = 0; i <= N; i++){
+        const st = S * Math.pow(u, N - i) * Math.pow(d, i);
+        vals[i] = kind === "put" ? Math.max(0, K - st) : Math.max(0, st - K);
+      }
+      for(let step = N - 1; step >= 0; step--){
+        for(let i = 0; i <= step; i++){
+          const st = S * Math.pow(u, step - i) * Math.pow(d, i);
+          const ex = kind === "put" ? Math.max(0, K - st) : Math.max(0, st - K);
+          vals[i] = Math.max(ex, df * (p * vals[i] + (1 - p) * vals[i + 1]));
+        }
+      }
+      return vals[0];
+    };
+
+    const cases = [
+      ["ATM Put q=0 1y", 100, 100, 1.0, 0.05, 0.0, 0.20, "put", 0.05],
+      ["OTM Put q=0 30d high IV", 87.46, 75, 30 / 365, 0.045, 0.0, 0.82, "put", 0.015],
+      ["ATM Put q=0.03 6m", 100, 100, 0.5, 0.05, 0.03, 0.30, "put", 0.02],
+      ["Short 7d ITM Put", 95, 100, 7 / 365, 0.05, 0.0, 0.40, "put", 0.015],
+      ["ITM Put high r 1y", 90, 100, 1.0, 0.10, 0.02, 0.20, "put", 0.03],
+      ["ATM Call q=0.05 1y", 100, 100, 1.0, 0.04, 0.05, 0.25, "call", 0.025],
+      ["ITM Call q=0.08 1y", 120, 100, 1.0, 0.04, 0.08, 0.25, "call", 0.04],
+      ["BS02 Paper Call q=0.12 T=0.25", 100, 100, 0.25, 0.08, 0.12, 0.20, "call", 0.02],
+    ];
+    for(const [label, S, K, T, r, q, sig, kind, tol] of cases){
+      const b2 = M.bs2002Price(S, K, T, r, q, sig, kind);
+      const eu = M.bsPrice(S, K, T, r, q, sig, kind, { americanFloor: false });
+      const intr = M.intrinsicValue(S, K, kind);
+      const tree = crrAm(S, K, T, r, q, sig, kind, 500);
+      a.ok(b2 >= eu - 1e-9 && b2 >= intr - 1e-9, `${label}: BS2002 >= European & intrinsic`);
+      a.near(b2, tree, tol, `${label}: BS2002 (${b2.toFixed(4)}) vs CRR500 (${tree.toFixed(4)})`);
+    }
+
+    // Edge cases: zero rate/div, 5y negative carry, high IV, immediate early exercise
+    const edges = [
+      M.bs2002Price(100, 100, 1.0, 0, 0, 0.25, "put"),
+      M.bs2002Price(100, 100, 5.0, 0.02, 0.08, 0.30, "call"),
+      M.bs2002Price(100, 100, 0.5, 0.05, 0.0, 1.50, "put"),
+      M.bs2002Price(50, 100, 0.5, 0.08, 0.0, 0.25, "put"),
+      M.bs2002Price(150, 100, 0.5, 0.04, 0.06, 0.30, "call"),
+    ];
+    a.ok(edges.every(v => Number.isFinite(v) && v >= 0), "edge cases produce finite non-negative prices");
+    a.eq(edges[3], 50, "deep-ITM American put exercises immediately at intrinsic");
+    a.eq(edges[4], 50, "deep-ITM high-div American call exercises immediately at intrinsic");
   });
 
   t.test("optlab parseLabChain: waterfall pricing, dividend yield, and synthetic fallback", a => {
@@ -340,5 +414,46 @@ export default t => {
     const capped = O.recommendStrategies(map, { primaryExpiry: e1, spot: 87.5, sentiment: "bullish", targetPrice: 106, nowTs: NOW_S, budget: 1500 });
     a.ok(capped.length > 0 && capped.every(c => c.riskAmount <= 1500), "respects budget cap");
     a.ok(!capped.some(c => c.key === "covered-call"), "excludes covered-call above budget");
+  });
+
+  t.test("optlab impliedMoveForChain & defaultSentimentTarget match OptionStrat ±1σ / ±2σ formula", a => {
+    const off = -5 * 3600;
+    const exp33 = NOW_S + 33 * 86400;
+    const exp26 = NOW_S + 26 * 86400;
+    const hiIv = { spot: 87.46, atmIv: 0.82, expiry: exp33, off };
+    const hiNow = M.expiryClose(exp33, off) - 33 * 86400;
+    const hiBull = O.defaultSentimentTarget("bullish", 87.46, hiIv, { expiry: exp33, nowTs: hiNow });
+    const hiVBull = O.defaultSentimentTarget("very-bullish", 87.46, hiIv, { expiry: exp33, nowTs: hiNow });
+    const hiVBear = O.defaultSentimentTarget("very-bearish", 87.46, hiIv, { expiry: exp33, nowTs: hiNow });
+    const hiNeut = O.defaultSentimentTarget("neutral", 87.46, hiIv, { expiry: exp33, nowTs: hiNow });
+    const hiDir = O.defaultSentimentTarget("directional", 87.46, hiIv, { expiry: exp33, nowTs: hiNow });
+    a.near(hiBull.pct, 0.2465, 0.005, "SNDK 33d 82% IV Bullish ≈ +25%");
+    a.near(hiVBull.pct, 0.493, 0.005, "SNDK 33d 82% IV Very Bullish ≈ +49%");
+    a.near(hiVBear.pct, -0.493, 0.005, "SNDK 33d 82% IV Very Bearish ≈ -49%");
+    a.eq(hiNeut.targetPrice, 87.46); a.eq(hiNeut.pct, 0);
+    a.near(hiDir.expectedMove, hiBull.move, 0.05);
+    a.eq(O.formatOptMovePct(0.031), "+3.1%");
+    a.eq(O.formatOptMovePct(-0.062), "-6.2%");
+    a.eq(O.formatOptMovePct(0.2465), "+25%");
+    a.eq(O.formatOptMovePct(0.2465, { plusMinus: true }), "±25%");
+
+    const loIv = { spot: 740.21, atmIv: 0.116, expiry: exp26, off };
+    const loNow = M.expiryClose(exp26, off) - 26 * 86400;
+    const loBull = O.defaultSentimentTarget("bullish", 740.21, loIv, { expiry: exp26, nowTs: loNow });
+    const loVBull = O.defaultSentimentTarget("very-bullish", 740.21, loIv, { expiry: exp26, nowTs: loNow });
+    a.near(loBull.pct, 0.031, 0.002, "SPY 26d 11.6% IV Bullish ≈ +3.1%");
+    a.near(loVBull.pct, 0.062, 0.002, "SPY 26d 11.6% IV Very Bullish ≈ +6.2%");
+
+    // Verify exact OptionStrat sentiment archetypes (ratio backspreads & inverse condor/fly)
+    const ch = M.syntheticChain("SNDK", 87.5, { nowMs: NOW_MS, iv: 0.82 });
+    const e1 = ch.expiries[3];
+    const c1 = M.syntheticChain("SNDK", 87.5, { nowMs: NOW_MS, iv: 0.82, expiry: e1, expiries: ch.expiries });
+    const map = new Map([[e1, c1]]);
+    const vbCards = O.recommendStrategies(map, { primaryExpiry: e1, spot: 87.5, sentiment: "very-bullish", nowTs: NOW_S });
+    a.ok(vbCards.some(c => c.key === "call-ratio-backspread"), "very-bullish includes Call Ratio Backspread");
+    const vbeCards = O.recommendStrategies(map, { primaryExpiry: e1, spot: 87.5, sentiment: "very-bearish", nowTs: NOW_S });
+    a.ok(vbeCards.some(c => c.key === "put-ratio-backspread"), "very-bearish includes Put Ratio Backspread");
+    const dirCards = O.recommendStrategies(map, { primaryExpiry: e1, spot: 87.5, sentiment: "directional", nowTs: NOW_S });
+    a.ok(dirCards.some(c => c.strategy.name === "Inverse Iron Butterfly" || c.strategy.name === "Inverse Iron Condor"), "directional includes Inverse Iron Butterfly / Condor");
   });
 };
