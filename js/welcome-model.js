@@ -49,8 +49,8 @@ export function prepareFreshDoc(doc, { fresh = false, guest = false, defaultWatc
 export const WELCOME_STEPS = Object.freeze([
   { id: "about", title: "Welcome to Chartbook",
     lines: ["Chartbook runs on this computer and saves your workspace here. Pick a starting point or continue setup.",
-            "Yahoo Finance’s unofficial feed can be delayed or unavailable. Crypto trades come from Coinbase and macro series come from FRED.",
-            "Chartbook is not financial advice and is independent of Yahoo, Coinbase and TradingView."],
+            "Yahoo Finance’s unofficial feed can be delayed or unavailable. Perpetuals come from Hyperliquid, live crypto trades from Coinbase, statements and filings from SEC EDGAR, and macro series from FRED.",
+            "Chartbook is not financial advice and is independent of Yahoo, Hyperliquid, Coinbase, TradingView and OptionStrat."],
     primary: "Next", secondary: null },
   { id: "keys", title: "Optional keys",
     lines: ["Chartbook works without any keys. Keys you add stay in a file on this computer and are only sent to the service they belong to.",

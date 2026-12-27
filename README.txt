@@ -5,16 +5,13 @@ Chartbook shows stock, ETF, index, crypto, futures and currency charts, with a w
 indicators, drawings, alerts, a portfolio and notes. It runs on your own computer: a small local
 server (Python) and the app in your browser or in its own window.
 
-New in 2.1
-----------
-Choose Screener above the watchlist to filter and save matches. Choose Data under a chart
-to inspect values, browse saved history or plot a file. In Change symbol, type @ to search
-on this device. See docs/Whats-new-2.1.md and docs/example-series.csv for a walkthrough.
-
-Upgrading from 2.0? Export a backup first and use Settings > About > Stop Chartbook.
-Keep the old folder. Extract 2.1 separately, then copy the old userdata folder into the new
-Chartbook folder before starting it. For a custom data path, keep using --userdata.
-See CHANGELOG.md for the complete list of changes.
+What Chartbook includes
+-----------------------
+Options Lab (Builder, Optimizer, Flow and Saved strategies, with Bjerksund-Stensland 2002
+American pricing), Hyperliquid perpetuals, 1s and tick charts, SEC EDGAR statements and filings,
+encrypted remote access for your phone or another browser (paired once with a six-digit code),
+and the Walnut theme as the default alongside Dark, Light, Midnight and Gold.
+See README.md for the full overview and CHANGELOG.md for history.
 
 Quick start
 -----------
@@ -62,10 +59,12 @@ On Windows
 
 What data Chartbook uses
 ------------------------
-- Prices, charts, quotes, news and company figures come from Yahoo Finance's public web pages.
-  This is not an official Yahoo service: data can be delayed (some exchanges by 10-20 minutes),
-  incomplete or wrong. Macro series come from FRED (Federal Reserve Bank of St. Louis), live crypto
-  prices from Coinbase's public feed. None of them needs an account or a key.
+- Prices, charts, quotes, options, news and company figures come from Yahoo Finance's public web
+  pages. This is not an official Yahoo service: data can be delayed (some exchanges by 10-20
+  minutes), incomplete or wrong. Perpetual futures come from Hyperliquid's public API and
+  WebSocket, live crypto trades from Coinbase's public feed, company statements and filings from
+  SEC EDGAR, and macro series from FRED (Federal Reserve Bank of St. Louis). None of them needs an
+  account or a key.
 - Ordinary search terms and symbols used for quotes can reach Yahoo. In Change symbol, an
   @ lookup stays local. Opening a result can refresh its chart. File previews stay on this device.
   Chartbook has no account, analytics or advertising and never places orders.
@@ -123,8 +122,8 @@ Chartbook installs nothing else and changes no system settings.
 
 More
 ----
-Chartbook User Manual.pdf covers the 2.0 features, indicator formulas, settings,
-backups, privacy and troubleshooting.
+README.md           overview, Options Lab, Walnut theme, remote access and test commands
+CHANGELOG.md        complete history of changes
 launch\README.txt   the launchers' options (another port, another data folder, starting with
                     Windows); the Mac starter and start.sh take the same options
 LICENSE.txt         Chartbook's licence: the GNU Affero General Public License, version 3

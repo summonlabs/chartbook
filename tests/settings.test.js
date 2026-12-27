@@ -217,7 +217,7 @@ export default function(t){
     const wd = watermarkOptions(normLook({}), t0, "AAPL", "1d");
     a.ok(wd.visible && wd.lines[0].text === "AAPL · D", "item 38: on by default, the symbol and the interval");
     // item 38's Accept: it never hides a candle: 6% at most, in every theme
-    for(const th of ["dark", "light", "midnight", "gold"]) a.ok(parseColor(pal(th).watermark).a <= 0.06, th + ": the watermark's opacity is at most 6%");
+    for(const th of ["walnut", "dark", "light", "midnight", "gold"]) a.ok(parseColor(pal(th).watermark).a <= 0.06, th + ": the watermark's opacity is at most 6%");
     const c = mainSeriesSpec("candles", t0, 0, normLook({ candleWicks: false })).options;
     a.eq(c.wickVisible, false); a.eq(c.borderVisible, true);
     a.ok(!("wickVisible" in mainSeriesSpec("bars", t0, 0, normLook({ candleWicks: false })).options), "bars: untouched");

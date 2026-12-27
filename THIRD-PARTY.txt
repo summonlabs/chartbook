@@ -22,17 +22,22 @@ Copyright (C) 2026 0xh0ll0w, changed by Summon Labs since December 2026. Both ar
 Affero General Public License, version 3 (LICENSE.txt in this folder; no warranty). It is plain
 JavaScript, CSS and HTML in the browser and a small server that uses only Python's standard library. No other library, framework or web font is
 included, and nothing is downloaded when Chartbook runs except the market data below. Nearly all
-of it is fetched by the local server; the browser itself connects to two outside hosts only:
-Coinbase's public price feed (for a crypto pair on the chart) and, only when you switch news
-thumbnails on, Yahoo's image host s.yimg.com. When the
+of it is fetched by the local server; the browser itself connects to three outside hosts only:
+Coinbase's public price feed (for a crypto pair on the chart), Hyperliquid's public WebSocket
+(wss://api.hyperliquid.xyz/ws, for perpetuals) and, only when you switch news thumbnails on,
+Yahoo's image host s.yimg.com. When the
 Python package "requests" happens to be installed on the computer, the server uses it for its
 web requests (it is not included here; without it the standard library is used).
 
 Where the data comes from (services, not software included here; Yahoo Finance, FRED's CSV
-download and Coinbase need no key, Telegram needs the token of your own bot):
-  - Yahoo Finance: prices, charts, quotes, news and company data, through Yahoo's public web
-    endpoints. This is not an official or supported Yahoo service; data may be delayed or wrong.
+download, Coinbase, Hyperliquid and SEC EDGAR need no key, Telegram needs the token of your own bot):
+  - Yahoo Finance: prices, charts, quotes, options, news and company data, through Yahoo's public
+    web endpoints. This is not an official or supported Yahoo service; data may be delayed or wrong.
   - FRED (Federal Reserve Bank of St. Louis): macro series, through FRED's free CSV download.
   - Coinbase Exchange: live crypto prices, through its public market data feed.
+  - Hyperliquid: perpetual futures prices and live trades, through its public API and WebSocket.
+  - SEC EDGAR: company financial statements, filings and insider transactions, through the SEC's
+    public data endpoints.
   - Telegram: only if you add your own bot; alerts are then sent to your own chat.
-Chartbook is not affiliated with Yahoo, the St. Louis Fed, Coinbase, Telegram or TradingView.
+Chartbook is not affiliated with Yahoo, the St. Louis Fed, Coinbase, Hyperliquid, the SEC, Telegram,
+TradingView or OptionStrat.

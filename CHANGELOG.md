@@ -1,4 +1,4 @@
-# ChartDesk changelog
+# Chartbook changelog
 
 ## Chartbook (Summon Labs' fork of ChartDesk 2.1.0)
 

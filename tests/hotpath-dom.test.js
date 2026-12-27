@@ -4416,6 +4416,7 @@ export default function(t){
       try{
         state.prefs = {};
         showBars(bars(120));
+        state.theme = "walnut";
         const M = await fresh("settings.js");
         M.registerBuiltIns();
         const R = M.settingsRegistry;
@@ -13109,7 +13110,7 @@ async function macroPage(fn){
   const S = await startSync(), kept = { view: JSON.parse(JSON.stringify(S.getDoc().view)), settings: { ...S.getDoc().settings }, prefs: state.prefs };
   const SB = await import("../js/sidebar.js"), MC = await import("../js/macro.js"), API = await import("../js/api.js"), Lo = await import("../js/loader.js");
   const MM = await import("../js/macro-model.js"), FM = await import("../js/fred-model.js"), TM = await import("./macro.test.js"), T = await import("../js/toolbar.js");
-  SB.resetSidebarForTests(); MC.resetMacroForTests(); API.resetFredForTests(); Lo.chartCache.clear?.();
+  SB.resetSidebarForTests(); MC.resetMacroForTests(); API.resetFredForTests(); API.resetSource(); Lo.chartCache.clear?.();
   const realNow = Date.now;
   try{ await withPage({}, async env => {
     let now = MC_T0; const q = []; let seq = 0;
@@ -13327,7 +13328,7 @@ function item25(t){
       // the start view's interval, or Import, cannot put it on intraday bars
       Object.assign(state, { symbol: "FRED:DGS10", interval: "5m", range: "5d" }); Lo.loadChart(); await land(); a.eq(json([state.interval, state.range, state.meta.symbol]), '["1d","1y","FRED:DGS10"]');
       // feed.js: current while it is held, then asked again quietly; never polled
-      const F = await import("../js/feed.js"); let info = F.scheduleInfo(clock.now()); a.eq(json([info.chart.period, info.chart.closedCurrent, info.chart.dueIn === Infinity]), "[null,true,true]");
+      const F = await fresh("feed.js"); let info = F.scheduleInfo(clock.now()); a.eq(json([info.chart.period, info.chart.closedCurrent, info.chart.dueIn === Infinity]), "[null,true,true]");
       await clock.advance(6 * 3600e3 + 1000); info = F.scheduleInfo(clock.now()); a.eq(info.chart.closedCurrent, false); a.ok(info.chart.dueIn <= 0, "due: six hours old"); a.ok(!API.fredHeld("DGS10"));
     });
   });
