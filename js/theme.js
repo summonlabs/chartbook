@@ -12,6 +12,7 @@
 import { normColor, withAlpha } from "./color.js";
 
 export const THEMES = [
+  { id: "walnut",   label: "Walnut",   hint: "Dark walnut and banker's green" },
   { id: "dark",     label: "Dark" },
   { id: "light",    label: "Light" },
   { id: "midnight", label: "Midnight", hint: "True black, for OLED screens" },
@@ -24,15 +25,15 @@ export const SCHEMES = [
 ];
 export const THEME_IDS = THEMES.map(t => t.id);
 export const SCHEME_IDS = SCHEMES.map(s => s.id);
-export const DEFAULT_THEME = "dark", DEFAULT_SCHEME = "green-red";
+export const DEFAULT_THEME = "walnut", DEFAULT_SCHEME = "green-red";
 export const normTheme = (v, fallback = DEFAULT_THEME) => THEME_IDS.includes(v) ? v : fallback;
 export const normScheme = v => SCHEME_IDS.includes(v) ? v : DEFAULT_SCHEME;
 
-/** The operating system's light/dark preference ("light" | "dark"); used for the theme on the
+/** The operating system's light/dark preference ("light", else the default theme); used for the theme on the
     first run only (userdata.js: a document whose settings.theme was never set). */
 export function systemTheme(win = globalThis){
-  try{ return win.matchMedia && win.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"; }
-  catch(e){ return "dark"; }
+  try{ return win.matchMedia && win.matchMedia("(prefers-color-scheme: light)").matches ? "light" : DEFAULT_THEME; }
+  catch(e){ return DEFAULT_THEME; }
 }
 
 /* the chart palette: field -> token. Colours are normalised for the library (color.js normColor). */

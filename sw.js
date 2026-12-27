@@ -1,5 +1,5 @@
-/* ChartDesk service worker (plan item 53). Its ONLY job: when the local ChartDesk server cannot
-   be reached, a top-level navigation inside ChartDesk shows /offline.html (with Retry) instead of
+/* Chartbook service worker (plan item 53). Its ONLY job: when the local Chartbook server cannot
+   be reached, a top-level navigation inside Chartbook shows /offline.html (with Retry) instead of
    the browser's raw connection error, so an installed app window never shows one.
    - It caches exactly one response, /offline.html, fetched at install past the HTTP cache.
    - It never answers anything else from a cache. App code, /api/*, /yahoo/*, and every request
@@ -12,8 +12,8 @@
    it. Changing offline.html therefore changes this file, so browsers install the new worker,
    which caches the new page under a new name and deletes the old copy. */
 "use strict";
-const OFFLINE_REV = "716250b8363a";
-const CACHE = "chartdesk-offline-" + OFFLINE_REV;
+const OFFLINE_REV = "064fa9993198";
+const CACHE = "chartbook-offline-" + OFFLINE_REV;
 const OFFLINE_URL = "/offline.html";
 
 /** True for the requests this worker answers: top-level GET navigations to app pages here. */
@@ -34,7 +34,7 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
     for(const name of await caches.keys()){
-      if(name !== CACHE && name.startsWith("chartdesk-offline-")) await caches.delete(name);
+      if(name !== CACHE && (name.startsWith("chartbook-offline-") || name.startsWith("chartdesk-offline-"))) await caches.delete(name);
     }
     // the network request for a navigation starts while this worker boots (no added delay)
     if(self.registration.navigationPreload){

@@ -14,7 +14,7 @@ CHARTDESK_TEST_CRUMB=fail (no Yahoo traffic) and scratch data folders; processes
                       strict query/body, 404/405, create/replace/remove, foreign files left alone,
                       GET's {exists, ours}, a foreign menu file skipped (Desktop still made),
                       .command/.desktop files written into a scratch folder
-  WindowsShortcut     a real ChartDesk.lnk in a scratch folder, read back with WScript.Shell
+  WindowsShortcut     a real Chartbook.lnk in a scratch folder, read back with WScript.Shell
                       (TargetPath, Arguments, IconLocation, WorkingDirectory); a foreign .lnk is
                       refused (409) and kept, reported as not ours by GET, and skipped in the
                       Start menu; double-clicking it (wscript.exe + its arguments)
@@ -30,11 +30,11 @@ CHARTDESK_TEST_CRUMB=fail (no Yahoo traffic) and scratch data folders; processes
                       Paths and known folders, macOS bundles, Linux commands), the test override,
                       dry-run line, fallbacks; end to end with a recorder as the browser
   MacApp              final audit, part MAC, with the macOS platform injected (this PC runs
-                      Windows): ~/Applications/ChartDesk.app through the routes into a target_dir
+                      Windows): ~/Applications/Chartbook.app through the routes into a target_dir
                       (Info.plist read back with plistlib, the script's text and its executable bit,
                       the .icns's header / chunk table / PNGs), the Desktop link, the MARK rules (a
                       foreign app is a 409 and untouched, a foreign Desktop entry is skipped, a
-                      marked ChartDesk.command of an earlier version is removed and an unmarked one
+                      marked Chartbook.command of an earlier version is removed and an unmarked one
                       kept), replace and remove; the script run by sh (Git's sh here) with a
                       stand-in Python; python_info's Apple / too-old report; launch.py's `open -na`
                       on macOS, its fall-through and its osascript alert; the owner's zip script
@@ -156,7 +156,7 @@ def pids_with(text):
 
 
 def real_shortcut_state():
-    """(exists, mtime) of the real Desktop / Start-menu ChartDesk shortcuts: must never change here."""
+    """(exists, mtime) of the real Desktop / Start-menu Chartbook shortcuts: must never change here."""
     if not WINDOWS:
         return None
     folders = REAL_FOLDERS("windows")
@@ -239,12 +239,12 @@ def write_foreign_lnk(path, target):
 
 
 # What item 53's macOS branch wrote on the Desktop before part MAC (server/desktop.py
-# command_file_text at 3946ecb, for python /usr/local/bin/python3, root /Users/al/ChartDesk, no options)
+# command_file_text at 3946ecb, for python /usr/local/bin/python3, root /Users/al/Chartbook, no options)
 OLD_COMMAND = ("#!/bin/sh\n"
-               "# ChartDesk shortcut, made by ChartDesk (X-ChartDesk-Shortcut=1).\n"
-               "# Starts the ChartDesk server if it is not running, then opens the app in its own window.\n"
-               "cd /Users/al/ChartDesk || exit 1\n"
-               "exec /usr/local/bin/python3 /Users/al/ChartDesk/launch/launch.py\n")
+               "# Chartbook shortcut, made by Chartbook (X-ChartDesk-Shortcut=1).\n"
+               "# Starts the Chartbook server if it is not running, then opens the app in its own window.\n"
+               "cd /Users/al/Chartbook || exit 1\n"
+               "exec /usr/local/bin/python3 /Users/al/Chartbook/launch/launch.py\n")
 
 
 def parse_desktop_exec(value):
@@ -306,12 +306,12 @@ class ShortcutText(unittest.TestCase):
         spec = sd.windows_spec("C:\\Apps\\Chart Desk", ["--port", "8090", "--userdata", "D:\\My Data"],
                                system_root="C:\\Windows")
         self.assertEqual(spec["target"], "C:\\Windows\\System32\\wscript.exe")
-        self.assertEqual(spec["arguments"], '"C:\\Apps\\Chart Desk\\launch\\ChartDesk.vbs" --port 8090 --userdata "D:\\My Data"')
+        self.assertEqual(spec["arguments"], '"C:\\Apps\\Chart Desk\\launch\\Chartbook.vbs" --port 8090 --userdata "D:\\My Data"')
         self.assertEqual(spec["workingDirectory"], "C:\\Apps\\Chart Desk")
-        self.assertEqual(spec["icon"], "C:\\Apps\\Chart Desk\\icons\\chartdesk.ico,0")
+        self.assertEqual(spec["icon"], "C:\\Apps\\Chart Desk\\icons\\chartbook.ico,0")
         self.assertEqual(spec["description"], sd.DESCRIPTION)
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, "launch", "ChartDesk.vbs")), "the target exists")
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, "icons", "chartdesk.ico")), "the icon exists")
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "launch", "Chartbook.vbs")), "the target exists")
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "icons", "chartbook.ico")), "the icon exists")
 
     def test_desktop_entry_round_trip(self):
         tricky = ["/usr/bin/python3", "/home/al $x/Chart \"Desk\"/launch/launch.py", "--port", "8090",
@@ -327,10 +327,10 @@ class ShortcutText(unittest.TestCase):
         text = sd.desktop_entry_text("/usr/bin/python3", "/opt/chart desk", ["--port", "8090"])
         lines = dict(ln.split("=", 1) for ln in text.splitlines()[1:] if "=" in ln)
         self.assertEqual(text.splitlines()[0], "[Desktop Entry]")
-        self.assertEqual((lines["Type"], lines["Name"], lines["Terminal"]), ("Application", "ChartDesk", "false"))
+        self.assertEqual((lines["Type"], lines["Name"], lines["Terminal"]), ("Application", "Chartbook", "false"))
         self.assertEqual(parse_desktop_exec(lines["Exec"]),
                          ["/usr/bin/python3", "/opt/chart desk/launch/launch.py", "--port", "8090"])
-        self.assertEqual(lines["Icon"], "/opt/chart desk/icons/chartdesk-512.png")
+        self.assertEqual(lines["Icon"], "/opt/chart desk/icons/chartbook-512.png")
         self.assertEqual(lines["Path"], "/opt/chart desk")
         self.assertIn(sd.MARK, text.splitlines())
         self.assertTrue(text.endswith("\n"))
@@ -345,8 +345,8 @@ class ShortcutText(unittest.TestCase):
     def test_is_ours_and_paths(self):
         self.assertTrue(sd.is_ours("windows", {"exists": True, "description": sd.DESCRIPTION}))
         self.assertTrue(sd.is_ours("windows", {"exists": True, "target": "C:\\Windows\\System32\\wscript.exe",
-                                               "arguments": "\"D:\\Old ChartDesk\\launch\\ChartDesk.vbs\""}),
-                        "an older ChartDesk copy's shortcut is replaced too")
+                                               "arguments": "\"D:\\Old Chartbook\\launch\\Chartbook.vbs\""}),
+                        "an older Chartbook copy's shortcut is replaced too")
         self.assertFalse(sd.is_ours("windows", {"exists": True, "target": "C:\\Windows\\notepad.exe"}))
         self.assertFalse(sd.is_ours("windows", {"exists": False, "description": sd.DESCRIPTION}))
         self.assertTrue(sd.is_ours("linux", {"exists": True, "text": "x\n" + sd.MARK + "\n"}))
@@ -357,10 +357,10 @@ class ShortcutText(unittest.TestCase):
         self.assertEqual(sd.platform_kind("linux"), "linux")
         self.assertEqual(sd.platform_kind("emscripten"), "other")
         p = sd.shortcut_paths("windows", {"desktop": "D", "startMenu": "S"})
-        self.assertEqual(p, {"desktop": os.path.join("D", "ChartDesk.lnk"), "startMenu": os.path.join("S", "ChartDesk.lnk")})
+        self.assertEqual(p, {"desktop": os.path.join("D", "Chartbook.lnk"), "startMenu": os.path.join("S", "Chartbook.lnk")})
         self.assertEqual(sd.shortcut_paths("macos", sd.test_folders("macos", "T"))["startMenu"], None)
         self.assertEqual(sd.shortcut_paths("linux", sd.test_folders("linux", "T"))["startMenu"],
-                         os.path.join("T", "start-menu", "chartdesk.desktop"))
+                         os.path.join("T", "start-menu", "chartbook.desktop"))
         self.assertEqual(sd.shortcut_paths("other", {"desktop": "D"}), {"desktop": None, "startMenu": None})
 
 
@@ -419,7 +419,7 @@ class ShortcutRoutes(unittest.TestCase):
         st, out, _ = handle(s, "POST", q, b'{"startMenu": true}', port=8090)
         self.assertEqual(st, 200, out)
         self.assertEqual([c["where"] for c in out["created"]], ["desktop", "startMenu"])
-        desk, menu = os.path.join(d, "ChartDesk.desktop"), os.path.join(d, "start-menu", "chartdesk.desktop")
+        desk, menu = os.path.join(d, "Chartbook.desktop"), os.path.join(d, "start-menu", "chartbook.desktop")
         for p in (desk, menu):
             with open(p, encoding="utf-8") as f:
                 text = f.read()
@@ -436,19 +436,19 @@ class ShortcutRoutes(unittest.TestCase):
         self.assertEqual((st, out["removed"], out["kept"]), (200, [], []))
 
     def test_foreign_files_are_left_alone(self):
-        """A Desktop file of the shortcut's name that ChartDesk did not make: 409 on create,
-        kept on remove, untouched; once it is gone, ChartDesk's own is made (Linux here; the Mac
+        """A Desktop file of the shortcut's name that Chartbook did not make: 409 on create,
+        kept on remove, untouched; once it is gone, Chartbook's own is made (Linux here; the Mac
         app's rules are MacApp's)."""
         d = scratch_dir()
         s = sd.Shortcuts(ROOT, kind="linux", test_dirs=True, python="/usr/bin/python3")
         q = "target_dir=" + d
-        foreign = os.path.join(d, "ChartDesk.desktop")
+        foreign = os.path.join(d, "Chartbook.desktop")
         with open(foreign, "w") as f:
             f.write("[Desktop Entry]\nName=mine\n")
         st, out, _ = handle(s, "POST", q, b"{}")
         self.assertEqual((st, out["error"], out["path"]), (409, "not_ours", foreign))
         st, out, _ = handle(s, "DELETE", q)
-        self.assertEqual((st, out["removed"], [k["reason"] for k in out["kept"]]), (200, [], ["not made by ChartDesk"]))
+        self.assertEqual((st, out["removed"], [k["reason"] for k in out["kept"]]), (200, [], ["not made by Chartbook"]))
         with open(foreign) as f:
             self.assertEqual(f.read(), "[Desktop Entry]\nName=mine\n", "untouched")
         os.remove(foreign)
@@ -465,12 +465,12 @@ class ShortcutRoutes(unittest.TestCase):
         d = scratch_dir()
         s = sd.Shortcuts(ROOT, kind="linux", test_dirs=True, python="/usr/bin/python3")
         q = "target_dir=" + d
-        desk, menu = os.path.join(d, "ChartDesk.desktop"), os.path.join(d, "start-menu", "chartdesk.desktop")
+        desk, menu = os.path.join(d, "Chartbook.desktop"), os.path.join(d, "start-menu", "chartbook.desktop")
         st, out, _ = handle(s, "GET", q)
         self.assertEqual((out["desktop"], out["startMenu"]), ({"path": desk, "exists": False, "ours": False},
                                                               {"path": menu, "exists": False, "ours": False}))
         os.makedirs(os.path.dirname(menu))
-        other = "[Desktop Entry]\nType=Application\nName=ChartDesk\nExec=/opt/browser --app-id=x\n"
+        other = "[Desktop Entry]\nType=Application\nName=Chartbook\nExec=/opt/browser --app-id=x\n"
         with open(menu, "w", encoding="utf-8", newline="\n") as f:
             f.write(other)
         st, out, _ = handle(s, "GET", q)
@@ -517,13 +517,13 @@ class WindowsShortcut(unittest.TestCase):
         st, out, _ = handle(s, "POST", q, b'{"startMenu": true}', port=8186)
         self.assertEqual(st, 200, out)
         q_ = lambda a: f'"{a}"' if " " in a else a          # how wscript.exe reads one argument
-        args = f'{q_(os.path.join(ROOT, "launch", "ChartDesk.vbs"))} --port 8186 --userdata {q_(ud)}'
-        for c, path in zip(out["created"], (os.path.join(d, "ChartDesk.lnk"), os.path.join(d, "start-menu", "ChartDesk.lnk"))):
+        args = f'{q_(os.path.join(ROOT, "launch", "Chartbook.vbs"))} --port 8186 --userdata {q_(ud)}'
+        for c, path in zip(out["created"], (os.path.join(d, "Chartbook.lnk"), os.path.join(d, "start-menu", "Chartbook.lnk"))):
             self.assertEqual(c["path"], path)
             lnk = read_lnk(path)
             self.assertEqual(lnk["TargetPath"].lower(), os.path.join(SYS32, "wscript.exe").lower(), "target: the hidden launcher's host")
             self.assertEqual(lnk["Arguments"], args, "the launcher, with this server's port and data folder")
-            self.assertEqual(lnk["IconLocation"], os.path.join(ROOT, "icons", "chartdesk.ico") + ",0", "the app icon")
+            self.assertEqual(lnk["IconLocation"], os.path.join(ROOT, "icons", "chartbook.ico") + ",0", "the app icon")
             self.assertEqual(lnk["WorkingDirectory"], ROOT)
             self.assertEqual(lnk["Description"], sd.DESCRIPTION)
             self.assertEqual((c["target"], c["arguments"], c["icon"]), (lnk["TargetPath"], lnk["Arguments"], lnk["IconLocation"]),
@@ -548,7 +548,7 @@ class WindowsShortcut(unittest.TestCase):
         s = sd.Shortcuts(ROOT, userdata_dir=ud, default_userdata=os.path.join(ROOT, "userdata"), test_dirs=True)
         st, out, _ = handle(s, "POST", "target_dir=" + urllib.parse.quote(d), b"{}", port=8086)
         self.assertEqual(st, 200, out)
-        path = os.path.join(d, "ChartDesk.lnk")
+        path = os.path.join(d, "Chartbook.lnk")
         self.assertEqual(out["created"][0]["path"], path)
         self.assertTrue(os.path.isfile(path))
         lnk = read_lnk_unicode(path)
@@ -556,7 +556,7 @@ class WindowsShortcut(unittest.TestCase):
         self.assertNotIn("--port", lnk["Arguments"], "8086 is the default")
         self.assertEqual(out["created"][0]["arguments"], lnk["Arguments"])
         self.assertEqual(lnk["Path"].lower(), os.path.join(SYS32, "wscript.exe").lower())
-        self.assertEqual(lnk["IconLocation"], os.path.join(ROOT, "icons", "chartdesk.ico") + ",0")
+        self.assertEqual(lnk["IconLocation"], os.path.join(ROOT, "icons", "chartbook.ico") + ",0")
         st, out, _ = handle(s, "GET", "target_dir=" + urllib.parse.quote(d))
         self.assertTrue(out["desktop"]["exists"])
         st, out, _ = handle(s, "DELETE", "target_dir=" + urllib.parse.quote(d))
@@ -565,7 +565,7 @@ class WindowsShortcut(unittest.TestCase):
     def test_a_foreign_lnk_is_refused_and_kept(self):
         d = scratch_dir()
         s = sd.Shortcuts(ROOT, test_dirs=True)
-        foreign = os.path.join(d, "ChartDesk.lnk")
+        foreign = os.path.join(d, "Chartbook.lnk")
         write_foreign_lnk(foreign, os.path.join(SYS32, "notepad.exe"))
         before = read_lnk(foreign)
         st, out, _ = handle(s, "POST", "target_dir=" + d, b"{}")
@@ -576,12 +576,12 @@ class WindowsShortcut(unittest.TestCase):
 
     def test_status_and_a_foreign_start_menu_lnk(self):
         """GET reads each .lnk back (one PowerShell run, only when a file is there) and says whether
-        ChartDesk made it; a foreign Start-menu ChartDesk.lnk (ticked box) no longer blocks the
+        Chartbook made it; a foreign Start-menu Chartbook.lnk (ticked box) no longer blocks the
         Desktop shortcut; a file that is not a shortcut at all counts as foreign."""
         d = scratch_dir()
         s = sd.Shortcuts(ROOT, test_dirs=True)
         q = "target_dir=" + d
-        desk, menu = os.path.join(d, "ChartDesk.lnk"), os.path.join(d, "start-menu", "ChartDesk.lnk")
+        desk, menu = os.path.join(d, "Chartbook.lnk"), os.path.join(d, "start-menu", "Chartbook.lnk")
         calls = []
         real_ps = s.powershell
         s.powershell = lambda op, jobs: calls.append(op) or real_ps(op, jobs)
@@ -635,7 +635,7 @@ class WindowsShortcut(unittest.TestCase):
                                  "its own window, flagged once")
                 self.assertLess(took, 6.0, f"run {run}: the app window was asked for after {took:.1f} s")
                 h = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=5).read())
-                self.assertEqual(h["app"], "ChartDesk")
+                self.assertEqual(h["app"], "Chartbook")
             with open(os.path.join(ud, "server.log"), encoding="utf-8") as f:
                 self.assertEqual(f.read().count("=== "), 1, "the second double-click started no server")
         finally:
@@ -773,12 +773,12 @@ class OfflinePage(unittest.TestCase):
             self.assertIn([name, "text", "eol=lf"], rules, f"{name} is checked out with LF everywhere")
 
     def test_logo_is_the_owners(self):
-        """Final audit LOGO: the page's favicon is icons/chartdesk.svg percent-encoded byte for byte, and its head
+        """Final audit LOGO: the page's favicon is icons/chartbook.svg percent-encoded byte for byte, and its head
         shows the same drawing inline (nothing to load while the server is down), element for element; the
         drawing's gradient ids once each; no trace of the old icon (its 32-unit box, the accent square)."""
         import xml.etree.ElementTree as ET
         html = self.page().decode("utf-8")
-        with open(os.path.join(ROOT, "icons", "chartdesk.svg"), encoding="utf-8") as f:
+        with open(os.path.join(ROOT, "icons", "chartbook.svg"), encoding="utf-8") as f:
             logo = f.read()
         href = re.search(r'<link rel="icon" href="data:image/svg\+xml,([^"]*)">', html)
         self.assertIsNotNone(href, "the favicon is an inline SVG")
@@ -791,10 +791,10 @@ class OfflinePage(unittest.TestCase):
         self.assertEqual({k: v for k, v in shown.attrib.items() if k not in ("width", "height", "aria-hidden")},
                          {k: v for k, v in drawn.attrib.items() if k not in ("role", "aria-label")})
         self.assertEqual((shown.get("width"), shown.get("height"), shown.get("aria-hidden")), ("26", "26", "true"),
-                         "26 px as before, decorative (the heading says ChartDesk)")
+                         "26 px as before, decorative (the heading says Chartbook)")
         self.assertEqual([tree(c) for c in shown], [tree(c) for c in drawn], "the owner's drawing, element for element")
-        ids = re.findall(r'\bid="(cd\w+)"', html)
-        self.assertEqual(sorted(ids), ["cdBg", "cdCandle", "cdF1", "cdF2", "cdF3", "cdF4", "cdRim"], "each gradient id once")
+        ids = re.findall(r'\bid="(cb\w+)"', html)
+        self.assertEqual(sorted(ids), ["cbBg", "cbCandle", "cbPageL", "cbPageR", "cbRim", "cbSpine"], "each gradient id once")
         self.assertNotIn('viewBox="0 0 32 32"', html, "no old icon")
 
     def test_rev_in_sw_matches_the_page(self):
@@ -952,7 +952,7 @@ class LauncherOpen(unittest.TestCase):
                                     "--userdata", ud], capture_output=True, text=True, env=env, timeout=60,
                                    stdin=subprocess.DEVNULL)
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                self.assertIn("Opened ChartDesk in a Test browser app window", p.stdout)
+                self.assertIn("Opened Chartbook in a Test browser app window", p.stdout)
                 opened = wait_recorded(record, run, time.monotonic())
                 self.assertEqual(without_ticket(self, opened), [[f"--app=http://127.0.0.1:{port}/?app=1"]] * run)
                 self.assertNotIn(opened[-1][-1].partition("#cd-ticket=")[2], p.stdout + p.stderr,
@@ -1008,7 +1008,7 @@ class FileLinks:
         os.remove(path)
 
 
-REAL_LINKS = _can_symlink()
+REAL_LINKS = os.name != "nt" and _can_symlink()     # (a Mac's links: Windows replaces and reads its own differently)
 LINKS = sd.Links() if REAL_LINKS else FileLinks()
 MAC_PY = "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3"
 
@@ -1076,12 +1076,12 @@ def tree(path):
 
 
 def write_foreign_app(path, plist=None):
-    """A ChartDesk.app another program made (Safari's "Add to Dock" puts web apps in ~/Applications)."""
+    """A Chartbook.app another program made (Safari's "Add to Dock" puts web apps in ~/Applications)."""
     os.makedirs(os.path.join(path, "Contents", "MacOS"))
     with open(os.path.join(path, "Contents", "Info.plist"), "wb") as f:
-        f.write(plistlib.dumps(plist or {"CFBundleName": "ChartDesk", "CFBundleIdentifier": "com.apple.Safari.WebApp.X",
-                                         "CFBundleExecutable": "ChartDesk"}))
-    with open(os.path.join(path, "Contents", "MacOS", "ChartDesk"), "wb") as f:
+        f.write(plistlib.dumps(plist or {"CFBundleName": "Chartbook", "CFBundleIdentifier": "com.apple.Safari.WebApp.X",
+                                         "CFBundleExecutable": "Chartbook"}))
+    with open(os.path.join(path, "Contents", "MacOS", "Chartbook"), "wb") as f:
         f.write(b"\xcf\xfa\xed\xfe not a script")
 
 
@@ -1092,9 +1092,9 @@ class MacApp(unittest.TestCase):
         return s, chmod
 
     def test_icns_header_chunks_and_pngs(self):
-        """icons/chartdesk.icns: the header's length, a TOC naming every chunk, the eight PNG
+        """icons/chartbook.icns: the header's length, a TOC naming every chunk, the eight PNG
         chunks at their sizes (each a whole PNG), the same drawing as the other icons."""
-        with open(os.path.join(ROOT, "icons", "chartdesk.icns"), "rb") as f:
+        with open(os.path.join(ROOT, "icons", "chartbook.icns"), "rb") as f:
             data = f.read()
         chunks = icns_chunks(data)
         self.assertEqual(chunks[0][0], b"TOC ", "a table of contents first, as iconutil writes")
@@ -1106,19 +1106,19 @@ class MacApp(unittest.TestCase):
             size = ICNS_SIZES[kind]
             self.assertEqual(png_info(body), (size, size, 8, 6), kind)
         bodies = dict(chunks[1:])
-        with open(os.path.join(ROOT, "icons", "chartdesk-512.png"), "rb") as f:
-            self.assertEqual(bodies[b"ic09"], f.read(), "the 512 px chunk is the same render as chartdesk-512.png")
+        with open(os.path.join(ROOT, "icons", "chartbook-512.png"), "rb") as f:
+            self.assertEqual(bodies[b"ic09"], f.read(), "the 512 px chunk is the same render as chartbook-512.png")
         self.assertEqual(bodies[b"ic14"], bodies[b"ic09"], "256@2x is the 512 render")
         self.assertEqual(bodies[b"ic13"], bodies[b"ic08"], "128@2x is the 256 render")
 
     def test_bundle_through_the_routes(self):
-        """POST (target_dir) makes <target>/Applications/ChartDesk.app and the Desktop entry; every
+        """POST (target_dir) makes <target>/Applications/Chartbook.app and the Desktop entry; every
         file read back: Info.plist through plistlib, the script's text and executable bit, the icon."""
         d, ud = scratch_dir(), scratch_dir()
         s, chmod = self.mac(userdata_dir=ud, default_userdata=os.path.join(ROOT, "userdata"))
         q = "target_dir=" + d
         st, out, _ = handle(s, "GET", q, port=8090)
-        app, desk = os.path.join(d, "Applications", "ChartDesk.app"), os.path.join(d, "ChartDesk.app")
+        app, desk = os.path.join(d, "Applications", "Chartbook.app"), os.path.join(d, "Chartbook.app")
         self.assertEqual((st, out["platform"], out["startMenu"], out["legacy"]), (200, "macos", None, None))
         self.assertEqual(out["applications"], {"path": app, "exists": False, "ours": False})
         self.assertEqual(out["desktop"], {"path": desk, "exists": False, "ours": False})
@@ -1134,32 +1134,32 @@ class MacApp(unittest.TestCase):
             raw = f.read()
         self.assertTrue(raw.startswith(b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist'), raw[:80])
         pl = plistlib.loads(raw, fmt=plistlib.FMT_XML)
-        want = {"CFBundleName": "ChartDesk", "CFBundleDisplayName": "ChartDesk", "CFBundleIdentifier": "local.chartdesk.app",
-                "CFBundleExecutable": "ChartDesk", "CFBundleIconFile": "chartdesk.icns", "CFBundlePackageType": "APPL",
-                "LSMinimumSystemVersion": "10.13", "NSHighResolutionCapable": True, "ChartDeskMark": sd.MARK,
-                "ChartDeskFolder": ROOT, "CFBundleInfoDictionaryVersion": "6.0"}
+        want = {"CFBundleName": "Chartbook", "CFBundleDisplayName": "Chartbook", "CFBundleIdentifier": "local.chartbook.app",
+                "CFBundleExecutable": "Chartbook", "CFBundleIconFile": "chartbook.icns", "CFBundlePackageType": "APPL",
+                "LSMinimumSystemVersion": "10.13", "NSHighResolutionCapable": True, "ChartbookMark": sd.MARK,
+                "ChartbookFolder": ROOT, "CFBundleInfoDictionaryVersion": "6.0"}
         self.assertEqual({k: pl.get(k) for k in want}, want)
-        # Contents/MacOS/ChartDesk: the script, executable
-        script = os.path.join(app, "Contents", "MacOS", "ChartDesk")
+        # Contents/MacOS/Chartbook: the script, executable
+        script = os.path.join(app, "Contents", "MacOS", "Chartbook")
         self.assertEqual(out["created"][0]["script"], script)
         with open(script, "rb") as f:
             text = f.read().decode("utf-8")
         self.assertNotIn("\r", text, "LF line ends: /bin/sh would read a CR into every word")
         self.assertEqual(text, sd.app_script_text(MAC_PY, ROOT, opts, 8090))
         # made executable while the bundle is built beside the old one, then moved in with it
-        tail = os.path.join("ChartDesk.app", "Contents", "MacOS", "ChartDesk")
+        tail = os.path.join("Chartbook.app", "Contents", "MacOS", "Chartbook")
         self.assertEqual([(os.path.dirname(os.path.dirname(p[:-len(tail)])), m) for p, m in chmod.calls],
                          [(os.path.join(d, "Applications"), 0o755)], "the executable bit is set (rwxr-xr-x)")
         self.assertTrue(all(p.endswith(tail) for p, _ in chmod.calls))
         if os.name != "nt":
             self.assertEqual(stat.S_IMODE(os.stat(script).st_mode) & 0o111, 0o111)
-        # Contents/Resources/chartdesk.icns: the repository's icon, byte for byte
-        with open(os.path.join(app, "Contents", "Resources", "chartdesk.icns"), "rb") as f, \
-                open(os.path.join(ROOT, "icons", "chartdesk.icns"), "rb") as g:
+        # Contents/Resources/chartbook.icns: the repository's icon, byte for byte
+        with open(os.path.join(app, "Contents", "Resources", "chartbook.icns"), "rb") as f, \
+                open(os.path.join(ROOT, "icons", "chartbook.icns"), "rb") as g:
             self.assertEqual(f.read(), g.read())
-        self.assertEqual(sorted(tree(app)), sorted([os.path.join("Contents", "Info.plist"), os.path.join("Contents", "MacOS", "ChartDesk"),
-                                                    os.path.join("Contents", "Resources", "chartdesk.icns")]))
-        self.assertEqual(sorted(os.listdir(os.path.join(d, "Applications"))), ["ChartDesk.app"], "no temporary folder left")
+        self.assertEqual(sorted(tree(app)), sorted([os.path.join("Contents", "Info.plist"), os.path.join("Contents", "MacOS", "Chartbook"),
+                                                    os.path.join("Contents", "Resources", "chartbook.icns")]))
+        self.assertEqual(sorted(os.listdir(os.path.join(d, "Applications"))), ["Chartbook.app"], "no temporary folder left")
         # the Desktop entry: a link to the app
         self.assertEqual(LINKS.read(desk), app)
         if REAL_LINKS:
@@ -1177,7 +1177,7 @@ class MacApp(unittest.TestCase):
         self.assertIn("ROOT='/Users/al/it'\"'\"'s Chart Desk'", lines, "a quote in the folder's name")
         self.assertIn(f"PYTHON={MAC_PY}", lines)
         self.assertIn('LOG="$LOG_DIR/launch.log"', lines)
-        self.assertIn('LOG_DIR="$HOME/Library/Logs/ChartDesk"', lines)
+        self.assertIn('LOG_DIR="$HOME/Library/Logs/Chartbook"', lines)
         self.assertEqual(lines[-1], 'exec "$PYTHON" "$ROOT/launch/launch.py" --gui --port 8090 '
                                     "--userdata '/Users/al/my data' >> \"$LOG\" 2>&1")
         self.assertNotIn("Terminal.app", text)
@@ -1189,7 +1189,7 @@ class MacApp(unittest.TestCase):
     def test_script_runs_under_sh(self):
         """The app's script under sh (Git's here) with HOME a scratch folder and a stand-in Python
         that prints its arguments: every argument arrives intact, the output lands in
-        ~/Library/Logs/ChartDesk/launch.log, a log past 1 MB is rotated, and a ChartDesk folder
+        ~/Library/Logs/Chartbook/launch.log, a log past 1 MB is rotated, and a Chartbook folder
         that moved stops with its message (exit 1)."""
         base = scratch_dir()
         root = os.path.join(base, "it's a $folder")
@@ -1210,10 +1210,10 @@ class MacApp(unittest.TestCase):
         text = text.replace("/usr/bin/osascript ", "true ")
         self.assertIn('exec "$PYTHON" ', text)
         text = text.replace('exec "$PYTHON" ', 'exec sh "$PYTHON" ', 1)     # Git's sh runs no #! file by itself
-        script = os.path.join(base, "ChartDesk")
+        script = os.path.join(base, "Chartbook")
         with open(script, "w", newline="\n") as f:
             f.write(text)
-        log = os.path.join(home, "Library", "Logs", "ChartDesk", "launch.log")
+        log = os.path.join(home, "Library", "Logs", "Chartbook", "launch.log")
         env = {**os.environ, "HOME": phome}
         p = subprocess.run([sh, script], capture_output=True, text=True, timeout=30, env=env)
         self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""), "nothing on a terminal: all in the log")
@@ -1231,30 +1231,30 @@ class MacApp(unittest.TestCase):
         p = subprocess.run([sh, script], capture_output=True, text=True, timeout=30, env=env)
         self.assertEqual(p.returncode, 1)
         with open(log, encoding="utf-8") as f:
-            self.assertIn(f"The ChartDesk folder is no longer at {proot}. Start ChartDesk from its folder", f.read())
+            self.assertIn(f"The Chartbook folder is no longer at {proot}. Start Chartbook from its folder", f.read())
 
     def test_foreign_app_is_a_409_and_untouched(self):
-        """A ChartDesk.app in Applications that ChartDesk did not make (a Safari web app, another
+        """A Chartbook.app in Applications that Chartbook did not make (a Safari web app, another
         program, a link): never replaced or removed; GET says so; nothing at all is written."""
-        # a link at the app's path is never ChartDesk's, even one to a marked app: never followed,
+        # a link at the app's path is never Chartbook's, even one to a marked app: never followed,
         # never replaced or deleted through (checked here without a real link, which this machine
         # may not be allowed to make; the loop below makes one where it can)
-        marked = {"exists": True, "plist": {"ChartDeskMark": sd.MARK}, "script": "# " + sd.MARK}
+        marked = {"exists": True, "plist": {"ChartbookMark": sd.MARK}, "script": "# " + sd.MARK}
         self.assertTrue(sd.is_our_app({**marked, "isLink": False}))
         self.assertFalse(sd.is_our_app({**marked, "isLink": True}))
-        self.assertFalse(sd.is_our_app({"exists": True, "isLink": False, "plist": {"CFBundleName": "ChartDesk"}, "script": "x"}))
-        self.assertFalse(sd.is_our_app({"exists": False, "plist": {"ChartDeskMark": sd.MARK}}))
+        self.assertFalse(sd.is_our_app({"exists": True, "isLink": False, "plist": {"CFBundleName": "Chartbook"}, "script": "x"}))
+        self.assertFalse(sd.is_our_app({"exists": False, "plist": {"ChartbookMark": sd.MARK}}))
         for kind in ("safari web app", "link", "file"):
             d = scratch_dir()
             s, _ = self.mac()
             q = "target_dir=" + d
-            app = os.path.join(d, "Applications", "ChartDesk.app")
+            app = os.path.join(d, "Applications", "Chartbook.app")
             os.makedirs(os.path.dirname(app))
             if kind == "safari web app":
                 write_foreign_app(app)
             elif kind == "link":
                 other = os.path.join(d, "elsewhere")
-                write_foreign_app(other, {"ChartDeskMark": sd.MARK})       # even a link to a marked app
+                write_foreign_app(other, {"ChartbookMark": sd.MARK})       # even a link to a marked app
                 if not REAL_LINKS:
                     continue
                 os.symlink(other, app)
@@ -1272,15 +1272,15 @@ class MacApp(unittest.TestCase):
             self.assertEqual((st, out["removed"], [(k["where"], k["path"]) for k in out["kept"]]),
                              (200, [], [("applications", app)]), kind)
             self.assertEqual(tree(d), before, f"{kind}: untouched, and no Desktop entry made")
-            self.assertFalse(LINKS.exists(os.path.join(d, "ChartDesk.app")))
+            self.assertFalse(LINKS.exists(os.path.join(d, "Chartbook.app")))
 
     def test_foreign_desktop_entry_is_skipped(self):
-        """A Desktop ChartDesk.app that is not ChartDesk's link: the app is still made, the Desktop
+        """A Desktop Chartbook.app that is not Chartbook's link: the app is still made, the Desktop
         file is left alone (skipped on create, kept on remove)."""
         d = scratch_dir()
         s, _ = self.mac()
         q = "target_dir=" + d
-        desk = os.path.join(d, "ChartDesk.app")
+        desk = os.path.join(d, "Chartbook.app")
         write_foreign_app(desk)
         before = tree(desk)
         st, out, _ = handle(s, "POST", q, b"{}")
@@ -1297,7 +1297,7 @@ class MacApp(unittest.TestCase):
         d = scratch_dir()
         s, _ = self.mac()
         q = "target_dir=" + d
-        cmd = os.path.join(d, "ChartDesk.command")
+        cmd = os.path.join(d, "Chartbook.command")
         with open(cmd, "w", newline="\n") as f:
             f.write(OLD_COMMAND)
         st, out, _ = handle(s, "GET", q)
@@ -1307,7 +1307,7 @@ class MacApp(unittest.TestCase):
         self.assertFalse(os.path.exists(cmd), "the old .command carried the MARK: removed")
         st, out, _ = handle(s, "GET", q)
         self.assertIsNone(out["legacy"])
-        # someone else's ChartDesk.command: left alone by create and by remove
+        # someone else's Chartbook.command: left alone by create and by remove
         mine = "#!/bin/sh\necho someone else's\n"
         with open(cmd, "w", newline="\n") as f:
             f.write(mine)
@@ -1331,19 +1331,19 @@ class MacApp(unittest.TestCase):
         d = scratch_dir()
         s, _ = self.mac()
         q = "target_dir=" + d
-        app = os.path.join(d, "Applications", "ChartDesk.app")
+        app = os.path.join(d, "Applications", "Chartbook.app")
         self.assertEqual(handle(s, "POST", q, b"{}", port=8186)[0], 200)
         keep = os.path.join(d, "Applications", "Other.app")
         os.makedirs(keep)
         st, out, _ = handle(s, "POST", q, b"{}", port=8090)
         self.assertEqual([(c["where"], c["replaced"]) for c in out["created"]], [("applications", True), ("desktop", True)])
-        with open(os.path.join(app, "Contents", "MacOS", "ChartDesk"), encoding="utf-8") as f:
+        with open(os.path.join(app, "Contents", "MacOS", "Chartbook"), encoding="utf-8") as f:
             self.assertIn("--gui --port 8090 >>", f.read(), "rebuilt for this server")
-        self.assertEqual(sorted(os.listdir(os.path.join(d, "Applications"))), ["ChartDesk.app", "Other.app"])
+        self.assertEqual(sorted(os.listdir(os.path.join(d, "Applications"))), ["Chartbook.app", "Other.app"])
         st, out, _ = handle(s, "DELETE", q)
         self.assertEqual(sorted(r["where"] for r in out["removed"]), ["applications", "desktop"])
         self.assertEqual(sorted(os.listdir(d)), ["Applications"])
-        self.assertEqual(os.listdir(os.path.join(d, "Applications")), ["Other.app"], "only ChartDesk's app removed")
+        self.assertEqual(os.listdir(os.path.join(d, "Applications")), ["Other.app"], "only Chartbook's app removed")
         st, out, _ = handle(s, "DELETE", q)
         self.assertEqual((st, out["removed"], out["kept"]), (200, [], []))
 
@@ -1352,13 +1352,13 @@ class MacApp(unittest.TestCase):
         s, _ = self.mac()
         q = "target_dir=" + d
         handle(s, "POST", q, b"{}")
-        desk = os.path.join(d, "ChartDesk.app")
+        desk = os.path.join(d, "Chartbook.app")
         LINKS.remove(desk)
         elsewhere = os.path.join(d, "Other.app")
         os.makedirs(elsewhere)
         LINKS.make(elsewhere, desk)
         st, out, _ = handle(s, "GET", q)
-        self.assertEqual(out["desktop"]["ours"], False, "a link to some other app is not ChartDesk's")
+        self.assertEqual(out["desktop"]["ours"], False, "a link to some other app is not Chartbook's")
         st, out, _ = handle(s, "POST", q, b"{}")
         self.assertEqual([k["where"] for k in out["skipped"]], ["desktop"])
         self.assertEqual(LINKS.read(desk), elsewhere, "left pointing where it pointed")
@@ -1369,8 +1369,8 @@ class MacApp(unittest.TestCase):
                              "applications": os.path.join("/Users/al", "Applications")}, "the user's own Applications folder")
         self.assertEqual(sd.test_folders("macos", "T"), {"desktop": "T", "startMenu": None, "applications": os.path.join("T", "Applications")})
         self.assertEqual(sd.mac_paths({"desktop": "D", "applications": "A"}),
-                         {"applications": os.path.join("A", "ChartDesk.app"), "desktop": os.path.join("D", "ChartDesk.app"),
-                          "legacy": os.path.join("D", "ChartDesk.command")})
+                         {"applications": os.path.join("A", "Chartbook.app"), "desktop": os.path.join("D", "Chartbook.app"),
+                          "legacy": os.path.join("D", "Chartbook.command")})
         s = sd.Shortcuts(ROOT, kind="macos", folders={"desktop": scratch_dir(), "startMenu": None}, links=LINKS)
         st, out, _ = handle(s, "POST", "", b"{}")
         self.assertEqual((st, out["error"]), (500, "shortcut_failed"), "no Applications folder known: nothing written")
@@ -1431,7 +1431,7 @@ class MacApp(unittest.TestCase):
         self.assertEqual(ran, [["/usr/bin/open", "-na", "/Applications/Microsoft Edge.app", "--args", "--app=http://127.0.0.1:8086/?app=1"],
                                ["/usr/bin/open", "-na", "/Applications/Google Chrome.app", "--args", "--app=http://127.0.0.1:8086/?app=1"]])
         self.assertIn("Edge could not be started (open exited with code 1: Unable to find application named 'Microsoft Edge')", cap.out[0])
-        self.assertTrue(cap.out[1].startswith("Opened ChartDesk in a Chrome app window: "), cap.out[1])
+        self.assertTrue(cap.out[1].startswith("Opened Chartbook in a Chrome app window: "), cap.out[1])
         self.assertEqual(opened, [], "Chrome opened it: no default browser")
 
         def timeout_run(cmd, **kw):
@@ -1456,7 +1456,7 @@ class MacApp(unittest.TestCase):
             text = 'Port 8086 is used by "another" program; it\'s \\ odd'
             launch.message_box(text, platform="darwin", run=lambda cmd, **kw: calls.append(cmd))
             self.assertEqual(calls, [["/usr/bin/osascript", "-e", "on run argv", "-e",
-                                      'display alert "ChartDesk" message (item 1 of argv) as critical', "-e", "end run", text]],
+                                      'display alert "Chartbook" message (item 1 of argv) as critical', "-e", "end run", text]],
                              "the text is an argument, never pasted into the AppleScript")
             launch.message_box("x", platform="darwin", run=lambda cmd, **kw: (_ for _ in ()).throw(OSError("no osascript")))
             os.environ["CHARTDESK_TEST_NO_DIALOG"] = "1"
@@ -1495,8 +1495,8 @@ class MacApp(unittest.TestCase):
         with zipfile.ZipFile(os.path.join(out, zips[0])) as z:
             names = [n for n in z.namelist() if not n.endswith("/")]
             self.assertIsNone(z.testzip())
-        self.assertTrue(all(n.startswith("ChartDesk/") for n in names), "one ChartDesk folder")
-        rel = {n[len("ChartDesk/"):] for n in names}
+        self.assertTrue(all(n.startswith("Chartbook/") for n in names), "one Chartbook folder")
+        rel = {n[len("Chartbook/"):] for n in names}
         head = set(subprocess.run(["git", "-C", ROOT, "ls-tree", "-r", "--name-only", "HEAD"], capture_output=True,
                                   text=True, check=True).stdout.splitlines())
         left_out = lambda n: n.startswith(("docs/orchestration/", "scripts/", "userdata/"))
@@ -1505,7 +1505,7 @@ class MacApp(unittest.TestCase):
         for must in ("start-server.py", "launch/launch.py", "server/desktop.py", "index.html"):
             self.assertIn(must, rel)
         with zipfile.ZipFile(os.path.join(out, zips[0])) as z:     # the Mac's double-click start, runnable and LF
-            info = z.getinfo("ChartDesk/Start ChartDesk (Mac).command")
+            info = z.getinfo("Chartbook/Start Chartbook (Mac).command")
             self.assertEqual((info.external_attr >> 16) & 0o777, 0o755, "Finder runs it only when it is executable")
             data = z.read(info)
         self.assertTrue(data.startswith(b"#!/bin/sh\n"))

@@ -131,7 +131,7 @@ function onChart(e){
 const offDrawer = e => !/^Arrow/.test(e?.key || "") || !e.target?.closest?.("#drawer");
 
 /* Local: TradingView's keys (https://www.tradingview.com/support/shortcuts/), each on its feature here. Where one took a
-   key ChartDesk had on something else, that moved to Alt+Shift+ the same letter (the calculator, the newest
+   key Chartbook had on something else, that moved to Alt+Shift+ the same letter (the calculator, the newest
    notification, the sidebar). Without a feature here: bar replay, trading, Pine, the Screener's screens. */
 /** An arrow key moves the selected drawing first (not from the sidebar or the drawer). True when it did. */
 const nudge = (bars, dy, ctx) => !ctx?.event?.target?.closest?.("#side, #drawer") && nudgeSelected(bars, dy);

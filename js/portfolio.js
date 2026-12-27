@@ -529,7 +529,7 @@ function paintValue(m){
   else if(m.pending.length) lines.push(`Loading daily prices (${m.have} of ${m.syms.length})…`);
   if(m.failed.length) lines.push(`No daily prices for ${m.failed.join(", ")}: valued at the last trade price.`);
   if(m.benchState === "failed") lines.push(`No daily prices for the benchmark ${m.bench}.`);
-  if(m.retry.length) lines.push("ChartDesk tries again in a minute.");
+  if(m.retry.length) lines.push("Chartbook tries again in a minute.");
   if(c && c.days < 1 && !m.pending.length) lines.push("The value chart starts once there is more than one day.");
   setText(dom.vnote, lines.filter(Boolean).join(" "));
   const R = dom.vrows;

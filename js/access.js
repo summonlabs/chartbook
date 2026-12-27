@@ -22,8 +22,8 @@ export const TICKET_PREFIX = "#cd-ticket=";
 export const UNLOCK_ROUTE = "/api/access/unlock";
 export const TAB_VIEW = "chartdesk.tabView";      // sync.js: a browser tab's own symbol and interval
 export const ASK_ROUTE = "/api/access/ask";
-export const LOCKED_TEXT = "This browser is not unlocked for this copy of ChartDesk, so nothing is read from or saved to "
-  + "the data folder. Right-click the ChartDesk icon next to the clock and choose \"Open in a browser tab\", or start ChartDesk the usual way: it opens unlocked.";
+export const LOCKED_TEXT = "This browser is not unlocked for this copy of Chartbook, so nothing is read from or saved to "
+  + "the data folder. Right-click the Chartbook icon next to the clock and choose \"Open in a browser tab\", or start Chartbook the usual way: it opens unlocked.";
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
 const TICKET_RE = /^[A-Za-z0-9_-]{16,128}$/;
@@ -82,7 +82,7 @@ const browserEnv = () => ({
 });
 
 /** A ticket that arrives while the app is already open (the launcher's address opened in a tab
-    that shows ChartDesk: only the fragment changes, the page is not loaded again): trade it, and
+    that shows Chartbook: only the fragment changes, the page is not loaded again): trade it, and
     when that gave a token load the page afresh so everything is read with it. */
 export function watchTickets(win, makeEnv = browserEnv){
   win.addEventListener("hashchange", async () => {
@@ -93,7 +93,7 @@ export function watchTickets(win, makeEnv = browserEnv){
 if(inBrowser && typeof window !== "undefined" && typeof window.addEventListener === "function") watchTickets(window);
 
 /** Local: this browser is locked (the address was typed into it). Ask the server, once a tab, to open an unlocked
-    ChartDesk tab in the default browser; when that is this browser, the token it gets reaches this tab too (one storage),
+    Chartbook tab in the default browser; when that is this browser, the token it gets reaches this tab too (one storage),
     which then loads afresh with the saved data. Resolves true when a tab was opened. */
 export async function askUnlock(win, env = browserEnv()){
   if(isLanOrigin()) return false;

@@ -33,7 +33,7 @@ export const EARLIEST_TS = -2208988800;
 /** How far back (calendar days from now) a period1/period2 request may reach; null: to EARLIEST_TS. */
 export const HISTORY_DAYS = Object.freeze({ "tick": 1, "1s": 1, "1m": 30, "5m": 60, "15m": 60, "30m": 60, "60m": 730,
   "3m": 30, "2h": 729, "4h": 729, "12h": 729, "1d": null, "1wk": null, "1mo": null });
-/** Local: a Hyperliquid perp (SNDKUSDC.P): ChartDesk's server saves its minutes (server/hlhistory.py), so its intraday
+/** Local: a Hyperliquid perp (SNDKUSDC.P): Chartbook's server saves its minutes (server/hlhistory.py), so its intraday
     bars have no limit of Yahoo's: they go back until an older chunk brings nothing. */
 export const isPerp = symbol => /^[A-Z0-9]{1,14}?(USDC|USDT|USDH|USDE|USD)\.P$/i.test(String(symbol ?? ""));
 export const historyDays = (interval, symbol) => (interval === "tick" || interval === "1s") ? 1 : isPerp(symbol) ? null : HISTORY_DAYS[interval];

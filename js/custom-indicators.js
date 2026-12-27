@@ -22,7 +22,7 @@ export function srcOf(c, s){
     default: return c.close;
   }
 }
-/** Pine's ta.ema as ChartDesk's built-in EMA computes it (seeded with the first value, shown from the n-th), over a
+/** Pine's ta.ema as Chartbook's built-in EMA computes it (seeded with the first value, shown from the n-th), over a
     source that may start late or have holes: `e` / `cnt` the arrays of the EMA and of the values it has taken; a missing
     value (Pine's na) leaves both where they were. Writes index i; returns the value shown at i (null while warming up). */
 function emaPut(e, cnt, i, v, n){

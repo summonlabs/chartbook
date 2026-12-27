@@ -357,7 +357,7 @@ export function registerBuiltIns(){
   registerSettingsSection({ id: "chart", label: "Chart", order: 20 });
   const C = (id, order, spec) => registerSetting({ section: "chart", id, order, ...spec });
   const fromDefault = () => pref("openWith") === "default";
-  C("openWith", 10, { label: "When ChartDesk starts, open", kind: "choice", hint: () => hintOf(OPEN_WITH, pref("openWith")),
+  C("openWith", 10, { label: "When Chartbook starts, open", kind: "choice", hint: () => hintOf(OPEN_WITH, pref("openWith")),
     options: OPEN_WITH, get: () => pref("openWith"), set: v => setPref("openWith", v), defaultValue: PREF_DEFAULTS.openWith });
   // a new interval comes with its own default range, as the interval buttons do (state.js IV_DEFAULT_RANGE)
   C("defaultInterval", 20, { label: "Default interval", kind: "select", hint: "Used from the next start", enabled: fromDefault,
@@ -388,7 +388,7 @@ export function registerBuiltIns(){
   // final audit A3: this PC's clock, said only while it is CLOCK_SAY_MS or more off the data source's (the server
   // measures it against Yahoo's: clock.js); the row is shown or hidden at each sync (an answer can tell it later)
   D("pcClock", 25, { label: "This computer's clock", kind: "custom",
-    hint: "ChartDesk times the clock, the sessions, the bar countdown and the alerts by the data source's clock instead. Set the computer's time to fix it (Windows: Settings, Time & language, Sync now)",
+    hint: "Chartbook times the clock, the sessions, the bar countdown and the alerts by the data source's clock instead. Set the computer's time to fix it (Windows: Settings, Time & language, Sync now)",
     render: ctl => { const out = el("span", { class: "set-readout", id: "setPcClock", role: "status" }, ""); ctl.append(out); return out; },
     sync: out => { if(!out) return; const t = clockOffText(), row = out.parentNode?.parentNode;
       const say = t ? `${t[0].toUpperCase()}${t.slice(1)} (by the data source's clock)` : "";
@@ -534,9 +534,9 @@ async function onImportFile(e){
   const fail = msg => box.replaceChildren(el("div", { class: "set-confirm", role: "alert" },
     el("p", { class: "set-err" }, msg), el("div", { class: "acts" },
       el("button", { class: "btn", type: "button", onclick: () => box.replaceChildren() }, "OK"))));
-  if(f.size > IMPORT_MAX_BYTES) return fail("This file is too large to be a ChartDesk backup.");
+  if(f.size > IMPORT_MAX_BYTES) return fail("This file is too large to be a Chartbook backup.");
   let obj;
-  try{ obj = JSON.parse(await f.text()); }catch{ return fail(`${f.name} is not valid JSON, so it is not a ChartDesk backup. Nothing was changed.`); }
+  try{ obj = JSON.parse(await f.text()); }catch{ return fail(`${f.name} is not valid JSON, so it is not a Chartbook backup. Nothing was changed.`); }
   const res = checkBackup(obj);
   if(!res.ok) return fail(res.error + " Nothing was changed.");
   const s = res.summary;
@@ -618,11 +618,11 @@ function askReset(){
 export function renderAboutSection(host, { heading = true } = {}){
   fill(host,
     heading ? el("h3", { id: "setAboutH" }, "About") : null,
-    el("p", { class: "set-about-name", id: "setVersion" }, "ChartDesk"),
-    el("p", { class: "set-note" }, "Market data from Yahoo Finance (unofficial, free feed; some exchanges are delayed); the trades of a crypto pair on the chart from Coinbase's public feed (Settings, Data). Not financial advice. ChartDesk is not affiliated with Yahoo, Coinbase or TradingView."),
+    el("p", { class: "set-about-name", id: "setVersion" }, "Chartbook"),
+    el("p", { class: "set-note" }, "Market data from Yahoo Finance (unofficial, free feed; some exchanges are delayed); the trades of a crypto pair on the chart from Coinbase's public feed (Settings, Data). Not financial advice. Chartbook is not affiliated with Yahoo, Coinbase or TradingView."),
     el("div", { class: "set-row" }, el("div", { class: "txt" }, el("b", {}, "Credits"),
       el("span", {}, "Charts drawn with ", el("a", { href: "https://www.tradingview.com/", target: "_blank", rel: "noopener noreferrer" }, "TradingView Lightweight Charts™"),
-        " 5.3.0, © TradingView, Inc., Apache License 2.0. The local server is Python's standard library, with the requests package (Apache License 2.0) when it is installed. ChartDesk itself is free software under the GNU Affero General Public License, version 3 (LICENSE.txt in its folder), with no warranty."))),
+        " 5.3.0, © TradingView, Inc., Apache License 2.0. The local server is Python's standard library, with the requests package (Apache License 2.0) when it is installed. Chartbook is a modified version of "), el("span", {}, el("a", { href: "https://github.com/0xh0ll0w/ChartDesk", target: "_blank", rel: "noopener noreferrer" }, "ChartDesk"), " 2.1.0 by 0xh0ll0w; its own source is at ", el("a", { href: "https://github.com/summonlabs/chartbook", target: "_blank", rel: "noopener noreferrer" }, "github.com/summonlabs/chartbook"), ". Both are free software under the GNU Affero General Public License, version 3 (LICENSE.txt in its folder), with no warranty."))),
     el("div", { id: "setDesktopRow" }));
   paintAbout();
 }
@@ -630,10 +630,10 @@ function paintAbout(){
   const v = $("#setVersion"), host = $("#setDesktopRow");
   if(!v || !host) return;
   const i = health || serverInfo();
-  v.textContent = "ChartDesk" + (i && i.version ? ` · server ${i.version}` : "") + (i && i.edition === "guest" ? " · Guest edition" : "");
+  v.textContent = "Chartbook" + (i && i.version ? ` · server ${i.version}` : "") + (i && i.edition === "guest" ? " · Guest edition" : "");
   if(!desktopOffered().entry){              // a browser-installed window: the browser manages it
     host.replaceChildren(el("div", { class: "set-row" }, el("div", { class: "txt" }, el("b", {}, "Desktop app"),
-      el("span", {}, "You are using ChartDesk in its own window."))));
+      el("span", {}, "You are using Chartbook in its own window."))));
     return;
   }
   const r = row("Desktop app", desktopCopy().about,     // MAC fix round 1: this platform's words (macOS: Applications)
@@ -655,7 +655,7 @@ function paintAboutWords(){
 export function renderKeysSection(host, { heading = true } = {}){
   fill(host,
     heading ? el("h3", { id: "setKeysH" }, "Keys & connections") : null,
-    el("p", { class: "set-note" }, "ChartDesk works without any keys. Keys you add stay in a file on this computer and are only sent to the service they belong to."),
+    el("p", { class: "set-note" }, "Chartbook works without any keys. Keys you add stay in a file on this computer and are only sent to the service they belong to."),
     el("div", { id: "setKeys", class: "key-list" }, el("p", { class: "set-note" }, "Loading…")));
 }
 /** Item 52: the same cards in another element (the first-run welcome's keys step). Every mounted
@@ -680,7 +680,7 @@ async function loadKeys(){
     for(const host of hosts) if(host.isConnected) host.replaceChildren(...keyProviders.map(keyCard));
     keysChanged();
   }catch(e){
-    for(const host of hosts) host.replaceChildren(el("p", { class: "set-note set-err" }, "Keys need the ChartDesk server with a data folder: " + (e.message || e)));
+    for(const host of hosts) host.replaceChildren(el("p", { class: "set-note set-err" }, "Keys need the Chartbook server with a data folder: " + (e.message || e)));
   }
 }
 /** Item 52: read the providers (no cards needed): alerts.js's Telegram row. */
@@ -742,7 +742,7 @@ function showKeyForm(card, p){
       if(r.status !== 200){ err.textContent = r.data?.detail || r.data?.error || "HTTP " + r.status; btn.disabled = false; return; }
       const fresh = replaceCard(r.data, card);
       testKey(r.data, fresh.querySelectorAll(".acts .btn")[1]);   // check it straight away
-    }catch(e2){ err.textContent = "The ChartDesk server is not answering."; btn.disabled = false; }
+    }catch(e2){ err.textContent = "The Chartbook server is not answering."; btn.disabled = false; }
   } },
     ...p.fields.map((f, i) => el("label", {}, `${f.label}${f.set ? " (leave empty to keep it)" : ""}`, inputs[i], el("small", {}, f.hint))),
     err,
@@ -763,7 +763,7 @@ async function testKey(p, btn){
       return;
     }
     toast(`${p.name}: ${r.data?.detail || "test failed (HTTP " + r.status + ")"}`, 5000);
-  }catch{ toast(`${p.name}: the ChartDesk server is not answering`, 5000); }
+  }catch{ toast(`${p.name}: the Chartbook server is not answering`, 5000); }
   if(btn){ btn.disabled = false; btn.textContent = "Test"; }
 }
 function askRemove(card, p){
@@ -776,7 +776,7 @@ function askRemove(card, p){
           const r = await storeApi("DELETE", "/api/keys/" + encodeURIComponent(p.id));
           if(r.status === 200){ replaceCard(r.data.provider); toast(`${p.name} key removed`); }
           else toast(`${p.name}: ${r.data?.detail || "HTTP " + r.status}`, 5000);
-        }catch{ toast("The ChartDesk server is not answering", 5000); }
+        }catch{ toast("The Chartbook server is not answering", 5000); }
       } }, "Remove"),
       el("button", { class: "btn", type: "button", onclick: () => extra.replaceChildren() }, "Cancel"))));
 }

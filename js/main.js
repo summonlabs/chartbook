@@ -1,5 +1,5 @@
 /* ================================================================
-   ChartDesk — TradingView-style live charting on free Yahoo data
+   Chartbook — TradingView-style live charting on free Yahoo data
    main.js: wiring, boot. Polling lives in feed.js since item 7
    (one heartbeat with backoff); item 49 makes its cadence market-aware.
    Item 10: the user's data is loaded from the server's data folder (sync.js) before anything is
@@ -32,7 +32,7 @@ import { openSearch, closeSearch, onSearchInput, isSearchOpen, onSearchKey, onSe
 import { initShortcuts, onShortcutKey, cancelLetter } from "./shortcuts.js";       // item 40
 import { initCommands } from "./commands.js";
 import { prepareWelcome, initWelcome } from "./welcome.js";   // item 52
-import { initStop } from "./stop.js";                       // final audit STOP: "Stop ChartDesk"
+import { initStop } from "./stop.js";                       // final audit STOP: "Stop Chartbook"
 import { isPaletteOpen, onPaletteKey } from "./palette.js";
 import { isHelpOpen, closeHelp } from "./help-overlay.js";
 import { topModal } from "./modal.js";
@@ -408,8 +408,8 @@ async function boot(){
   registerOfflineWorker();              // item 53: sw.js shows offline.html while the server is down
   initWelcome();                        // item 52: Settings > About's "Show the welcome again", and the welcome when it is due
   initMonitors();                      // local: this monitor's pane sizes and sidebar width
-  initWindowPresence();                // local: close-with-app (ChartDesk.exe)
-  initStop();                           // final audit STOP: Settings > About's "Stop ChartDesk", its command, the other windows' word
+  initWindowPresence();                // local: close-with-app (Chartbook.exe)
+  initStop();                           // final audit STOP: Settings > About's "Stop Chartbook", its command, the other windows' word
 }
 
 if(canRunApp(location.protocol)){

@@ -153,7 +153,7 @@ class StoreRoutes:
         if include_keys:
             doc["keys"] = self.keys.export()
         day = time.strftime("%Y-%m-%d", time.localtime(self.clock()))
-        name = f"chartdesk-backup-{day}{'-with-keys' if include_keys else ''}.json"
+        name = f"chartbook-backup-{day}{'-with-keys' if include_keys else ''}.json"
         out = json.dumps(doc, ensure_ascii=False, indent=1).encode("utf-8")
         return 200, out, {**JSON_HEADERS, "ETag": quoted(tag),
                           "Content-Disposition": f'attachment; filename="{name}"'}

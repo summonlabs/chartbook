@@ -484,7 +484,7 @@ export function applyIndicatorTemplate(id){
 export function saveIndicatorTemplate(name){
   const t = templateOf(name, instancesOf(cm()), !!cm().ind.vol);
   if(!t) return { ok: false, why: "Give the template a name" };
-  if(BUILT_IN_TEMPLATES.some(b => b.name.toLowerCase() === t.name.toLowerCase())) return { ok: false, why: `"${t.name}" is a template that comes with ChartDesk: choose another name` };
+  if(BUILT_IN_TEMPLATES.some(b => b.name.toLowerCase() === t.name.toLowerCase())) return { ok: false, why: `"${t.name}" is a template that comes with Chartbook: choose another name` };
   const replaced = normTemplates(state.indTemplates).some(x => x.name.toLowerCase() === t.name.toLowerCase());
   state.indTemplates = saveTemplate(state.indTemplates, t);
   persist("indLib");

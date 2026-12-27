@@ -1,4 +1,4 @@
-"""Tests for ChartDesk's zero-dependency encrypted LAN access (server/lan_crypto.py & server/lan.py)."""
+"""Tests for Chartbook's zero-dependency encrypted LAN access (server/lan_crypto.py & server/lan.py)."""
 import http.client
 import json
 import os
@@ -15,7 +15,7 @@ if ROOT not in sys.path:
 
 from server import access, lan, lan_crypto
 from server.api import App
-from server.handler import ChartDeskServer, Handler
+from server.handler import ChartbookServer, Handler
 from server.upstream import UrllibClient
 
 
@@ -93,7 +93,7 @@ class LanEndToEndTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.app = App(UrllibClient(), root=ROOT, userdata_dir=self._tmp.name)
         self.lan_state = lan.LanState(self._tmp.name)
-        self.mgr = lan.LanManager(self.app, ROOT, 0, Handler, ChartDeskServer, lan_state=self.lan_state)
+        self.mgr = lan.LanManager(self.app, ROOT, 0, Handler, ChartbookServer, lan_state=self.lan_state)
         self.mgr.start(host_override="127.0.0.1")
         self.port = self.mgr.port
         self.host = f"127.0.0.1:{self.port}"
@@ -149,7 +149,7 @@ class LanEndToEndTests(unittest.TestCase):
         # 1. Static shell allowed; direct unencrypted API calls refused
         st, html = self._raw("GET", "/index.html")
         self.assertEqual(st, 200)
-        self.assertIn(b"ChartDesk", html)
+        self.assertIn(b"Chartbook", html)
         st, _ = self._raw("GET", "/api/health")
         self.assertEqual(st, 403)
         st, _ = self._raw("GET", "/api/userdata")

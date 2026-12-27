@@ -88,9 +88,9 @@ export default function(t){
       const probe = tokensFor(parsedTokens, { theme: th, scheme: sc, root: false });
       a.eq(JSON.stringify(probe), JSON.stringify(root), `${th}/${sc}: the probe resolves every token as <html> does`);
     }
-    // a plain <html> with no attributes is the dark theme
+    // a plain <html> with no attributes is the default theme
     const bare = tokensFor(parsedTokens, { theme: null, scheme: null, root: true });
-    a.eq(bare["--bg"], tokensFor(parsedTokens, { theme: "dark", scheme: "green-red", root: true })["--bg"], "no data-theme = dark");
+    a.eq(bare["--bg"], tokensFor(parsedTokens, { theme: "walnut", scheme: "green-red", root: true })["--bg"], "no data-theme = walnut");
     // chart-read tokens are plain colours (or numbers), never color-mix: the library could not parse them
     const colorNames = PALETTE_TOKENS.filter(n => !n.includes("-alpha"));
     for(const th of THEME_IDS) for(const sc of SCHEME_IDS){
@@ -125,7 +125,7 @@ export default function(t){
     // every line indicator has a token
     for(const d of IND_DEFS.filter(d => d.kind === "line" || d.kind === "bb")) a.ok(IND_TOKENS[d.key], d.key + " has a colour token");
     // unknown names fall back to the defaults
-    a.ok(chartPalette("nope", "nope") === pal("dark", "green-red"), "unknown theme/scheme = dark / green-red");
+    a.ok(chartPalette("nope", "nope") === pal("walnut", "green-red"), "unknown theme/scheme = walnut / green-red");
   });
 
   t.test("palette: token source, cache, missing tokens, and no DOM under Node", a => {
@@ -161,18 +161,18 @@ export default function(t){
     }
     a.ok(n >= 48, "every copied value compared");
     // its script picks the saved theme, or the system's light/dark when none was ever saved
-    a.ok(/\(light\|midnight\|gold\)/.test(OFFLINE_HTML) && OFFLINE_HTML.includes("prefers-color-scheme: light"), "four themes + first-run preference");
+    a.ok(/\(dark\|light\|midnight\|gold\)/.test(OFFLINE_HTML) && OFFLINE_HTML.includes("prefers-color-scheme: light"), "five themes + first-run preference");
   });
 
   t.test("theme names, first-run preference, menu keys", a => {
-    a.eq(THEME_IDS.join(), "dark,light,midnight,gold"); a.eq(SCHEME_IDS.join(), "green-red,blue-orange,mono");
-    a.eq(normTheme("gold"), "gold"); a.eq(normTheme("sepia"), "dark"); a.eq(normTheme(undefined), "dark");
+    a.eq(THEME_IDS.join(), "walnut,dark,light,midnight,gold"); a.eq(SCHEME_IDS.join(), "green-red,blue-orange,mono");
+    a.eq(normTheme("gold"), "gold"); a.eq(normTheme("sepia"), "walnut"); a.eq(normTheme(undefined), "walnut");
     a.eq(normTheme("x", null), null, "a caller can ask for null instead of the default");
     a.eq(normScheme("mono"), "mono"); a.eq(normScheme(null), "green-red");
     a.eq(systemTheme({ matchMedia: q => ({ matches: q === "(prefers-color-scheme: light)" }) }), "light");
-    a.eq(systemTheme({ matchMedia: () => ({ matches: false }) }), "dark");
-    a.eq(systemTheme({}), "dark", "no matchMedia: dark");
-    a.eq(systemTheme({ matchMedia(){ throw new Error("x"); } }), "dark");
+    a.eq(systemTheme({ matchMedia: () => ({ matches: false }) }), "walnut");
+    a.eq(systemTheme({}), "walnut", "no matchMedia: the default");
+    a.eq(systemTheme({ matchMedia(){ throw new Error("x"); } }), "walnut");
     // ArrowDown / ArrowUp wrap, Home / End, nothing focused yet, other keys
     a.eq(menuMove(0, 7, "ArrowDown"), 1); a.eq(menuMove(6, 7, "ArrowDown"), 0, "wraps to the first");
     a.eq(menuMove(0, 7, "ArrowUp"), 6, "wraps to the last"); a.eq(menuMove(3, 7, "Home"), 0); a.eq(menuMove(3, 7, "End"), 6);

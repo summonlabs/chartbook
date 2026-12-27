@@ -18,7 +18,7 @@ try{
   const allOk = res.failed === 0 && res.results.length > 0;
   sum.className = allOk ? "pass" : "fail";
   sum.textContent = `${res.passed} passed, ${res.failed} failed, ${res.results.length} total`;
-  document.title = (allOk ? "PASS" : "FAIL") + " · ChartDesk self-test";
+  document.title = (allOk ? "PASS" : "FAIL") + " · Chartbook self-test";
 }catch(e){
   window.__testResults = { passed: 0, failed: 1, results: [], error: String(e) };
   sum.className = "fail"; sum.textContent = "Test runner crashed: " + (e && e.message || e);

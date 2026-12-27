@@ -131,7 +131,7 @@ export function streamDataAt(s){
 export function isNoAnswer(e){
   return !!e && !e.timeout && typeof e.status !== "number" && e.name === "TypeError";
 }
-export const SERVER_DOWN_HINT = "The local ChartDesk server is not answering; start it again and the chart reloads on its own (or press Retry).";
+export const SERVER_DOWN_HINT = "The local Chartbook server is not answering; start it again and the chart reloads on its own (or press Retry).";
 export const RETRY_HINT = "Retrying automatically.";
 /** The sentence after a failed load's message in the error box (fix round 2):
       ""               the request was answered (a 200 with no bars or chart.error) or the server

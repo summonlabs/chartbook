@@ -1,11 +1,11 @@
 @echo off
-rem ChartDesk.bat - start ChartDesk in a visible console window (plan item 11).
+rem Chartbook.bat - start Chartbook in a visible console window (plan item 11).
 rem For troubleshooting: the server's output shows in this window, and closing the window (or
-rem Ctrl+C) stops the server this window started. ChartDesk.vbs does the same with no window.
+rem Ctrl+C) stops the server this window started. Chartbook.vbs does the same with no window.
 rem
 rem Optional arguments, passed on to launch.py (a double-click uses the defaults):
 rem   --port N          port (default 8086)
-rem   --userdata DIR    data folder (default: userdata\ in the ChartDesk folder)
+rem   --userdata DIR    data folder (default: userdata\ in the Chartbook folder)
 rem   --dry-run         start the server if needed, then print what would be opened instead of
 rem                     opening it (alias --no-browser)
 rem   --server-only     start the server if needed and open nothing
@@ -16,12 +16,12 @@ rem   1. python.exe on PATH
 rem   2. the py launcher (py.exe on PATH, in %WINDIR%, or in %LOCALAPPDATA%\Programs\Python\Launcher),
 rem      run as "py -3"
 rem   3. the newest Python 3.9 or newer registered in the registry (PEP 514), the same one
-rem      ChartDesk.vbs picks there (python.exe where the VBS takes pythonw.exe)
+rem      Chartbook.vbs picks there (python.exe where the VBS takes pythonw.exe)
 rem   4. the Microsoft Store / Python install manager alias, only when a Python package is really
 rem      installed (without one the alias just opens the Store); steps 1 and 2 skip it for that reason
 rem Exit codes: 6 no Python found, otherwise launch.py's (see launch.py).
 setlocal EnableExtensions DisableDelayedExpansion
-title ChartDesk
+title Chartbook
 set "CD_LAUNCH=%~dp0launch.py"
 set "CD_PY="
 set "CD_PYARG="
@@ -42,9 +42,9 @@ exit /b 0
 exit /b %ERRORLEVEL%
 
 :nopython
-echo ChartDesk needs Python 3.9 or newer, and none was found on this computer.
+echo Chartbook needs Python 3.9 or newer, and none was found on this computer.
 echo Install it from https://www.python.org/downloads/ (tick "Add python.exe to PATH" in the
-echo installer), then start ChartDesk again.
+echo installer), then start Chartbook again.
 pause
 exit /b 6
 
@@ -68,7 +68,7 @@ goto :eof
 :registry
 rem PEP 514: the newest registered Python 3.9 or newer whose python.exe exists, looked for in HKCU
 rem then HKLM, each in the 64-bit and the 32-bit (WOW6432Node) view, the first one found winning a
-rem tie: RegistryPython in ChartDesk.vbs makes the same choice. /reg:64 reads the 64-bit view even
+rem tie: RegistryPython in Chartbook.vbs makes the same choice. /reg:64 reads the 64-bit view even
 rem when this runs in a 32-bit cmd.exe.
 if "%CHARTDESK_TEST_NO_REGISTRY%"=="1" goto :eof
 set "CD_BESTVER=308"

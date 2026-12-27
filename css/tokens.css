@@ -1,5 +1,5 @@
-/* ChartDesk design tokens (item 42): the ONE place colours are defined.
-   - Every colour is a custom property, defined per theme: Dark (default), Light, Midnight (true
+/* Chartbook design tokens (item 42): the ONE place colours are defined.
+   - Every colour is a custom property, defined per theme: Walnut (default), Dark, Light, Midnight (true
      black for OLED) and Gold (gold on dark). The up/down colours are overridden per scheme
      (green/red is each theme's own; blue/orange; monochrome = hollow up, filled down).
    - The page shows <html data-theme data-scheme> (js/toolbar.js applyTheme). The chart library
@@ -109,14 +109,31 @@
   /* fix round 1: the digits of that axis label (4.5:1 on --alert-line; the library would letter the
      dark themes' purple in white, 3.6:1). Light has its darker purple and white digits. */
   --alert-label-text:#131722;
-  /* final audit A9: the ChartDesk mark in a chart's bottom left corner (app.css .cd-mark, chart.js makeMark), shown at
+  /* final audit A9: the Chartbook mark in a chart's bottom left corner (app.css .cd-mark, chart.js makeMark), shown at
      --mark-alpha (decorative, no contrast target). Final audit LOGO: the mark is the owner's logo itself
-     (icons/chartdesk.svg in an <img>), whose dark tile stays dark in every theme, so it has no colour tokens of its own */
+     (icons/chartbook.svg in an <img>), whose dark tile stays dark in every theme, so it has no colour tokens of its own */
   --mark-alpha:.75;
 }
 
+/* ---- Walnut (the default): dark walnut, a banker's lamp's green, brass for warnings ---- */
+:root, [data-theme="walnut"]{
+  color-scheme:dark;
+  --bg:#120e0b; --surface-1:#1b1511; --surface-2:#261e18; --hover:#2c231c; --selected:#1c2e23;
+  --border:#2f3a2d; --border-strong:#376148;
+  --text:#ede6da; --text-2:#b5aa9c; --text-3:#8c8276;
+  --accent:#26a662; --accent-hover:#34bd74; --accent-contrast:#0b1610; --accent-text:#45d186;
+  --up:#2cb583; --down:#eb5c52; --up-text:#42cfa0; --down-text:#f58278;
+  --warn:#e5a93c; --info:#68aef2; --ok:#42cfa0; --danger:#f58278; --danger-contrast:#120e0b;
+  --focus:#5ce099;
+  --scrim:rgba(0,0,0,.6);
+  --shadow-1:0 4px 16px rgba(0,0,0,.5); --shadow-2:0 12px 40px rgba(0,0,0,.68);
+  --chart-grid:#1e1813; --chart-cross:#8c8276; --chart-cross-label:#332a22;
+  --ext-pre:rgba(229,169,60,.07); --ext-post:rgba(38,166,98,.08);
+  --spark-base:rgba(140,130,118,.45);
+}
+
 /* ---- Dark (the original palette, contrast corrected) ---- */
-:root, [data-theme="dark"]{
+[data-theme="dark"]{
   color-scheme:dark;
   --bg:#131722; --surface-1:#1e222d; --surface-2:#2a2e39; --hover:#2a2e39; --selected:#2f3443;
   --border:#2a2e39; --border-strong:#434651;

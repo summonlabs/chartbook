@@ -12,7 +12,7 @@
 # Keys are used server-side only: no route returns a value, except the backup export when the user
 # ticks "include keys" (GET /api/userdata/export?keys=1, a file download). Values are never logged
 # and never appear in an error text (scrub()). keys.json is written atomically like userdata.json
-# and is git-ignored with the rest of userdata/. ChartDesk works with no key at all.
+# and is git-ignored with the rest of userdata/. Chartbook works with no key at all.
 #
 # PROVIDERS is the registry (mirrored by the settings UI, which renders what GET /api/keys says).
 # The authorized FRED route can use the saved key and fall back to the public CSV.
@@ -42,7 +42,7 @@ SEND_BODY_MAX = 16 * 1024
 
 PROVIDERS = (
     {"id": "telegram", "name": "Telegram",
-     "unlocks": "Alert messages to your own Telegram chat, sent straight from ChartDesk on this "
+     "unlocks": "Alert messages to your own Telegram chat, sent straight from Chartbook on this "
                 "computer (used by price alerts).",
      "help": "https://core.telegram.org/bots/tutorial#obtain-your-bot-token",
      "helpText": "Create a bot with @BotFather, then send it a message and use your chat id.",
@@ -56,7 +56,7 @@ PROVIDERS = (
           "hint": "Your user or group id (digits, groups start with -), or @channelname"},
      )},
     {"id": "fred", "name": "FRED (St. Louis Fed)",
-     "unlocks": "Use the official FRED API for charts and the Macro panel. ChartDesk uses the public "
+     "unlocks": "Use the official FRED API for charts and the Macro panel. Chartbook uses the public "
                 "CSV when no key is set or the API is unavailable.",
      "help": "https://fred.stlouisfed.org/docs/api/api_key.html",
      "helpText": "Free: sign in at FRED and request an API key.",

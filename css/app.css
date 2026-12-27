@@ -101,7 +101,7 @@ a{color:var(--accent-text)}
 @media (max-width: 1425px), (max-width: 1439.98px) and (pointer: coarse){ .logo-txt{display:none} }
 /* item 30: at 1,024 px BTC-USD's quote (price, change pill, session) left the full bar 11 px too
    wide with the bell: the logo's mark (and its separator) give way below 1,060 px, a mouse's (the
-   compact bar takes over below 900; the window's title and the app's icon still name ChartDesk) */
+   compact bar takes over below 900; the window's title and the app's icon still name Chartbook) */
 /* item 36: the templates button (30 px) left BTC-USD's bar up to 47 px too wide between 1,061 and 1,149 px: the logo's mark gives
    way to 1,120 px and the symbol's type badge to 1,170 (both measured with BTC-USD, CL=F and ^GSPC) */
 /* item 39 part 2: the layout button (30 px): BTC-USD's bar needs 1,121 px with the mark and 1,173 with the type badge
@@ -403,14 +403,14 @@ a{color:var(--accent-text)}
 :is(#chartCol,.cell)[data-max] > :is(#paneMain,[data-h="paneMain"]) > :not(.cd-stack){visibility:hidden}
 :is(#chartCol,.cell)[data-max] > :is(#paneMain,[data-h="paneMain"])::after{content:""; position:absolute; left:0; right:0; top:0; bottom:var(--axis-h, 0px);
   z-index:1; background:var(--chart-bg)}
-/* final audit A9 (the owner's request): the ChartDesk mark (chart.js makeMark / updateMark: one per chart, in the main
+/* final audit A9 (the owner's request): the Chartbook mark (chart.js makeMark / updateMark: one per chart, in the main
    pane or a maximised sub-pane) where lightweight-charts drew its TradingView logo, which is off on every chart (the
    attribution is text: Settings > About, the chart image's footer). 22 px, the logo's 35 x 19 footprint;
    10 px from the plot's bottom left corner as the logo was: 10 px from the pane's foot, and above the time axis when
    the pane shows it (.on-axis: the axis is 28 px at the chart's 11 px font; tests/mark.test.js checks the place against
    the library's own logo on a real chart). Over the chart (as the logo's z-index 3), under the drawing overlay (11), the legend and pane
    labels (12) and the drawer; decorative: no pointer (a press there is the chart's), aria-hidden in its markup.
-   Final audit LOGO: the mark is the owner's logo, icons/chartdesk.svg in an <img> (its dark tile, silver rim and
+   Final audit LOGO: the mark is the owner's logo, icons/chartbook.svg in an <img> (its dark tile, silver rim and
    white candles are the same in every theme; nothing here recolours or filters it), at --mark-alpha. */
 .cd-mark{position:absolute; left:10px; bottom:10px; z-index:3; width:22px; height:22px; pointer-events:none; opacity:var(--mark-alpha)}
 .cd-mark.on-axis{bottom:38px}
@@ -1730,7 +1730,7 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
 .desk-result:empty{display:none}
 .desk-inapp{margin-top:12px}
 .desk-card p.desk-python{color:var(--text)}   /* final audit MAC: the Mac's Python 3 prerequisite */
-/* final audit STOP: "Stop ChartDesk": the question over everything the app opens (Settings 110, the desktop dialog
+/* final audit STOP: "Stop Chartbook": the question over everything the app opens (Settings 110, the desktop dialog
    120, help 130), then the "server isn't running" card (#errBox's / offline.html's) on the page's own background */
 #stopWrap{position:fixed; inset:0; z-index:140; display:flex; align-items:flex-start; justify-content:center;
   background:var(--scrim); padding:12vh 16px 16px; overflow:auto; font-size:14px; line-height:1.5}
@@ -3271,3 +3271,7 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
   .rs-tools{gap:6px}
   .rs-val,.rs-two,.pl-worth{gap:8px}
 }
+
+/* Walnut: the banker's lamp as a thin green line along the top, and green edges on the panels */
+[data-theme="walnut"] #topbar{border-bottom-color:var(--border-strong); box-shadow:inset 0 2px 0 var(--accent)}
+[data-theme="walnut"] #sideRail,[data-theme="walnut"] #sidePanel{border-left-color:var(--border-strong)}

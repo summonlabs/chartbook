@@ -1,33 +1,33 @@
-"""ChartDesk launcher core (plan item 11). Standard library only.
+"""Chartbook launcher core (plan item 11). Standard library only.
 
-launch/ChartDesk.vbs runs this hidden (with --gui); launch/ChartDesk.bat runs it in a console
+launch/Chartbook.vbs runs this hidden (with --gui); launch/Chartbook.bat runs it in a console
 window (with --console). It also runs directly: python launch/launch.py [options].
 
-  1. Is ChartDesk already running on the port? A bind test says "free" at once; otherwise
-     GET /api/health tells ChartDesk (open it, start nothing) from another program (say so and
+  1. Is Chartbook already running on the port? A bind test says "free" at once; otherwise
+     GET /api/health tells Chartbook (open it, start nothing) from another program (say so and
      stop, exit 3). See server/probe.py.
   2. Free: start start-server.py with this Python and wait until /api/health answers.
      Hidden (default): no window; the server's output is appended to <data folder>/server.log.
      --console: the server runs attached to this console until the window is closed or Ctrl+C.
-     Either way it also ends when the app's "Stop ChartDesk" asks it to (POST /api/shutdown; final
+     Either way it also ends when the app's "Stop Chartbook" asks it to (POST /api/shutdown; final
      audit STOP); running this launcher again then starts a new server.
      If the server stops while starting, its own message is reported (exit 4).
   3. Open the app: open_app() below is the one place that does it (item 53): an app window with
      no browser chrome (Edge, then Chrome, --app=http://127.0.0.1:<port>/?app=1), else the
      default browser. The desktop shortcut that "Get the desktop app" creates runs this launcher
-     (on macOS, ~/Applications/ChartDesk.app runs it with --gui; its output goes to
-     ~/Library/Logs/ChartDesk/launch.log).
+     (on macOS, ~/Applications/Chartbook.app runs it with --gui; its output goes to
+     ~/Library/Logs/Chartbook/launch.log).
 
 Options (the defaults are what a double-click uses):
   --port N          port (default 8086)
   --userdata DIR    data folder for the server (default: the server's own, userdata/ in the
-                    ChartDesk folder). Tests always pass a scratch folder.
+                    Chartbook folder). Tests always pass a scratch folder.
   --dry-run         do everything except opening the app: print "OPEN <what would be opened>"
                     instead (the browser command line, or the URL for the default browser;
                     alias --no-browser). The server is still started if needed.
   --server-only     start the server if needed and open nothing (for a Startup-folder shortcut)
-  --console         run the server in this console (ChartDesk.bat)
-  --gui             also show errors in a message box (ChartDesk.vbs and the Mac app: there is
+  --console         run the server in this console (Chartbook.bat)
+  --gui             also show errors in a message box (Chartbook.vbs and the Mac app: there is
                     no console)
   --wait SECONDS    how long a new server may take to answer (default 20)
 Exit codes: 0 ok, 2 bad arguments / unusable data folder / Python too old, 3 the port is used by
@@ -53,7 +53,7 @@ DEFAULT_PORT = 8086
 DEFAULT_WAIT = 20.0
 LOG_NAME = "server.log"
 LOG_MAX_BYTES = 1_000_000
-TITLE = "ChartDesk"
+TITLE = "Chartbook"
 PYTHON_URL = "https://www.python.org/downloads/"
 EXIT_OK, EXIT_USAGE, EXIT_PORT_TAKEN, EXIT_NO_SERVER, EXIT_NO_BROWSER = 0, 2, 3, 4, 5
 
@@ -81,7 +81,7 @@ def _write(text, stream):
 
 MAC_OSASCRIPT = "/usr/bin/osascript"
 # the message is the script's argument (item 1 of argv), never pasted into the AppleScript text
-MAC_ALERT = ("on run argv", 'display alert "ChartDesk" message (item 1 of argv) as critical', "end run")
+MAC_ALERT = ("on run argv", 'display alert "Chartbook" message (item 1 of argv) as critical', "end run")
 
 
 def mac_alert_command(text):
@@ -148,16 +148,16 @@ def port_number(s):
 
 
 def parse_args(argv):
-    p = _Parser(prog="launch.py", description="Start the ChartDesk server if needed, then open the app.")
+    p = _Parser(prog="launch.py", description="Start the Chartbook server if needed, then open the app.")
     p.add_argument("--port", type=port_number, default=DEFAULT_PORT, help=f"port (default {DEFAULT_PORT})")
     p.add_argument("--userdata", metavar="DIR", help="data folder for the server (default: its own)")
     p.add_argument("--dry-run", "--no-browser", dest="dry_run", action="store_true",
                    help='print "OPEN <url>" instead of opening the app (the server is still started)')
     p.add_argument("--server-only", action="store_true", help="start the server if needed, open nothing")
-    p.add_argument("--open-tab", action="store_true", help="open ChartDesk in the default browser, unlocked")
+    p.add_argument("--open-tab", action="store_true", help="open Chartbook in the default browser, unlocked")
     p.add_argument("--stop", action="store_true", help="stop the running server")
     p.add_argument("--window-placed", action="store_true",
-                   help="ChartDesk.exe puts the window in its place: the page leaves its size alone")
+                   help="Chartbook.exe puts the window in its place: the page leaves its size alone")
     p.add_argument("--close-with-app", action="store_true",
                    help="a server started here stops shortly after the last app window closes")
     p.add_argument("--console", action="store_true", help="run the server in this console")
@@ -193,7 +193,7 @@ def server_command(python, port, userdata=None, script=SERVER_SCRIPT, close_with
     if userdata:
         cmd += ["--userdata", os.path.abspath(userdata)]
     if close_with_app:
-        cmd += ["--close-with-app"]     # local: ChartDesk.exe; the server stops with the last window
+        cmd += ["--close-with-app"]     # local: Chartbook.exe; the server stops with the last window
     return cmd
 
 
@@ -208,9 +208,9 @@ def port_state(port, bindable=None, probe=None):
 
 
 def wait_ready(proc, port, wait_s, probe=None, clock=time.monotonic, sleep=time.sleep):
-    """Wait for a freshly started server. ("ready", health) once ChartDesk answers on the port
+    """Wait for a freshly started server. ("ready", health) once Chartbook answers on the port
     (ours, or another launcher's that won the race); ("exited", code) when our server stopped and
-    nothing ChartDesk answers; ("timeout", None) after wait_s. Short connect timeouts keep the
+    nothing Chartbook answers; ("timeout", None) after wait_s. Short connect timeouts keep the
     check fast on Windows, where a refused connect takes ~2 s."""
     probe = probe or cdprobe.probe
     deadline = clock() + wait_s
@@ -254,7 +254,7 @@ def log_tail(path, start, max_lines=12):
 
 
 def launch_command_hint():
-    return r"launch\ChartDesk.bat" if os.name == "nt" else "python3 launch/launch.py"
+    return r"launch\Chartbook.bat" if os.name == "nt" else "python3 launch/launch.py"
 
 
 def port_taken_message(port, detail):
@@ -263,7 +263,7 @@ def port_taken_message(port, detail):
 
 
 def start_failed_message(code, tail, log):
-    head = f"The ChartDesk server stopped while starting (exit code {code})."
+    head = f"The Chartbook server stopped while starting (exit code {code})."
     if log is None:
         return head + " Its message is above."
     body = f"\n\n{tail}" if tail else ""
@@ -272,9 +272,9 @@ def start_failed_message(code, tail, log):
 
 def too_old_message(version=None, executable=None):
     v = version or sys.version_info
-    return (f"ChartDesk needs Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or newer; this is Python "
+    return (f"Chartbook needs Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or newer; this is Python "
             f"{v[0]}.{v[1]} ({executable or sys.executable}). Install a current Python from "
-            f"{PYTHON_URL}, then start ChartDesk again.")
+            f"{PYTHON_URL}, then start Chartbook again.")
 
 
 # ---- starting the server ------------------------------------------------------------------------
@@ -298,7 +298,7 @@ def spawn_console(cmd, env):
 
 def supervise(proc, rep):
     rep.info("The server runs in this window. To stop it, close the window, press Ctrl+C, or use "
-             "Stop ChartDesk in the app (Settings > About).")
+             "Stop Chartbook in the app (Settings > About).")
     try:
         return proc.wait()           # also ends when the app stops the server (POST /api/shutdown: code 0)
     except KeyboardInterrupt:                  # the server got the Ctrl+C too and is stopping
@@ -310,7 +310,7 @@ def supervise(proc, rep):
 
 
 # ============================================================================================
-# OPEN THE APP: the only place that decides how ChartDesk is shown (item 53).
+# OPEN THE APP: the only place that decides how Chartbook is shown (item 53).
 # An app window with no browser chrome: Edge, then Chrome (then Chromium on Linux), started with
 # --app=<url>?app=1 (the page then hides "Get the desktop app" and remembers it for the window's
 # session). When none is installed, or none can be started, the default browser opens <url>.
@@ -321,8 +321,8 @@ def supervise(proc, rep):
 # macOS (final audit, part MAC): through Launch Services, `open -na "<bundle>" --args --app=<url>`
 # (-n: a new instance even when the browser runs, else `open` only brings it forward and drops the
 # arguments; that instance hands the window to the running browser and quits). Not the bundle's
-# binary directly: a browser started as a child of ChartDesk.app would count ChartDesk as its
-# "responsible" app, so its privacy prompts (Downloads folder, camera, ...) would name ChartDesk.
+# binary directly: a browser started as a child of Chartbook.app would count Chartbook as its
+# "responsible" app, so its privacy prompts (Downloads folder, camera, ...) would name Chartbook.
 # `open` is waited for (OPEN_TIMEOUT) and a non-zero exit tries the next browser.
 # Test-only environment variable CHARTDESK_TEST_BROWSER: "none" = act as if no Edge/Chrome were
 # installed; a JSON list = use that command instead of the browsers found (the --app=... argument
@@ -480,7 +480,7 @@ def default_browser_open(url):
 
 
 def open_app(url, dry_run, rep, candidates=None, spawn=None, fallback=None, ticket=None):
-    """Show ChartDesk: an app window when Edge or Chrome is installed, else the default browser.
+    """Show Chartbook: an app window when Edge or Chrome is installed, else the default browser.
     ticket (security pass): a single-use unlock ticket; it goes into the opened address as
     #cd-ticket=<ticket> and is never written to the launcher's output."""
     shown = url
@@ -505,10 +505,10 @@ def open_app(url, dry_run, rep, candidates=None, spawn=None, fallback=None, tick
         try:
             proc = (spawn or spawn_browser)(cmd)
         except OSError as e:
-            rep.info(f"{name} could not be started ({e}); trying the next way to open ChartDesk")
+            rep.info(f"{name} could not be started ({e}); trying the next way to open Chartbook")
             continue
         pid = getattr(proc, "pid", None)          # none for macOS's `open` (it has finished)
-        rep.info(f"Opened ChartDesk in a {name} app window" + (f" (process {pid})" if pid else "")
+        rep.info(f"Opened Chartbook in a {name} app window" + (f" (process {pid})" if pid else "")
                  + f": {hide(describe_command(cmd))}")
         return True
     rep.info(f"Opening {shown} in the default browser")
@@ -519,10 +519,10 @@ def open_app(url, dry_run, rep, candidates=None, spawn=None, fallback=None, tick
 
 
 def not_this_copy_message(port):
-    return (f"Port {port} is answered by a ChartDesk that does not use this copy's data folder: "
-            f"another copy, an older version still running, or another program posing as ChartDesk. "
+    return (f"Port {port} is answered by a Chartbook that does not use this copy's data folder: "
+            f"another copy, an older version still running, or another program posing as Chartbook. "
             f"Nothing was opened. Stop that one first (in its window: Settings > About > Stop "
-            f"ChartDesk; or restart the computer), then start ChartDesk again. To run this copy "
+            f"Chartbook; or restart the computer), then start Chartbook again. To run this copy "
             f"beside it, give it another port: {launch_command_hint()} --port {cdprobe.other_port(port)}")
 
 
@@ -533,7 +533,7 @@ def unlock_ticket(args, data, rep, verify=None, request=None, probe=None):
     --server-only, which open nothing)."""
     token = cdaccess.read_token(data)
     if not (verify or cdprobe.verify)(args.port, token):
-        # Refuse only what still claims to be ChartDesk and cannot prove it. A server that has
+        # Refuse only what still claims to be Chartbook and cannot prove it. A server that has
         # just been stopped (nothing answers, or it answers 503 while it winds down) is no
         # impostor: go on as before the token existed, without a ticket (nothing secret is sent).
         if (probe or cdprobe.probe)(args.port, timeout=2.0, connect_timeout=0.5)[0] != "chartdesk":
@@ -558,7 +558,7 @@ def finish(args, url, rep, data=None):
         return EXIT_OK if default_browser_open(url + (cdaccess.TICKET_PREFIX + ticket if ticket else "")) else EXIT_NO_BROWSER
     if open_app(url + ("?app=1&app=placed" if args.window_placed else ""), args.dry_run, rep, ticket=ticket):
         return EXIT_OK
-    rep.error(f"ChartDesk is running, but the browser could not be opened. Open {url} yourself.")
+    rep.error(f"Chartbook is running, but the browser could not be opened. Open {url} yourself.")
     return EXIT_NO_BROWSER
 
 
@@ -571,14 +571,14 @@ def run(argv, rep):
     try:
         args = parse_args(argv)
     except UsageError as e:
-        rep.error(f"ChartDesk launcher: {e}. Options: --port N, --userdata DIR, --dry-run, "
+        rep.error(f"Chartbook launcher: {e}. Options: --port N, --userdata DIR, --dry-run, "
                   f"--server-only, --console, --wait SECONDS.")
         return EXIT_USAGE
     rep.gui = args.gui
     url = cdprobe.app_url(args.port)
     data = data_dir(args.userdata)
     if os.path.exists(data) and not os.path.isdir(data):
-        rep.error(f"ChartDesk's data folder {data} is a file, not a folder.")
+        rep.error(f"Chartbook's data folder {data} is a file, not a folder.")
         return EXIT_USAGE
 
     state, info = port_state(args.port)
@@ -588,7 +588,7 @@ def run(argv, rep):
             return EXIT_PORT_TAKEN
         return EXIT_OK
     if state == "chartdesk":
-        rep.info(f"ChartDesk is already running at {url}")
+        rep.info(f"Chartbook is already running at {url}")
         if args.console:
             rep.info("It was started elsewhere, so its output is not shown in this window.")
         return finish(args, url, rep, data)
@@ -600,7 +600,7 @@ def run(argv, rep):
                          close_with_app=args.close_with_app)
     env = dict(os.environ)
     log = start = None
-    rep.info(f"Starting the ChartDesk server: {subprocess.list2cmdline(cmd)}")
+    rep.info(f"Starting the Chartbook server: {subprocess.list2cmdline(cmd)}")
     t0 = time.monotonic()
     if args.console:
         proc = spawn_console(cmd, env)
@@ -610,7 +610,7 @@ def run(argv, rep):
         try:
             f, start = open_log(log)
         except OSError as e:
-            rep.error(f"ChartDesk cannot write its log in {data} ({e}).")
+            rep.error(f"Chartbook cannot write its log in {data} ({e}).")
             return EXIT_USAGE
         with f:
             f.write(f"=== {time.strftime('%Y-%m-%d %H:%M:%S')} launcher: "
@@ -622,9 +622,9 @@ def run(argv, rep):
     ms = round((time.monotonic() - t0) * 1000)
     if result == "ready":
         if proc.poll() is None:
-            rep.info(f"ChartDesk server started (process {proc.pid}); it answered after {ms} ms")
+            rep.info(f"Chartbook server started (process {proc.pid}); it answered after {ms} ms")
         else:
-            rep.info(f"Another copy of ChartDesk started on port {args.port} at the same time; using it")
+            rep.info(f"Another copy of Chartbook started on port {args.port} at the same time; using it")
         code = finish(args, url, rep, data)
         if args.console and proc.poll() is None:
             return supervise(proc, rep) or code
@@ -633,7 +633,7 @@ def run(argv, rep):
         rep.error(start_failed_message(detail, log_tail(log, start) if log else "", log))
         return EXIT_NO_SERVER
     where = f" Server output: {log}" if log else ""
-    rep.error(f"The ChartDesk server did not answer within {args.wait:g} s. It may still be "
+    rep.error(f"The Chartbook server did not answer within {args.wait:g} s. It may still be "
               f"starting: try {url} in a moment.{where}")
     return EXIT_NO_SERVER
 

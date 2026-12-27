@@ -31,7 +31,7 @@ import zlib
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36")
 # FRED stalls browser-looking agents (this Chrome UA, even a bare "Mozilla/5.0") and unknown ones
-# ("ChartDesk/2.0") until the read times out, but answers plain library agents at once (checked
+# ("Chartbook/2.0") until the read times out, but answers plain library agents at once (checked
 # 2026-11-14: curl/8, Python-urllib/3.x and python-requests all 200 in about 0.2 s). Yahoo, on
 # the other hand, wants the browser UA. So a plan names its agent: None = UA, or TOOL_UA.
 TOOL_UA = "Python-urllib/%d.%d" % sys.version_info[:2]

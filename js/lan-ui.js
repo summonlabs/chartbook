@@ -137,7 +137,7 @@ function paintPanel(){
   const tText = el("div", "lan-toggle-txt");
   tText.append(
     el("strong", null, "Allow phone & trusted local network access"),
-    el("small", null, "Serves ChartDesk on your home Wi-Fi / LAN with X25519 + ChaCha20-Poly1305 end-to-end encryption. Every device must be linked once with a 6-digit code.")
+    el("small", null, "Serves Chartbook on your home Wi-Fi / LAN with X25519 + ChaCha20-Poly1305 end-to-end encryption. Every device must be linked once with a 6-digit code.")
   );
   toggleRow.append(chk, tText);
   wrap.append(toggleRow);

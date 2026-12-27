@@ -77,12 +77,12 @@ export default function(t){
     assert.eq(w.log.added[0].url, ORIGIN + "/offline.html");
     assert.eq(w.log.added[0].cache, "reload", "bypasses the HTTP cache");
     const name = w.log.added[0].cacheName;
-    assert.ok(/^chartdesk-offline-[0-9a-f]{12}$/.test(name), name);
+    assert.ok(/^chartbook-offline-[0-9a-f]{12}$/.test(name), name);
     assert.eq(w.log.skipWaiting, 1);
-    w.stores.set("chartdesk-offline-000000000000", new Map());
+    w.stores.set("chartbook-offline-000000000000", new Map());
     w.stores.set("someone-else", new Map());
     await w.run("activate");
-    assert.eq(w.log.deleted.join(","), "chartdesk-offline-000000000000", "only its own older copy");
+    assert.eq(w.log.deleted.join(","), "chartbook-offline-000000000000", "only its own older copy");
     assert.ok(w.stores.has(name) && w.stores.has("someone-else"));
     assert.eq(w.log.claimed, 1); assert.eq(w.log.preloadEnabled, 1);
     assert.eq([...w.stores.values()].reduce((n, m) => n + m.size, 0), 1, "one cached response in all");

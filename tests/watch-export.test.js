@@ -189,20 +189,20 @@ export default function(t){
     a.eq(dayChange({ price: 0, pct: -100 }), null); a.eq(dayChange({ price: 5 }), null); a.eq(dayChange(), null);
   });
 
-  t.test("final audit NEWS: file names: ChartDesk-<list name>-<YYYY-MM-DD>.csv / .txt, safe on Windows and macOS, letters of any script and emoji kept, never cut inside a character", a => {
+  t.test("final audit NEWS: file names: Chartbook-<list name>-<YYYY-MM-DD>.csv / .txt, safe on Windows and macOS, letters of any script and emoji kept, never cut inside a character", a => {
     const day = new Date(2026, 11, 1, 21, 45);
-    a.eq(listFileName("Main", "csv", day), "ChartDesk-Main-2026-12-01.csv");
-    a.eq(listFileName("Main", "txt", day), "ChartDesk-Main-2026-12-01.txt");
-    a.eq(listFileName("Futures & FX picks", "csv", day), "ChartDesk-Futures & FX picks-2026-12-01.csv", "spaces and & are fine on both");
-    a.eq(listFileName('a/b\\c:d*e?f"g<h>i|j', "csv", day), "ChartDesk-a_b_c_d_e_f_g_h_i_j-2026-12-01.csv", "Windows' and macOS's forbidden characters");
-    a.eq(listFileName("Été 株 Ünïcödé 🚀", "csv", day), "ChartDesk-Été 株 Ünïcödé 🚀-2026-12-01.csv", "any script, emoji");
-    a.eq(listFileName("E\u0301te\u0301", "csv", day), "ChartDesk-Été-2026-12-01.csv", "composed (NFC)");
-    a.eq(listFileName("evil\u202etxt.exe", "csv", day), "ChartDesk-eviltxt.exe-2026-12-01.csv", "no direction override to disguise the extension");
-    a.eq(listFileName("tab\there\nnew\u0007bell", "csv", day), "ChartDesk-tab_here_new_bell-2026-12-01.csv", "control characters");
-    a.eq(listFileName("   ", "csv", day), "ChartDesk-Watchlist-2026-12-01.csv"); a.eq(listFileName(null, "csv", day), "ChartDesk-Watchlist-2026-12-01.csv");
+    a.eq(listFileName("Main", "csv", day), "Chartbook-Main-2026-12-01.csv");
+    a.eq(listFileName("Main", "txt", day), "Chartbook-Main-2026-12-01.txt");
+    a.eq(listFileName("Futures & FX picks", "csv", day), "Chartbook-Futures & FX picks-2026-12-01.csv", "spaces and & are fine on both");
+    a.eq(listFileName('a/b\\c:d*e?f"g<h>i|j', "csv", day), "Chartbook-a_b_c_d_e_f_g_h_i_j-2026-12-01.csv", "Windows' and macOS's forbidden characters");
+    a.eq(listFileName("Été 株 Ünïcödé 🚀", "csv", day), "Chartbook-Été 株 Ünïcödé 🚀-2026-12-01.csv", "any script, emoji");
+    a.eq(listFileName("E\u0301te\u0301", "csv", day), "Chartbook-Été-2026-12-01.csv", "composed (NFC)");
+    a.eq(listFileName("evil\u202etxt.exe", "csv", day), "Chartbook-eviltxt.exe-2026-12-01.csv", "no direction override to disguise the extension");
+    a.eq(listFileName("tab\there\nnew\u0007bell", "csv", day), "Chartbook-tab_here_new_bell-2026-12-01.csv", "control characters");
+    a.eq(listFileName("   ", "csv", day), "Chartbook-Watchlist-2026-12-01.csv"); a.eq(listFileName(null, "csv", day), "Chartbook-Watchlist-2026-12-01.csv");
     const long = "🚀".repeat(59) + "ab" + "c".repeat(20);
-    const cut = listFileName(long, "csv", day).slice("ChartDesk-".length, -"-2026-12-01.csv".length);
+    const cut = listFileName(long, "csv", day).slice("Chartbook-".length, -"-2026-12-01.csv".length);
     a.eq(Array.from(cut).length, 60, "60 characters"); a.eq(cut, "🚀".repeat(59) + "a", "whole emoji (never half a surrogate pair)");
-    a.eq(listFileName("x", "csv", new Date(2027, 0, 9)), "ChartDesk-x-2027-01-09.csv", "this computer's day, zero-padded");
+    a.eq(listFileName("x", "csv", new Date(2027, 0, 9)), "Chartbook-x-2027-01-09.csv", "this computer's day, zero-padded");
   });
 }

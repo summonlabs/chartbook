@@ -166,7 +166,7 @@ function showPairOverlay(info){
   };
   tickLeft();
   const p = document.createElement("p");
-  p.textContent = "Open ChartDesk on your PC and enter this 6-digit code in Remote access to allow this browser.";
+  p.textContent = "Open Chartbook on your PC and enter this 6-digit code in Remote access to allow this browser.";
   const note = document.createElement("p");
   note.className = "lan-otp-note";
   note.textContent = "End-to-end encrypted with X25519 + ChaCha20-Poly1305.";

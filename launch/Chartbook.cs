@@ -1,14 +1,14 @@
-// ChartDesk.exe (local fork): one double-click starts ChartDesk and closes its server with the
-// last app window. It runs "Start ChartDesk (Windows).vbs" --close-with-app from its own folder,
+// Chartbook.exe (local fork): one double-click starts Chartbook and closes its server with the
+// last app window. It runs "Start Chartbook (Windows).vbs" --close-with-app from its own folder,
 // passing on any arguments (for example --port 8090). Built by tools\build-exe.ps1 (Windows'
 // own C# compiler, no install), which a git post-commit hook reruns after every commit.
 //
 // Taskbar: the app window belongs to Edge (or Chrome), so Windows would show and pin it as the
-// browser. ChartDesk.exe waits for the new ChartDesk window and gives it ChartDesk's identity:
-// its own AppUserModelID (its own taskbar button), ChartDesk's icon, and a relaunch command that
-// points back here, so "Pin to taskbar" pins ChartDesk.exe with ChartDesk's icon.
+// browser. Chartbook.exe waits for the new Chartbook window and gives it Chartbook's identity:
+// its own AppUserModelID (its own taskbar button), Chartbook's icon, and a relaunch command that
+// points back here, so "Pin to taskbar" pins Chartbook.exe with Chartbook's icon.
 //
-// Place: the browser opens every app window at its own default size (half of a wide screen). ChartDesk.exe keeps where the window was
+// Place: the browser opens every app window at its own default size (half of a wide screen). Chartbook.exe keeps where the window was
 // (class Place; 1920 x 1080 in the middle at first) and puts the new one there as it appears. --window-placed tells the page (js/desktop.js) to
 // leave its size alone. It stays running,
 // with no window, until that window closes (it keeps the icon alive and puts it back if the
@@ -25,9 +25,9 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
-static class ChartDeskLauncher
+static class ChartbookLauncher
 {
-    const string AppId = "ChartDesk.LocalFork";
+    const string AppId = "SummonLabs.Chartbook";
     const int FindSeconds = 60;
 
     [STAThread]
@@ -35,10 +35,10 @@ static class ChartDeskLauncher
     {
         try { SetProcessDpiAwarenessContext((IntPtr)(-4)); } catch { }       // real pixels on every monitor
         here = AppDomain.CurrentDomain.BaseDirectory;
-        vbs = Path.Combine(here, "Start ChartDesk (Windows).vbs");
+        vbs = Path.Combine(here, "Start Chartbook (Windows).vbs");
         if (!File.Exists(vbs))
         {
-            MessageBox.Show("ChartDesk's launcher is missing: " + vbs, "ChartDesk",
+            MessageBox.Show("Chartbook's launcher is missing: " + vbs, "Chartbook",
                             MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
             return 1;
         }
@@ -46,7 +46,7 @@ static class ChartDeskLauncher
         try { SetCurrentProcessExplicitAppUserModelID(AppId); } catch { }
 
         exe = Process.GetCurrentProcess().MainModule.FileName;
-        string ico = Path.Combine(here, "icons", "chartdesk.ico");
+        string ico = Path.Combine(here, "icons", "chartbook.ico");
         big = LoadImage(IntPtr.Zero, ico, 1 /*IMAGE_ICON*/, 256, 256, 0x10 /*LR_LOADFROMFILE*/);
         small = LoadImage(IntPtr.Zero, ico, 1, 16, 16, 0x10);
 
@@ -65,7 +65,7 @@ static class ChartDeskLauncher
         dataFile = Path.Combine(data, "userdata.json");
         extra = string.Join(" ", fwd.Select(Quote));
         // in the tray already: that one opens the window (unless --attach explicitly replaces helper)
-        openName = "Local\\ChartDesk.open." + port + "." + data.ToLowerInvariant().Replace('\\', '/');
+        openName = "Local\\Chartbook.open." + port + "." + data.ToLowerInvariant().Replace('\\', '/');
         if (!attach)
         {
             EventWaitHandle there;
@@ -80,7 +80,7 @@ static class ChartDeskLauncher
         overlay = new TitleOverlay();
         if (attach)
         {
-            hwnd = ChartDeskWindows().FirstOrDefault();
+            hwnd = ChartbookWindows().FirstOrDefault();
             if (hwnd != IntPtr.Zero)
             {
                 opening = false; shown = true;
@@ -116,7 +116,7 @@ static class ChartDeskLauncher
         try { Process.Start(psi); return true; }
         catch (Exception e)
         {
-            MessageBox.Show("ChartDesk could not start: " + e.Message, "ChartDesk",
+            MessageBox.Show("Chartbook could not start: " + e.Message, "Chartbook",
                             MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
             return false;
         }
@@ -125,7 +125,7 @@ static class ChartDeskLauncher
     /// Open the app window (and start the server when it is not running).
     static bool OpenWindow()
     {
-        before = new HashSet<IntPtr>(ChartDeskWindows());
+        before = new HashSet<IntPtr>(ChartbookWindows());
         hwnd = IntPtr.Zero; shown = false; last = null; opening = true;
         saved = Place.Read(placeFile);
         if (saved == null || !saved.OnScreen()) saved = Place.Usual();      // a first start, or its monitor is gone
@@ -139,7 +139,7 @@ static class ChartDeskLauncher
     static int port = 8086, looks;
     static bool opening;
     static NotifyIcon tray;
-    static EventWaitHandle asked;       // another ChartDesk.exe started meanwhile asks for the window
+    static EventWaitHandle asked;       // another Chartbook.exe started meanwhile asks for the window
 
     static bool TrayWanted()
     {
@@ -166,18 +166,18 @@ static class ChartDeskLauncher
         if (first)
         {
             var menu = new ContextMenuStrip();
-            var open = menu.Items.Add("Open ChartDesk", null, (o, e) => Reopen());
+            var open = menu.Items.Add("Open Chartbook", null, (o, e) => Reopen());
             open.Font = new System.Drawing.Font(open.Font, System.Drawing.FontStyle.Bold);
             menu.Items.Add("Open in a browser tab", null, (o, e) => Launcher("--close-with-app --open-tab"));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Quit", null, (o, e) => { Launcher("--stop"); Application.Exit(); });
-            tray = new NotifyIcon { Text = "ChartDesk", ContextMenuStrip = menu,
-                                    Icon = new System.Drawing.Icon(Path.Combine(here, "icons", "chartdesk.ico"), SystemInformation.SmallIconSize) };
+            tray = new NotifyIcon { Text = "Chartbook", ContextMenuStrip = menu,
+                                    Icon = new System.Drawing.Icon(Path.Combine(here, "icons", "chartbook.ico"), SystemInformation.SmallIconSize) };
             tray.DoubleClick += (o, e) => Reopen();
         }
         tray.Visible = true;
         if (asked == null) asked = new EventWaitHandle(false, EventResetMode.AutoReset, openName);
-        if (first) tray.ShowBalloonTip(4000, "ChartDesk is still running", "Double-click this icon to open it again.", ToolTipIcon.None);
+        if (first) tray.ShowBalloonTip(4000, "Chartbook is still running", "Double-click this icon to open it again.", ToolTipIcon.None);
     }
     static void Reopen() { if (!opening) OpenWindow(); }
     static void LeaveTray()
@@ -245,7 +245,7 @@ static class ChartDeskLauncher
         if (hwnd == IntPtr.Zero)
         {
             // a browser that names its windows otherwise: found by the page's title
-            hwnd = ChartDeskWindows().FirstOrDefault(h => !before.Contains(h));
+            hwnd = ChartbookWindows().FirstOrDefault(h => !before.Contains(h));
             if (hwnd == IntPtr.Zero) { if (DateTime.UtcNow > deadline) { if (tray != null) EnterTray(); else Application.Exit(); } return; }
             Tag(hwnd, exe);
             overlay.Seed(true);
@@ -279,7 +279,7 @@ static class ChartDeskLauncher
         bool visibleNow = false;
         int lastX, lastY, lastW, lastH;
         string lastTitle = "", prefix = "", accent = "", suffix = "";
-        string theme = "dark", scheme = "green-red";
+        string theme = "walnut", scheme = "green-red";
         DateTime lastSettingsStamp = DateTime.MinValue;
         Color activeBg = Color.Black, inactiveBg = Color.Black;
         bool hasActiveBg = false, hasInactiveBg = false;
@@ -289,7 +289,7 @@ static class ChartDeskLauncher
         uint fontDpi = 0;
 
         // the last quote title (title.txt), drawn while a new window's own title is still a placeholder
-        static readonly Regex PendingRe = new Regex(@"^(?:127\.0\.0\.1_/.*|(?:\S+ · )?ChartDesk)$", RegexOptions.Compiled);
+        static readonly Regex PendingRe = new Regex(@"^(?:127\.0\.0\.1_/.*|(?:\S+ · )?Chartbook)$", RegexOptions.Compiled);
         const int SeedSeconds = 6, UnpaintedMs = 250;
         string seedTitle, savedTitle;
         DateTime seedUntil, sampleFrom;
@@ -407,9 +407,9 @@ static class ChartDeskLauncher
                 if (up) return darkBg ? Color.White : LightTextActive;
                 return darkBg ? Color.FromArgb(0x9D, 0xA1, 0xAC) : Color.FromArgb(0x55, 0x58, 0x5F);
             }
-            if (up) return darkBg ? (th == "gold" ? Color.FromArgb(0x3F, 0xB2, 0x7F) : Color.FromArgb(0x2B, 0xBB, 0xAD))
+            if (up) return darkBg ? (th == "walnut" ? Color.FromArgb(0x42, 0xCF, 0xA0) : th == "gold" ? Color.FromArgb(0x3F, 0xB2, 0x7F) : Color.FromArgb(0x2B, 0xBB, 0xAD))
                                   : Color.FromArgb(0x00, 0x6B, 0x5E);
-            return darkBg ? (th == "gold" ? Color.FromArgb(0xEF, 0x7A, 0x66) : Color.FromArgb(0xF8, 0x7C, 0x79))
+            return darkBg ? (th == "walnut" ? Color.FromArgb(0xF5, 0x82, 0x78) : th == "gold" ? Color.FromArgb(0xEF, 0x7A, 0x66) : Color.FromArgb(0xF8, 0x7C, 0x79))
                           : Color.FromArgb(0xB7, 0x1C, 0x1C);
         }
 
@@ -655,11 +655,11 @@ static class ChartDeskLauncher
         }
     }
 
-    // ---- the ChartDesk app windows: visible top-level browser windows whose title ends in
-    // "ChartDesk" (the page's title) and is not a browser tab's ("... - Microsoft Edge")
+    // ---- the Chartbook app windows: visible top-level browser windows whose title ends in
+    // "Chartbook" (the page's title) and is not a browser tab's ("... - Microsoft Edge")
     static string ClassOf(IntPtr h) { var s = new StringBuilder(64); GetClassName(h, s, s.Capacity); return s.ToString(); }
     static string TitleOf(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, s.Capacity); return s.ToString(); }
-    static List<IntPtr> ChartDeskWindows()
+    static List<IntPtr> ChartbookWindows()
     {
         var found = new List<IntPtr>();
         EnumWindows((h, l) =>
@@ -671,7 +671,7 @@ static class ChartDeskLauncher
         }, IntPtr.Zero);
         return found;
     }
-    static bool IsAppTitle(string t) { return t.EndsWith("ChartDesk") && !t.Contains("Microsoft") && !t.Contains("Google Chrome"); }
+    static bool IsAppTitle(string t) { return t.EndsWith("Chartbook") && !t.Contains("Microsoft") && !t.Contains("Google Chrome"); }
 
     // ---- window identity (AppUserModelID and its relaunch properties) ----
     static void Tag(IntPtr hwnd, string exe)
@@ -684,7 +684,7 @@ static class ChartDeskLauncher
             var fmt = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");  // PKEY_AppUserModel_*
             Set(store, fmt, 2, "\"" + exe + "\"");                       // RelaunchCommand
             Set(store, fmt, 3, exe + ",0");                              // RelaunchIconResource
-            Set(store, fmt, 4, "ChartDesk");                             // RelaunchDisplayNameResource
+            Set(store, fmt, 4, "Chartbook");                             // RelaunchDisplayNameResource
             Set(store, fmt, 5, AppId);                                   // ID (last: it applies the rest)
             store.Commit();
         }

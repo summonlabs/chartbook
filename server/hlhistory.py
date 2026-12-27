@@ -2,7 +2,7 @@
 # 1m), so the 1m candles of every perp on a watchlist are saved to <data folder>/hl-history.db as they come
 # (about 30 MB a year each) and put in front of Hyperliquid's (server/hyperliquid.py); 3m to 4h are built from them.
 # Saved as Hyperliquid sent them (a split is applied when they are read), complete minutes only. A run starts where the
-# last one stopped, so nothing is missed while ChartDesk is opened at least every three days.
+# last one stopped, so nothing is missed while Chartbook is opened at least every three days.
 import os
 import sqlite3
 import threading
@@ -12,7 +12,7 @@ from .storage import read_json_file
 EVERY_S = 900
 FIRST_S = 5
 MIN = 60
-HOLE_S = 3600          # saved minutes further apart than this: ChartDesk was closed too long in between
+HOLE_S = 3600          # saved minutes further apart than this: Chartbook was closed too long in between
 
 
 class History:

@@ -73,10 +73,10 @@ export default function(t){
   });
 
   t.test("load-model: the toast's reason and what it names ('Couldn't load XYZ: reason')", a => {
-    a.eq(loadFailReason("server", fetchFailed()), "the local ChartDesk server is not answering");
+    a.eq(loadFailReason("server", fetchFailed()), "the local Chartbook server is not answering");
     a.eq(loadFailReason("upstream", timeoutErr()), "Yahoo Finance did not answer in time");
     a.eq(loadFailReason("upstream", httpErr(429)), "Yahoo Finance is limiting requests; try again in a minute");
-    a.eq(loadFailReason("upstream", httpErr(502, { code: "upstream_unreachable" })), "the ChartDesk server cannot reach Yahoo Finance (is this computer online?)");
+    a.eq(loadFailReason("upstream", httpErr(502, { code: "upstream_unreachable" })), "the Chartbook server cannot reach Yahoo Finance (is this computer online?)");
     a.eq(loadFailReason("upstream", httpErr(503)), "Yahoo Finance answered with an error (HTTP 503)");
     a.eq(loadFailReason("nodata", httpErr(404)), "Yahoo Finance has no data for this symbol");
     a.eq(loadFailReason("nodata", httpErr(404), { symbolChanged: false }), "Yahoo Finance has no data for this interval and range");
@@ -87,7 +87,7 @@ export default function(t){
     a.ok(loadFailReason("nodata", e422).startsWith("1m data not available for startTime=1 and endTime=2"), "in Yahoo's words");
     a.eq(loadFailReason("nodata", Object.assign(new Error("x"), { noData: true, description: "Data doesn't exist" })), "data doesn't exist", "a 200 with chart.error: Yahoo's words");
     a.eq(loadFailReason("nodata", Object.assign(new Error("x"), { noData: true, noBars: true })), "Yahoo Finance has no bars for this interval and range");
-    a.eq(loadFailReason("invalid", httpErr(400)), "it is not a symbol ChartDesk can look up");
+    a.eq(loadFailReason("invalid", httpErr(400)), "it is not a symbol Chartbook can look up");
     a.eq(loadFailReason("other", new Error("Unexpected token")), "Unexpected token");
     a.eq(yahooWords("  Data doesn't exist for startDate = 1, endDate = 2.  "), "data doesn't exist for startDate = 1, endDate = 2");
     a.eq(yahooWords("x".repeat(200)).length, 120, "kept short"); a.eq(yahooWords(null), "");
@@ -129,7 +129,7 @@ export default function(t){
     a.eq(failPane("server", { posix: true }).how, SERVER_DOWN.howPosix);
     a.eq(failPane("server", { checked: "10:15:03 AM" }).status, "Still not running (checked 10:15:03 AM). Trying again every few seconds.");
     const u = failPane("upstream", { e: httpErr(502, { code: "upstream_unreachable" }) });
-    a.eq(u.title, "ChartDesk can't reach Yahoo Finance"); a.ok(/internet connection/.test(u.lines[0]), u.lines[0]);
+    a.eq(u.title, "Chartbook can't reach Yahoo Finance"); a.ok(/internet connection/.test(u.lines[0]), u.lines[0]);
     a.eq(u.status, RETRY_HINT, "the scheduler retries it by itself"); a.eq(u.how, null);
     a.eq(failPane("upstream", { e: timeoutErr() }).title, "Yahoo Finance isn't answering");
     a.ok(/HTTP 503/.test(failPane("upstream", { e: httpErr(503) }).lines[0]));

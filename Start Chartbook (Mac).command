@@ -1,28 +1,28 @@
 #!/bin/sh
-# Start ChartDesk (Mac).command - start ChartDesk on a Mac. The sure way ("How to start on Mac.txt"):
+# Start Chartbook (Mac).command - start Chartbook on a Mac. The sure way ("How to start on Mac.txt"):
 # open Terminal, type  sh  and a space, drag this file into the window, press Return.
 #
 # A double-click in Finder works too while the file keeps its "runnable" mark (Google Drive, email
 # and Windows zips often remove it): macOS opens a file ending in .command in Terminal and runs it.
-# Either way, this starts ChartDesk's small
-# local server when it is not already running, opens ChartDesk in its own window (Google Chrome or
+# Either way, this starts Chartbook's small
+# local server when it is not already running, opens Chartbook in its own window (Google Chrome or
 # Microsoft Edge with no address bar; otherwise your default browser) and ends. The server keeps
 # running in the background (its messages go to userdata/server.log), so the Terminal window may be
-# closed. Opening this again only opens another ChartDesk window.
+# closed. Opening this again only opens another Chartbook window.
 #
 # The first time, macOS may refuse to open a file that came from the internet or another computer:
 # right-click (or Control-click) it, choose Open, then Open again. After that a double-click works.
-# Inside ChartDesk, "Get the desktop app" then adds ChartDesk to your Applications folder, so it can
-# start from there too (Cmd+Space, ChartDesk, Return).
+# Inside Chartbook, "Get the desktop app" then adds Chartbook to your Applications folder, so it can
+# start from there too (Cmd+Space, Chartbook, Return).
 #
-# ChartDesk needs Python 3.9 or newer (python3; the one from https://www.python.org/downloads/, with
+# Chartbook needs Python 3.9 or newer (python3; the one from https://www.python.org/downloads/, with
 # its "Install Certificates.command" run once). When there is none, this says where to get it and
-# stops (exit code 6). It also works from Terminal: sh "Start ChartDesk (Mac).command" [launcher options].
+# stops (exit code 6). It also works from Terminal: sh "Start Chartbook (Mac).command" [launcher options].
 
 PYTHON_URL="https://www.python.org/downloads/"
 here=$(cd "$(dirname "$0")" && pwd) || exit 1
 
-# Started as  sh "Start ChartDesk (Mac).command"  because Google Drive, email or Windows removed this file's
+# Started as  sh "Start Chartbook (Mac).command"  because Google Drive, email or Windows removed this file's
 # runnable mark: put the mark back, so a double-click can work next time (see "How to start on Mac.txt")
 [ -x "$0" ] || chmod +x "$0" 2>/dev/null || true
 
@@ -40,7 +40,7 @@ for name in python3 python; do
 done
 
 if [ -z "$py" ]; then
-  echo "ChartDesk needs Python 3.9 or newer, and none was found on this computer (python3)." >&2
+  echo "Chartbook needs Python 3.9 or newer, and none was found on this computer (python3)." >&2
   echo "Install it from $PYTHON_URL, then open this file again." >&2
   if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
     echo "On a Mac, after installing it, open Applications > Python 3.x and double-click" >&2
@@ -63,7 +63,7 @@ p = ssl.get_default_verify_paths()
 ok = (p.cafile and os.path.isfile(p.cafile)) or (p.capath and os.path.isdir(p.capath) and os.listdir(p.capath))
 sys.exit(0 if ok else 1)
 ' >/dev/null 2>&1; then
-    echo "Note: this Python cannot check web certificates yet, so ChartDesk would get no prices." >&2
+    echo "Note: this Python cannot check web certificates yet, so Chartbook would get no prices." >&2
     echo "Open Applications > Python 3.x and double-click \"Install Certificates.command\" once," >&2
     echo "then open this file again." >&2
   fi
@@ -73,6 +73,6 @@ cd "$here" || exit 1
 "$py" "$here/launch/launch.py" "$@"
 status=$?
 if [ "$status" -eq 0 ]; then
-  echo "ChartDesk is running. You can close this Terminal window."
+  echo "Chartbook is running. You can close this Terminal window."
 fi
 exit "$status"

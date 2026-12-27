@@ -56,7 +56,7 @@ export const EMPTY_STATES = Object.freeze({
                   action: "Show watchlist news" },
   // item 25: the Performance tab on a FRED series; the Macro tab with nothing to show
   perfFred:     { title: "No returns for a FRED series", text: "{sym} is a series of figures, not a price: it has no return, drawdown or beta." },
-  macro:        { title: "Macro data isn't available", text: "FRED (the St. Louis Fed), or ChartDesk's own server, did not answer; tried again in a minute.",
+  macro:        { title: "Macro data isn't available", text: "FRED (the St. Louis Fed), or Chartbook's own server, did not answer; tried again in a minute.",
                   action: "Try again" },
   // item 22: the Markets tab (js/markets.js): one of Yahoo's movers lists answered empty
   movers:       { title: "Nothing in {list} right now", text: "Yahoo Finance sent an empty list; it fills in again at the next refresh.",

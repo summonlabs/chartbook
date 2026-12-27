@@ -1,15 +1,15 @@
-/* ---------------- final audit, part STOP: "Stop ChartDesk" (the owner's request, 2026-12-01) ----------------
-   The words and the flow behind Settings > About's "Stop ChartDesk" and the palette command "Stop ChartDesk (shut
+/* ---------------- final audit, part STOP: "Stop Chartbook" (the owner's request, 2026-12-01) ----------------
+   The words and the flow behind Settings > About's "Stop Chartbook" and the palette command "Stop Chartbook (shut
    down its local server)"; js/stop.js paints them. Pure: no DOM, no timers of its own. The outside world (the
    server, the save, the other windows, the painter) is passed in, so tests/stop.test.js drives the whole flow.
    - The question says once what stopping means (charts, live prices and the alerts checked in open windows stop
-     until ChartDesk is started again; the data is saved) and how to start it again on THIS computer, from the
+     until Chartbook is started again; the data is saved) and how to start it again on THIS computer, from the
      server's own `platform` and `edition` (GET /api/health; this browser's guess only when the server did not
      say). Stop / Cancel.
    - Stop: the debounced save is sent first (sync.js flush, waited for at most FLUSH_WAIT_MS; a change still not
      saved then is said, and stays in this browser until the next start), then POST /api/shutdown. Its answer (or
      no answer at all: then it is not running anyway) turns the page AT ONCE into the "server isn't running"
-     guidance (load-model.js SERVER_DOWN's title and reconnect line, with the start words), and the other ChartDesk
+     guidance (load-model.js SERVER_DOWN's title and reconnect line, with the start words), and the other Chartbook
      windows of this browser are told (js/stop.js: a BroadcastChannel) and show the same at once; their own checks
      of /api/health then confirm it.
    - The owner-only background alert checker is a separate program the stop does not touch; the owner's question
@@ -21,26 +21,26 @@ import { isGuest } from "./welcome-model.js";
 export const STOP_ROUTE = "/api/shutdown";
 /** The BroadcastChannel the windows of this browser tell each other on (not sync.js's "chartdesk"). */
 export const STOP_CHANNEL = "chartdesk-server";
-export const STOP_LABEL = "Stop ChartDesk";
-export const STOP_COMMAND = "Stop ChartDesk (shut down its local server)";
+export const STOP_LABEL = "Stop Chartbook";
+export const STOP_COMMAND = "Stop Chartbook (shut down its local server)";
 /** The save is waited for at most this long before the stop is asked for. */
 export const FLUSH_WAIT_MS = 4000;
 export const PLATFORMS = Object.freeze(["windows", "macos", "linux"]);
 
-/** How to start ChartDesk again, per edition and platform: HTML (fixed text with <b> and <code>, never data). The
+/** How to start Chartbook again, per edition and platform: HTML (fixed text with <b> and <code>, never data). The
     owner's Windows words are the existing "server isn't running" guidance (load-model.js SERVER_DOWN,
     offline.html's), which the guest package's build rewrites to its own launchers; the guest's words are here, for
     a guest edition whose server said so. */
 export const START_WORDS = Object.freeze({
   owner: Object.freeze({
     windows: SERVER_DOWN.howWindows,
-    macos: "Open <b>ChartDesk</b> from your Applications folder or the Desktop, or start it from the ChartDesk folder: in Terminal, type <code>sh </code> and drag <code>Start ChartDesk (Mac).command</code> into the window.",
-    linux: "Open ChartDesk from its <b>desktop shortcut</b>, or start it from the ChartDesk folder: run <code>python3 launch/launch.py</code> there.",
+    macos: "Open <b>Chartbook</b> from your Applications folder or the Desktop, or start it from the Chartbook folder: in Terminal, type <code>sh </code> and drag <code>Start Chartbook (Mac).command</code> into the window.",
+    linux: "Open Chartbook from its <b>desktop shortcut</b>, or start it from the Chartbook folder: run <code>python3 launch/launch.py</code> there.",
   }),
   guest: Object.freeze({
-    windows: "Open ChartDesk from its <b>desktop shortcut</b>, or start it from the ChartDesk folder: double-click <code>Start ChartDesk (Windows).vbs</code>.",
-    macos: "Open <b>ChartDesk</b> from your Applications folder if you added it there, or start it from the ChartDesk folder: in Terminal, type <code>sh </code> and drag <code>Start ChartDesk (Mac).command</code> into the window.",
-    linux: "Open ChartDesk from its <b>desktop shortcut</b>, or start it from the ChartDesk folder: run <code>sh start.sh</code> there.",
+    windows: "Open Chartbook from its <b>desktop shortcut</b>, or start it from the Chartbook folder: double-click <code>Start Chartbook (Windows).vbs</code>.",
+    macos: "Open <b>Chartbook</b> from your Applications folder if you added it there, or start it from the Chartbook folder: in Terminal, type <code>sh </code> and drag <code>Start Chartbook (Mac).command</code> into the window.",
+    linux: "Open Chartbook from its <b>desktop shortcut</b>, or start it from the Chartbook folder: run <code>sh start.sh</code> there.",
   }),
 });
 
@@ -60,7 +60,7 @@ export function startWords(platform, edition = "owner"){
   return t[PLATFORMS.includes(platform) ? platform : "windows"];
 }
 const lowerFirst = s => s ? s[0].toLowerCase() + s.slice(1) : s;
-/** "To start it again, open ChartDesk from …" (HTML). */
+/** "To start it again, open Chartbook from …" (HTML). */
 export const startAgainHtml = (platform, edition) => "To start it again, " + lowerFirst(startWords(platform, edition));
 
 /** The question. `dirty`: this window has a change the data folder does not have yet (it is saved first);
@@ -68,22 +68,22 @@ export const startAgainHtml = (platform, edition) => "To start it again, " + low
     `status`: what is going on now; `busy`: the buttons are off (saving, stopping). */
 export function stopQuestion({ platform = null, edition = "owner", dirty = false, checker = false, error = "", status = "", busy = false } = {}){
   const lines = [
-    "This shuts down ChartDesk's local server on this computer. Until it is started again, charts, live prices and the alerts checked in open ChartDesk windows stop.",
+    "This shuts down Chartbook's local server on this computer. Until it is started again, charts, live prices and the alerts checked in open Chartbook windows stop.",
     dirty ? "Your data is saved: the latest change first." : "Your data is saved.",
   ];
   if(checker && edition !== "guest") lines.push("The background alert checker is a separate program: it keeps running.");
-  return { state: "ask", title: "Stop ChartDesk?", lines, how: startAgainHtml(platform, edition), note: "", error, status, busy,
+  return { state: "ask", title: "Stop Chartbook?", lines, how: startAgainHtml(platform, edition), note: "", error, status, busy,
            actions: [{ id: "stop", label: STOP_LABEL, primary: true, danger: true }, { id: "cancel", label: "Cancel" }] };
 }
 
 /** The page once it is stopped: the "server isn't running" guidance. `by`: "here" (this window stopped it),
-    "elsewhere" (another ChartDesk window did), "gone" (the stop got no answer: it is not running);
+    "elsewhere" (another Chartbook window did), "gone" (the stop got no answer: it is not running);
     `unsaved`: this window still has changes the data folder does not have. */
 export function stoppedPage({ platform = null, edition = "owner", by = "here", unsaved = false, status = "" } = {}){
-  const who = by === "elsewhere" ? "It was stopped from another ChartDesk window."
+  const who = by === "elsewhere" ? "It was stopped from another Chartbook window."
             : by === "gone" ? "It is not answering."
-            : "You stopped it with Stop ChartDesk.";
-  const data = unsaved ? "Changes this window could not save yet are kept in this browser and saved when ChartDesk starts again."
+            : "You stopped it with Stop Chartbook.";
+  const data = unsaved ? "Changes this window could not save yet are kept in this browser and saved when Chartbook starts again."
                        : "Your data is saved.";
   return { state: "stopped", title: SERVER_DOWN.title, lines: [`${who} ${data}`], how: startAgainHtml(platform, edition),
            note: SERVER_DOWN.reconnect, error: "", status, busy: false, actions: [{ id: "retry", label: "Retry", primary: true }] };
@@ -93,7 +93,7 @@ export function stoppedPage({ platform = null, edition = "owner", by = "here", u
 export function stopRefusal(r){
   const d = r && r.data;
   const why = d && (d.detail || d.error);
-  return `ChartDesk did not stop (HTTP ${r ? r.status : "?"}${why ? `: ${why}` : ""}).`;
+  return `Chartbook did not stop (HTTP ${r ? r.status : "?"}${why ? `: ${why}` : ""}).`;
 }
 
 /** The flow. deps (all optional but `paint`):
@@ -102,7 +102,7 @@ export function stopRefusal(r){
       flush()   -> Promise: the debounced save, sent now (sync.js flush)
       dirty()   -> true while this window has changes the data folder does not have
       post()    -> Promise {status, data} of POST /api/shutdown; rejects when nothing answered
-      send(msg) tell the other ChartDesk windows of this browser
+      send(msg) tell the other Chartbook windows of this browser
       paint(view) show a view (stopQuestion / stoppedPage)
       checker() -> true when the owner's background alert checker ran within a day
       nav       {ua, platform}: this browser, for the guess when the server did not say
@@ -150,7 +150,7 @@ export function createStopFlow(deps = {}){
       try{ await Promise.race([Promise.resolve().then(() => d.flush()), d.wait(FLUSH_WAIT_MS)]); }catch{ /* said below */ }
       if(state !== "ask") return state === "stopped";            // another window stopped it meanwhile
       const unsaved = !!d.dirty();
-      show(ask({ status: "Stopping ChartDesk…", busy: true }));
+      show(ask({ status: "Stopping Chartbook…", busy: true }));
       let r = null;
       try{ r = await d.post(); }
       catch{
@@ -166,7 +166,7 @@ export function createStopFlow(deps = {}){
       try{ d.send({ type: "stopped", platform: info && info.platform || null, edition: info && info.edition || null }); }catch{}
       return true;
     },
-    /** Another ChartDesk window of this browser says it stopped the server: the same guidance, at once. */
+    /** Another Chartbook window of this browser says it stopped the server: the same guidance, at once. */
     receive(msg){
       if(!msg || msg.type !== "stopped" || state === "stopped") return false;
       merge({ ...(PLATFORMS.includes(msg.platform) ? { platform: msg.platform } : {}),

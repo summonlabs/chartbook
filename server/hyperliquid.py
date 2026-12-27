@@ -18,7 +18,7 @@
 # ratio. Bars before it are divided by the ratio (volume multiplied), as Yahoo's own stock bars are.
 #
 # Limits that come from Hyperliquid: only the latest 5000 candles of each interval exist (5m reaches back
-# about 17 days); older ones come from the minutes ChartDesk saved itself (server/hlhistory.py: the watchlists' perps).
+# about 17 days); older ones come from the minutes Chartbook saved itself (server/hlhistory.py: the watchlists' perps).
 # Intervals 2m, 90m, 5d and 3mo do not exist (400). Volume is in the base asset (contracts). Hyperliquid's own weeks run
 # Thursday to Thursday: W is built from its daily candles, Monday to Sunday.
 import calendar
@@ -121,7 +121,7 @@ class Hyperliquid:
         try:
             return json.loads(r.body)
         except ValueError:
-            raise UpstreamError("Hyperliquid sent a body ChartDesk cannot read") from None
+            raise UpstreamError("Hyperliquid sent a body Chartbook cannot read") from None
 
     def _cached(self, key, ttl, make):
         """make() -> python value; cached as JSON in the shared TTL cache (stale served on failure)."""
@@ -228,7 +228,7 @@ class Hyperliquid:
         upto = int(rows[0]["t"]) // 1000 if rows else end
         old = self.history.bars(coin, step, start, upto) if start < upto else []
         if chunk and len(old) + len(rows) < 2:
-            # an older chunk with nothing in it (ChartDesk was closed for longer): the saved bars before that hole
+            # an older chunk with nothing in it (Chartbook was closed for longer): the saved bars before that hole
             t = self.history.newest_before(coin, start)
             if t is not None:
                 old = self.history.bars(coin, step, t - step * 2000, t + step) + old

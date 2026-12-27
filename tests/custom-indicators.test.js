@@ -35,7 +35,7 @@ function same(a, got, want, label, tol = 1e-9){
 // Pine's built-ins as the scripts use them
 const smaP = (a, i, n) => { if(i < n - 1) return NA; let s = 0; for(let j = i - n + 1; j <= i; j++) s += a[j]; return s / n; };   // NaN in, NaN out
 const rmaP = (src, n) => { const out = []; for(let i = 0; i < src.length; i++) out[i] = na(out[i - 1]) ? smaP(src, i, n) : (src[i] + (n - 1) * out[i - 1]) / n; return out; };
-/** ChartDesk's EMA convention (the built-in EMA's): seeded with the first value, shown from the n-th; na skipped. */
+/** Chartbook's EMA convention (the built-in EMA's): seeded with the first value, shown from the n-th; na skipped. */
 const emaP = (src, n) => { const k = 2 / (n + 1), out = []; let e = NA, c = 0;
   for(let i = 0; i < src.length; i++){ if(!na(src[i])){ e = na(e) ? src[i] : src[i] * k + e * (1 - k); c++; } out[i] = c >= n ? e : NA; } return out; };
 const stdevP = (a, i, n) => { const m = smaP(a, i, n); if(na(m)) return NA; let q = 0; for(let j = i - n + 1; j <= i; j++) q += (a[j] - m) ** 2; return Math.sqrt(q / n); };
@@ -187,7 +187,7 @@ export default function(t){
 
   t.test("local: MACD Crossover equals HPotter's script: EMA 8 / 16, SMA 11 signal, the bar colour state", a => {
     const cs = walk(500), tr = track("hpmacd", cs, { f: 8, s: 16, sig: 11 }), ref = macdxPine(cs);
-    // the MACD is shown from the slow EMA's 16th bar, as ChartDesk's EMAs are
+    // the MACD is shown from the slow EMA's 16th bar, as Chartbook's EMAs are
     same(a, col(tr, "macd").slice(15), ref.macd.slice(15), "macd");
     same(a, col(tr, "signal"), ref.signal.map((v, i) => i < 15 + 10 ? NA : v), "signal");
     const pos = col(tr, "pos");

@@ -8,7 +8,7 @@
    region's text changes). announceSoon(key, text) waits until `key` has been quiet for `ms`, so
    a burst (an arrow key held down the watchlist) speaks only the last view.
    Two different texts within MERGE_MS are joined, not replaced: a polite region read once for the
-   later text would lose the first (seen live: the full pane's "ChartDesk's local server isn't
+   later text would lose the first (seen live: the full pane's "Chartbook's local server isn't
    running" was overwritten by the feed's "Data feed offline." a moment later). role="status" is
    aria-atomic, so the joined text is read whole. */
 import { $ } from "./dom.js";

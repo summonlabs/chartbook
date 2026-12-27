@@ -44,20 +44,20 @@ export function prepareFreshDoc(doc, { fresh = false, guest = false, defaultWatc
   return out;
 }
 
-/** The three steps (plan 52): what ChartDesk is and where its data comes from; optional keys
+/** The three steps (plan 52): what Chartbook is and where its data comes from; optional keys
     ("Skip, I'll do this later" is the primary button); the desktop app (item 53). */
 export const WELCOME_STEPS = Object.freeze([
-  { id: "about", title: "Welcome to ChartDesk",
-    lines: ["ChartDesk runs on this computer and saves your workspace here. Pick a starting point or continue setup.",
+  { id: "about", title: "Welcome to Chartbook",
+    lines: ["Chartbook runs on this computer and saves your workspace here. Pick a starting point or continue setup.",
             "Yahoo Finance’s unofficial feed can be delayed or unavailable. Crypto trades come from Coinbase and macro series come from FRED.",
-            "ChartDesk is not financial advice and is independent of Yahoo, Coinbase and TradingView."],
+            "Chartbook is not financial advice and is independent of Yahoo, Coinbase and TradingView."],
     primary: "Next", secondary: null },
   { id: "keys", title: "Optional keys",
-    lines: ["ChartDesk works without any keys. Keys you add stay in a file on this computer and are only sent to the service they belong to.",
+    lines: ["Chartbook works without any keys. Keys you add stay in a file on this computer and are only sent to the service they belong to.",
             "A Telegram bot can send alerts to your phone. A FRED key enables the API for macro charts and the dashboard. You can add either in Settings > Keys & connections."],
     primary: "Skip, I'll do this later", secondary: "Back" },
   { id: "desktop", title: "Get the desktop app",
-    lines: ["ChartDesk can open in its own window like any other app, and starts its local server by itself."],
+    lines: ["Chartbook can open in its own window like any other app, and starts its local server by itself."],
     primary: "Done", secondary: "Back" },
 ]);
 

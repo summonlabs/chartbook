@@ -138,7 +138,7 @@ export default function(t){
     a.eq(d.settings.scheme, "green-red");
     // first run: the system's light/dark; the caller (main.js) saves it, so it is no longer a first run
     a.eq(stateFromDoc(d, { prefers: "light" }).theme, "light"); a.eq(stateFromDoc(d, { prefers: "dark" }).theme, "dark");
-    a.eq(stateFromDoc(d).theme, "dark", "no preference given: dark");
+    a.eq(stateFromDoc(d).theme, "walnut", "no preference given: the default");
     const st = { ...stateFromDoc(d, { prefers: "light" }) };
     writeStateToDoc(d, st, ["theme"]);
     a.eq(d.settings.theme, "light", "saved");
@@ -151,7 +151,7 @@ export default function(t){
       a.eq(back.theme + "/" + back.scheme, theme + "/" + scheme, "round trip");
     }
     const odd = normalizeDoc({ schema: 2, settings: { theme: "sepia", scheme: "rainbow" } });
-    a.eq(stateFromDoc(odd, { prefers: "light" }).theme, "dark", "an unknown saved theme is dark, not the system's");
+    a.eq(stateFromDoc(odd, { prefers: "light" }).theme, "walnut", "an unknown saved theme is the default, not the system's");
     a.eq(stateFromDoc(odd).scheme, "green-red");
     a.eq(odd.settings.theme, "sepia", "the document itself keeps what it holds");
     // a document saved before item 42 (theme always set, no scheme) keeps its theme
@@ -247,7 +247,7 @@ export default function(t){
   t.test("checkBackup: validation errors, keys, summary", a => {
     a.ok(!checkBackup(null).ok); a.ok(!checkBackup([]).ok);
     a.ok(/no schema/.test(checkBackup({ watchlists: [] }).error));
-    a.ok(/newer ChartDesk/.test(checkBackup({ schema: 3 }).error));
+    a.ok(/newer Chartbook/.test(checkBackup({ schema: 3 }).error));
     a.ok(!checkBackup({ schema: 1 }).ok); a.ok(!checkBackup({ schema: "2" }).ok);
     a.ok(/watchlists/.test(checkBackup({ schema: 2, watchlists: {} }).error));
     a.ok(/settings/.test(checkBackup({ schema: 2, settings: [] }).error));
@@ -277,8 +277,8 @@ export default function(t){
     a.eq(JSON.stringify(normalizeDoc(back.doc)), JSON.stringify(back.doc));
   });
   t.test("backup file names use the local date", a => {
-    a.eq(backupFileName(new Date(2026, 10, 4, 23, 59)), "chartdesk-backup-2026-11-04.json");
-    a.eq(backupFileName(new Date(2026, 0, 31), true), "chartdesk-backup-2026-01-31-with-keys.json");
+    a.eq(backupFileName(new Date(2026, 10, 4, 23, 59)), "chartbook-backup-2026-11-04.json");
+    a.eq(backupFileName(new Date(2026, 0, 31), true), "chartbook-backup-2026-01-31-with-keys.json");
   });
   t.test("sidebarOrder round-trips and optStrategies merge per strategy across windows", a => {
     const d = defaultDoc();

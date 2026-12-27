@@ -42,11 +42,11 @@
      its symbol's chart (chart.js setAlerts), dragged to change the level; never a drawing.
    - Item 33: reminders (kind `date`: the Calendar tab's "one day before", or any day) read only the
      computer's clock: evaluated by the same tab on its 15 s check, shown or hidden, in Manual
-     polling too, and when a tab starts or takes over, so one whose time passed while ChartDesk was
+     polling too, and when a tab starts or takes over, so one whose time passed while Chartbook was
      closed fires then. They ask no quote and leave the per-symbol "newest data seen" alone.
    - The Alerts sidebar tab (order 60): the active alerts (on / off, edit, delete with Undo) and
-     the history; "Alerts are checked only while ChartDesk is open in a browser tab".
-   - Item 31: a background checker may check them while ChartDesk is closed (the owner's edition),
+     the history; "Alerts are checked only while Chartbook is open in a browser tab".
+   - Item 31: a background checker may check them while Chartbook is closed (the owner's edition),
      from the same data folder. The two take turns (alerts-model.js CHECKER): the evaluating tab
      tells the data folder it is watching at least every 45 s, shown or hidden (POST
      /api/userdata/alerts-heartbeat on the 15 s check), and after a gap (it just took over, was
@@ -525,14 +525,14 @@ function beat(){
   else if(step === "renew") renew(prices);
 }
 /** Final audit STOP: did the background alert checker run within a day, as this tab last heard (never in the guest
-    edition)? "Stop ChartDesk" then says that it is a separate program and keeps running. */
+    edition)? "Stop Chartbook" then says that it is a separate program and keeps running. */
 export const backgroundCheckerKnown = () => !isGuest(serverInfo()) && !!knownChecker(cover.checker, Date.now());
 /** Where the alerts are checked, in one sentence (a checker that ran within a day is named). */
 function checkedWords(){
   const ck = isGuest(serverInfo()) ? null : knownChecker(cover.checker, Date.now());   // item 52: no checker in the guest edition
-  return ck ? "Alerts are checked while ChartDesk is open in a browser tab, and by the background alert checker while it is closed (its last run: "
+  return ck ? "Alerts are checked while Chartbook is open in a browser tab, and by the background alert checker while it is closed (its last run: "
               + new Date(ck.lastRun).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + ")."
-            : "Alerts are checked only while ChartDesk is open in a browser tab.";
+            : "Alerts are checked only while Chartbook is open in a browser tab.";
 }
 
 /* ---------------- evaluation ---------------- */
@@ -644,7 +644,7 @@ async function sendTelegram(entries, { test = false } = {}){
     const r = await storeApi("POST", TG_ROUTE, { body: JSON.stringify({ text }), timeout: 15000 });
     if(r.status === 200 && r.data?.ok === true){ alertStats.telegramSent++; if(test) toast("Telegram: the test alert was sent", 4000, { id: "alert-telegram" }); return true; }
     why = r.data?.detail || r.data?.error || "HTTP " + r.status;
-  }catch{ why = "the ChartDesk server is not answering"; }
+  }catch{ why = "the Chartbook server is not answering"; }
   alertStats.telegramFailed++;
   toast(`Telegram: ${test ? "the test alert" : "the alert"} was not sent (${why})`, 7000, { id: "alert-telegram" });
   return false;
@@ -668,8 +668,8 @@ const notifyOk = () => typeof Notification === "function" && Notification.permis
 function notify(e){
   if(!pref("alertNotify") || !notifyOk()) return;
   try{
-    const n = new Notification(`ChartDesk alert: ${e.symbol}`, { body: e.text + (e.note ? `\n${e.note}` : ""), tag: "cd-alert-" + e.alertId + "-" + e.at,
-                                                                icon: "icons/chartdesk-192.png" });
+    const n = new Notification(`Chartbook alert: ${e.symbol}`, { body: e.text + (e.note ? `\n${e.note}` : ""), tag: "cd-alert-" + e.alertId + "-" + e.at,
+                                                                icon: "icons/chartbook-192.png" });
     n.onclick = () => { try{ window.focus(); }catch{} if(K(am().symbol) !== K(e.symbol)) setSymbol(e.symbol); showChartView(); n.close(); };
     alertStats.notified++;
   }catch(err){ /* a browser that refuses page notifications (some need a service worker): the toast stays */ }
@@ -753,7 +753,7 @@ function flashTitle(text){
   if(flashTimer) return;
   const flip = () => {
     if(looked()){ stopFlash(); return; }
-    if(document.title === flashText) document.title = baseTitle || "ChartDesk";
+    if(document.title === flashText) document.title = baseTitle || "Chartbook";
     else { baseTitle = document.title; document.title = flashText; }
   };
   flip();
@@ -762,13 +762,13 @@ function flashTitle(text){
 function stopFlash(){
   if(!flashTimer) return;
   clearInterval(flashTimer); flashTimer = null;
-  if(document.title === flashText) document.title = baseTitle || "ChartDesk";
+  if(document.title === flashText) document.title = baseTitle || "Chartbook";
 }
 /** Settings > Alerts: one of each, as a real firing would (its toast, beep, notification, flash in 3 s). */
 export function testAlert(){
   askNotifyPermission();
   unlockAudio();
-  const e = { at: Date.now(), alertId: "test", symbol: chartSym() || "TEST", kind: "price", text: `Test alert for ${chartSym() || "ChartDesk"}: this is how an alert arrives`, note: "" };
+  const e = { at: Date.now(), alertId: "test", symbol: chartSym() || "TEST", kind: "price", text: `Test alert for ${chartSym() || "Chartbook"}: this is how an alert arrives`, note: "" };
   showFiredToast(e);
   announce(`Alert: ${e.text}`);
   beep();
@@ -1204,7 +1204,7 @@ export function openAlertDialog({ symbol = null, kind = "price", level = null, a
   const fLine = field(grid, { id: "drawing", label: "Drawn line", input: lineSel, hint: "A horizontal or trend line drawn on this symbol's chart (a trend line is followed beyond its ends)" });
   const dayIn = el("input", "pfo-in"); dayIn.type = "date"; dayIn.min = clockAt().today;       // item 33
   const fDay = field(grid, { id: "day", label: "Day", input: dayIn,
-    hint: `At ${clockWords(ALERT_RULES.kinds.date.fromMin)} on that day by this computer's clock, or when ChartDesk is next opened` });
+    hint: `At ${clockWords(ALERT_RULES.kinds.date.fromMin)} on that day by this computer's clock, or when Chartbook is next opened` });
   const repSel = selectIn(REPEATS.map(r => [r.id, r.label])); repSel.value = a0.repeat;
   const fRep = field(grid, { id: "repeat", label: "How often", input: repSel });
   const cd = textIn("numeric"); cd.value = String(a0.cooldownMin);
@@ -1470,7 +1470,7 @@ function paint(){
   if(isTabShown("alerts")) askChecker();
   const manual = pref("polling") === "manual";
   setText(dom.note, checkedWords()
-    + (leader ? " This tab checks them." : " Another ChartDesk tab checks them and plays the sound.")
+    + (leader ? " This tab checks them." : " Another Chartbook tab checks them and plays the sound.")
     + (manual ? " Polling is Manual (Settings > Data): they are checked only when prices are fetched." : ""));
   // the notification permission
   const showPerm = typeof Notification === "function" && pref("alertNotify") && Notification.permission !== "granted" && list.length > 0;
@@ -1539,7 +1539,7 @@ function paint(){
 /* ---------------- Settings > Alerts ---------------- */
 function registerSettings(){
   registerSettingsSection({ id: "alerts", label: "Alerts", order: 40,
-    intro: "How a fired alert reaches you. One ChartDesk tab checks them and plays the sound; the Alerts tab says when they are checked.",
+    intro: "How a fired alert reaches you. One Chartbook tab checks them and plays the sound; the Alerts tab says when they are checked.",
     onShow: () => { readKeyProviders().then(() => refreshSettings()); } });     // item 52: is Telegram set?
   registerSetting({ section: "alerts", id: "sound", order: 10, label: "Sound", kind: "toggle",
     hint: "A short beep made by the browser (no sound file). It plays once you have clicked or typed in the page since it was opened",
@@ -1547,7 +1547,7 @@ function registerSettings(){
   registerSetting({ section: "alerts", id: "alertVolume", order: 20, label: "Volume", kind: "number", min: LIMITS.alertVolume[0], max: LIMITS.alertVolume[1], step: 5, unit: "%",
     enabled: () => !!pref("sound"), get: () => pref("alertVolume"), set: v => setPref("alertVolume", v), defaultValue: PREF_DEFAULTS.alertVolume });
   registerSetting({ section: "alerts", id: "alertNotify", order: 30, label: "Desktop notifications", kind: "toggle",
-    hint: () => typeof Notification === "function" && Notification.permission === "default" ? "One from the browser for each alert, also while ChartDesk is in the background" : permissionWords(),
+    hint: () => typeof Notification === "function" && Notification.permission === "default" ? "One from the browser for each alert, also while Chartbook is in the background" : permissionWords(),
     get: () => !!pref("alertNotify"), set: v => { setPref("alertNotify", !!v); if(v) askNotifyPermission(); }, defaultValue: PREF_DEFAULTS.alertNotify });
   registerSetting({ section: "alerts", id: "alertPermission", order: 35, label: "Browser permission", kind: "action", action: "Allow notifications",
     hint: () => permissionWords(), visible: () => typeof Notification === "function" && Notification.permission === "default",

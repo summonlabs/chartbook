@@ -16,7 +16,7 @@
    - The slide is a 160 ms transform (none with prefers-reduced-motion).
    - Final audit A5: what it covers is out of reach while it is covered (a Tab stop is never wholly hidden under it, a
      covered link is no pointer target): a pane, a splitter or a Tab stop of the chart area wholly under the drawer is
-     inert, and a chart's corner mark (final audit A9: the ChartDesk mark, chart.js updateMark; was the library's
+     inert, and a chart's corner mark (final audit A9: the Chartbook mark, chart.js updateMark; was the library's
      TradingView logo) is hidden while its middle is under the drawer, through its pane's class `mark-under` (app.css:
      the view moves the mark between panes, so the class is the pane's). Measured when the
      drawer opens or is resized and, while it is open, whenever the chart area or a pane in it changes size (panes

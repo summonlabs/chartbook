@@ -1,5 +1,5 @@
 /* ---------------- item 52: the first-run welcome ----------------
-   Three short steps (js/welcome-model.js WELCOME_STEPS): what ChartDesk is and where its data comes
+   Three short steps (js/welcome-model.js WELCOME_STEPS): what Chartbook is and where its data comes
    from; optional keys (item 10's key cards, settings.js mountKeyCards, with "Skip, I'll do this
    later" as the primary button); the desktop app (item 53's choices, desktop.js
    renderDesktopChoices). It NEVER blocks the app: a panel in the corner (a bottom sheet on a phone),
@@ -138,7 +138,7 @@ function quickStart(){
     el("button", {type:"button", class:"wel-route", onclick:() => { closeWelcome(); open(); }},
       el("span",{},el("strong",{},label),el("span",{},description)),
       el("span",{"aria-hidden":"true"},"→"));
-  return el("div",{class:"wel-routes",role:"group","aria-label":"Start using ChartDesk"},
+  return el("div",{class:"wel-routes",role:"group","aria-label":"Start using Chartbook"},
     route("Find a symbol","Search by name, ticker or @ for a local match", () => runCommand("search.open")),
     route("Screen your watchlist","Filter symbols and compare them in a heatmap",openWatchTable),
     route("Explore data","Inspect chart values, saved history or a CSV file", () => runCommand("data.explore")));

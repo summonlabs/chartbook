@@ -215,11 +215,11 @@ def localhost_move_page(port, path):
     target = html.escape(canonical_url(port, path), quote=True)
     origin = server_origin(port)
     script_hash = base64.b64encode(hashlib.sha256(MOVE_SCRIPT.encode("utf-8")).digest()).decode()
-    body = ("<!doctype html><html><head><meta charset=\"utf-8\"><title>ChartDesk</title>"
-            f"<link rel=\"icon\" href=\"{origin}/icons/chartdesk.svg\" type=\"image/svg+xml\">"
+    body = ("<!doctype html><html><head><meta charset=\"utf-8\"><title>Chartbook</title>"
+            f"<link rel=\"icon\" href=\"{origin}/icons/chartbook.svg\" type=\"image/svg+xml\">"
             f"<noscript><meta http-equiv=\"refresh\" content=\"0;url={target}\"></noscript>"
             f"<script>{MOVE_SCRIPT}</script></head>"
-            f"<body><img src=\"{origin}/icons/chartdesk.svg\" alt=\"\" width=\"32\" height=\"32\"> "
-            f"Opening <a href=\"{target}\">ChartDesk</a>…</body></html>").encode("utf-8")
+            f"<body><img src=\"{origin}/icons/chartbook.svg\" alt=\"\" width=\"32\" height=\"32\"> "
+            f"Opening <a href=\"{target}\">Chartbook</a>…</body></html>").encode("utf-8")
     csp = f"default-src 'none'; img-src {origin}; script-src 'sha256-{script_hash}'; base-uri 'none'"
     return body, csp

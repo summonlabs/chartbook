@@ -1,16 +1,16 @@
-' ChartDesk.vbs - start ChartDesk with no console window (plan item 11).
+' Chartbook.vbs - start Chartbook with no console window (plan item 11).
 '
-' Double-click it. It finds Python, then runs launch\launch.py hidden: that starts the ChartDesk
+' Double-click it. It finds Python, then runs launch\launch.py hidden: that starts the Chartbook
 ' server if it is not already running and opens the app (errors appear in a message box).
-' ChartDesk.bat does the same in a visible console window, for troubleshooting.
+' Chartbook.bat does the same in a visible console window, for troubleshooting.
 '
 ' Optional arguments, passed on to launch.py (a double-click uses the defaults):
 '   --port N          port (default 8086)
-'   --userdata DIR    data folder (default: userdata\ in the ChartDesk folder)
+'   --userdata DIR    data folder (default: userdata\ in the Chartbook folder)
 '   --dry-run         start the server if needed, then print what would be opened instead of
 '                     opening it (alias --no-browser). Run it with cscript so the output has
 '                     somewhere to go:
-'                       cscript //nologo launch\ChartDesk.vbs --dry-run --port 8186 --userdata C:\scratch
+'                       cscript //nologo launch\Chartbook.vbs --dry-run --port 8186 --userdata C:\scratch
 '   --server-only     start the server if needed and open nothing (for a Startup-folder shortcut)
 '   --which-python    only say which Python would be used, then stop (exit 6 when none)
 '
@@ -48,7 +48,7 @@ Sub Say(text)
   If isConsole Then
     WScript.StdErr.WriteLine text
   Else
-    MsgBox text, vbExclamation, "ChartDesk"
+    MsgBox text, vbExclamation, "Chartbook"
   End If
 End Sub
 
@@ -256,7 +256,7 @@ End Function
 Dim i, a, dryRun, extra, cmd, ex, line, outText, errText
 
 If Not fso.FileExists(launcher) Then
-  Say "ChartDesk's launcher is missing: " & launcher & vbCrLf & "Copy the whole ChartDesk folder again."
+  Say "Chartbook's launcher is missing: " & launcher & vbCrLf & "Copy the whole Chartbook folder again."
   WScript.Quit 1
 End If
 
@@ -275,9 +275,9 @@ For i = 0 To WScript.Arguments.Count - 1
 Next
 
 If Not FindPython() Then
-  Say "ChartDesk needs Python 3.9 or newer, and none was found on this computer." & vbCrLf & vbCrLf & _
+  Say "Chartbook needs Python 3.9 or newer, and none was found on this computer." & vbCrLf & vbCrLf & _
       "Install it from https://www.python.org/downloads/ (tick ""Add python.exe to PATH"" in the " & _
-      "installer), then start ChartDesk again."
+      "installer), then start Chartbook again."
   WScript.Quit 6
 End If
 
@@ -285,7 +285,7 @@ If whichOnly Then
   If isConsole Then
     WScript.StdOut.WriteLine "PYTHON " & pyExe & pyArgs & "  (" & pyHow & ")"
   Else
-    MsgBox "PYTHON " & pyExe & pyArgs & "  (" & pyHow & ")", vbInformation, "ChartDesk"
+    MsgBox "PYTHON " & pyExe & pyArgs & "  (" & pyHow & ")", vbInformation, "Chartbook"
   End If
   WScript.Quit 0
 End If
@@ -320,6 +320,6 @@ If isConsole Then
   If errText <> "" Then WScript.StdErr.Write errText
 Else
   MsgBox "PYTHON " & pyExe & pyArgs & "  (" & pyHow & ")" & vbCrLf & outText & errText, _
-         vbInformation, "ChartDesk (dry run)"
+         vbInformation, "Chartbook (dry run)"
 End If
 WScript.Quit ex.ExitCode

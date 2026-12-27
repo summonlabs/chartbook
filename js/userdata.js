@@ -8,7 +8,7 @@
                   in state.prefs: watermark, grid, candleWicks, candleBorders, thousands, openWith,
                   rightOffset, crosshair, scaleTop, scaleBottom, plus polling / defaultInterval /
                   defaultRange, see prefs.js)
-                  Item 42: theme "dark" | "light" | "midnight" | "gold", or null = never chosen
+                  Item 42: theme "walnut" | "dark" | "light" | "midnight" | "gold", or null = never chosen
                   (a first run: the operating system's light/dark preference is taken and saved);
                   scheme "green-red" | "blue-orange" | "mono" (up/down colours).
      view        {symbol, interval, range, type, scaleLog, scalePct, scaleIdx, scaleInvert, scaleLock
@@ -56,7 +56,7 @@
    is kept as a backup file, unless it is identical or just the defaults. */
 import { migrateDrawings, drawSeqOf } from "./drawing-store.js";
 import { DEFAULT_WATCH, INTERVALS, IV_DEFAULT_RANGE, DAILY_INTERVALS, viewOnScreen } from "./state.js";
-import { normTheme, normScheme, DEFAULT_SCHEME } from "./theme.js";
+import { normTheme, normScheme, DEFAULT_SCHEME, DEFAULT_THEME } from "./theme.js";
 import { normTz } from "./timezone.js";
 import { clampSidebarWidth, cleanPaneHeight, cleanTabOrder } from "./layout-model.js";
 import { normDensity, normChangeStyle } from "./watch-model.js";
@@ -227,7 +227,7 @@ export function defaultDoc({ guest = false } = {}){
                 cryptoStream: true,
                 // item 37 (prefs.js): the drawing magnet, stay in drawing mode
                 drawMagnet: false, drawStay: false,
-                // local (prefs.js): ChartDesk.exe stays in the tray when its window is closed
+                // local (prefs.js): Chartbook.exe stays in the tray when its window is closed
                 closeToTray: false },
     view: { symbol: "SPY", interval: "1d", range: "1y", type: "candles", scaleLog: false, scalePct: false,
             scaleIdx: false, scaleInvert: false, scaleLock: false,          // item 38
@@ -368,9 +368,9 @@ export function setFlatSymbols(list, symbols){
 
 /** The fields js/state.js holds, read from a document (values the current UI cannot show fall back
     to its defaults; the document itself keeps them). Item 42: a theme never chosen (null, the
-    first run) is `prefers` (the operating system's "light" | "dark"; main.js then saves it, so the
-    user's choice wins from then on); an unknown one is "dark". */
-export function stateFromDoc(doc, { prefers = "dark" } = {}){
+    first run) is `prefers` (the operating system's "light", else the default; main.js then saves it, so the
+    user's choice wins from then on); an unknown one is the default. */
+export function stateFromDoc(doc, { prefers = DEFAULT_THEME } = {}){
   const v = doc.view || {}, s = doc.settings || {};
   const interval = VIEW_INTERVALS.includes(v.interval) ? v.interval : "1d";
   const ind = {};
@@ -844,11 +844,11 @@ export function summaryOf(doc){
 /** Check a parsed backup file before anything is replaced.
     -> {ok: false, error} | {ok: true, doc (normalized), keys ({provider: {field: value}} | null), summary} */
 export function checkBackup(obj){
-  if(!isObj(obj)) return { ok: false, error: "This file is not a ChartDesk backup (it is not a JSON object)." };
-  if(obj.schema === undefined) return { ok: false, error: "This file is not a ChartDesk backup (it has no schema number)." };
+  if(!isObj(obj)) return { ok: false, error: "This file is not a Chartbook backup (it is not a JSON object)." };
+  if(obj.schema === undefined) return { ok: false, error: "This file is not a Chartbook backup (it has no schema number)." };
   if(typeof obj.schema !== "number" || !Number.isInteger(obj.schema))
-    return { ok: false, error: "This file is not a ChartDesk backup (its schema is not a number)." };
-  if(obj.schema > SCHEMA) return { ok: false, error: `This backup was made by a newer ChartDesk (schema ${obj.schema}); this version reads schema ${SCHEMA}.` };
+    return { ok: false, error: "This file is not a Chartbook backup (its schema is not a number)." };
+  if(obj.schema > SCHEMA) return { ok: false, error: `This backup was made by a newer Chartbook (schema ${obj.schema}); this version reads schema ${SCHEMA}.` };
   if(obj.schema !== SCHEMA) return { ok: false, error: `Schema ${obj.schema} backups cannot be imported (this version reads schema ${SCHEMA}).` };
   for(const [name, type] of Object.entries(SECTION_TYPES)){
     if(!(name in obj)) continue;
@@ -876,8 +876,8 @@ export function checkBackup(obj){
   return { ok: true, doc, keys, summary: summaryOf(doc) };
 }
 
-/** "chartdesk-backup-2026-11-14.json" (local date). */
+/** "chartbook-backup-2026-11-14.json" (local date). */
 export function backupFileName(date = new Date(), withKeys = false){
   const p = n => String(n).padStart(2, "0");
-  return `chartdesk-backup-${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}${withKeys ? "-with-keys" : ""}.json`;
+  return `chartbook-backup-${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}${withKeys ? "-with-keys" : ""}.json`;
 }

@@ -1,5 +1,15 @@
 # ChartDesk changelog
 
+## Chartbook (Summon Labs' fork of ChartDesk 2.1.0)
+
+- Renamed, with its own logo and the Walnut theme as the default.
+- Options Lab: builder, optimizer, flow and saved strategies, with American pricing.
+- Hyperliquid perpetuals, 1s and tick charts, overnight prices.
+- Encrypted access from a phone or another browser on the same network.
+- SEC statements and filings, company comparison, fair value, planning tools.
+- Opens on the last chart and prices at once.
+- Creating a desktop shortcut works again on a PC with a leftover LIB setting.
+
 ## 2.1.0 · Release candidate
 
 Changes since 2.0.0 (`6aa3d66`). See the [illustrated guide](docs/Whats-new-2.1.md) for a walkthrough and [upgrade steps](docs/Whats-new-2.1.md#upgrade-from-20).

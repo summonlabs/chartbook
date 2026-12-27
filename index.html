@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="walnut">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ChartDesk</title>
+<title>Chartbook</title>
 <script src="js/early-title.js"></script>
-<!-- item 11: install as an app (own window, taskbar icon). The favicon is icons/chartdesk.svg;
+<!-- item 11: install as an app (own window, taskbar icon). The favicon is icons/chartbook.svg;
      tools/make_icons.py renders the PNG/ICO sizes from it. theme-color follows the theme (toolbar.js).
      Final audit LOGO: that file is the owner's logo, and every logo on this page is it, through <img> (the top bar,
      the two cards' heads, each chart's corner mark: js/chart.js makeMark), so its gradient ids stay inside the image. -->
-<link rel="icon" href="icons/chartdesk.svg" type="image/svg+xml">
+<link rel="icon" href="icons/chartbook.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <!-- the dark theme's --surface-1, for the first paint only: toolbar.js followThemeColor keeps it on the token -->
-<meta name="theme-color" content="#1e222d">
+<meta name="theme-color" content="#1b1511">
 <!-- item 42: every colour is a token in css/tokens.css (one block per theme); app.css uses them -->
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/app.css">
@@ -33,9 +33,9 @@
   <!-- item 46: below 900 px the compact bar: symbol, the interval as a dropdown, the quote and "More"
        (#moreBtn; js/layout.js moves the chart and app groups into #moreSheet, and back) -->
   <div id="topbar" role="banner">
-    <span class="logo" role="img" aria-label="ChartDesk">
-      <img src="icons/chartdesk.svg" width="20" height="20" alt="">
-      <span class="logo-txt">ChartDesk</span>
+    <span class="logo" role="img" aria-label="Chartbook">
+      <img src="icons/chartbook.svg" width="20" height="20" alt="">
+      <span class="logo-txt">Chartbook</span>
     </span>
     <span class="tb-sep"></span>
     <div class="tb-group">
@@ -331,7 +331,7 @@
     <div id="errBox" role="region" aria-labelledby="errTitle">
       <div class="err-card">
         <div class="err-head">
-          <img src="icons/chartdesk.svg" width="26" height="26" alt="">
+          <img src="icons/chartbook.svg" width="26" height="26" alt="">
           <h2 id="errTitle">Couldn't load the chart</h2>
         </div>
         <p class="why" id="errWhy"></p>
@@ -578,20 +578,20 @@
   </div>
 </div>
 
-<!-- final audit STOP: "Stop ChartDesk" (js/stop.js): the question (Settings > About, the command palette), then at once
-     the "server isn't running" guidance (#errBox's / offline.html's card) with how to start ChartDesk again here -->
+<!-- final audit STOP: "Stop Chartbook" (js/stop.js): the question (Settings > About, the command palette), then at once
+     the "server isn't running" guidance (#errBox's / offline.html's card) with how to start Chartbook again here -->
 <div id="stopWrap" hidden>
   <div id="stopDlg" class="err-card" role="alertdialog" aria-modal="true" aria-labelledby="stopTitle" aria-describedby="stopWhy">
     <div class="err-head">
-      <img src="icons/chartdesk.svg" width="26" height="26" alt="">
-      <h2 id="stopTitle">Stop ChartDesk?</h2>
+      <img src="icons/chartbook.svg" width="26" height="26" alt="">
+      <h2 id="stopTitle">Stop Chartbook?</h2>
     </div>
     <div id="stopWhy"></div>
     <p class="why" id="stopHow"></p>
     <p class="why" id="stopNote" hidden></p>
     <p class="why stop-err" id="stopErr" role="alert" hidden></p>
     <div class="err-acts">
-      <button id="stopGo" class="btn danger primary" type="button">Stop ChartDesk</button>
+      <button id="stopGo" class="btn danger primary" type="button">Stop Chartbook</button>
       <button id="stopCancel" class="btn" type="button">Cancel</button>
       <button id="stopRetry" class="btn primary" type="button" hidden>Retry</button>
       <span id="stopState" role="status"></span>
@@ -603,7 +603,7 @@
      Fix round 1: under every layer the app opens (css/app.css), and inert with the page while a modal layer is open (js/modal.js) -->
 <div id="welWrap" hidden>
   <div id="welDlg" role="dialog" aria-modal="false" aria-labelledby="welTitle">
-    <div class="dlg-head"><h2 id="welTitle">Welcome to ChartDesk</h2><button id="welClose" class="dlg-x" type="button" aria-label="Close the welcome">✕</button></div>
+    <div class="dlg-head"><h2 id="welTitle">Welcome to Chartbook</h2><button id="welClose" class="dlg-x" type="button" aria-label="Close the welcome">✕</button></div>
     <ol id="welSteps" class="wel-steps" aria-label="Welcome steps"></ol>
     <div class="dlg-body" id="welBody"></div>
     <div class="wel-foot" id="welFoot"></div>

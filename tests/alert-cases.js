@@ -265,7 +265,7 @@ export const ALERT_CASES = [
       { reload: true, now: 4000, day: "2026-12-01", inputs: { today: "2026-12-01", minute: 481 }, fire: false, enabled: false, fireCount: 1 },
       { now: 5000, day: "2026-12-02", inputs: { today: "2026-12-02", minute: 0 }, fire: false, fireCount: 1 },
     ] },
-  { name: "a reminder whose time passed while ChartDesk was closed fires at the next start (never evaluated before, or last seen before its day)",
+  { name: "a reminder whose time passed while Chartbook was closed fires at the next start (never evaluated before, or last seen before its day)",
     alert: { id: "a38", symbol: "KO", kind: "date", params: { day: "2026-11-30" }, repeat: "once", zone: null },
     steps: [ { now: 1000, day: "2026-12-03", inputs: { today: "2026-12-03", minute: 10 }, fire: true, zone: "in", enabled: false } ] },
   { name: "a reminder that can repeat only once whatever its file says; without a day it is not measured",

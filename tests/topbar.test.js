@@ -8,7 +8,7 @@
    - userdata.js: settings.timezone, indicators[].hidden (only while on) and view.legendCollapsed
      are saved and read back;
    - chart.js (the fake library of chart.test.js): one corner mark (the main pane; a maximised pane
-     takes it; final audit A9: the ChartDesk mark, no chart shows the library's logo: tests/mark.test.js),
+     takes it; final audit A9: the Chartbook mark, no chart shows the library's logo: tests/mark.test.js),
      the time formatters (Exchange = the library's labels, UTC / Local = each bar's instant; the label
      cache is cleared when bar times change meaning), hidden indicators (series kept, not drawn;
      applyOptions only on a change), a maximised pane (time axis, corner mark, the column's data-max;
@@ -219,7 +219,7 @@ export default function(t){
     return { f, raf, m, h, v };
   }
 
-  t.test("chart: one corner mark, the main pane's, with RSI and MACD open (final audit A9: the ChartDesk mark; no chart shows the library's logo)", a => {
+  t.test("chart: one corner mark, the main pane's, with RSI and MACD open (final audit A9: the Chartbook mark; no chart shows the library's logo)", a => {
     const lwc = { CrosshairMode: { Normal: 0 }, LineStyle: { LargeDashed: 3 } };
     a.eq(createOptions(lwc, pal(), false).layout.attributionLogo, false, "final audit A9: off (4.2's default is on)");
     a.eq(createOptions(lwc, pal(), false, { logo: true }).layout.attributionLogo, false, "item 43's option is gone: nothing turns it on");

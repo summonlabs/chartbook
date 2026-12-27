@@ -209,10 +209,10 @@ class PureGuards(unittest.TestCase):
         self.assertNotIn('"><x>', text)                       # the request path is escaped
         self.assertIn("http://127.0.0.1:8186/?q=&quot;&gt;&lt;x&gt;", text)
         # the app's icon, from 127.0.0.1 only: a shortcut to the localhost address shows it
-        self.assertIn('<link rel="icon" href="http://127.0.0.1:8186/icons/chartdesk.svg" type="image/svg+xml">', text)
+        self.assertIn('<link rel="icon" href="http://127.0.0.1:8186/icons/chartbook.svg" type="image/svg+xml">', text)
         self.assertIn("img-src http://127.0.0.1:8186;", csp)
         self.assertTrue(csp.startswith("default-src 'none';"))
-        self.assertIn('<img src="http://127.0.0.1:8186/icons/chartdesk.svg"', text)    # the load waits for it
+        self.assertIn('<img src="http://127.0.0.1:8186/icons/chartbook.svg"', text)    # the load waits for it
 
 
 # ==== item 8: unit tests against an injected fake upstream (no sockets) =========================
@@ -1528,7 +1528,7 @@ class AppTests(unittest.TestCase):
                   "lastUpstreamMs", "upstreamCalls", "testMode"):
             self.assertIn(k, h)
         self.assertEqual((h["ok"], h["version"], h["edition"], h["http"]), (True, srv.VERSION, "owner", "fake"))
-        self.assertEqual(h["app"], "ChartDesk", "item 11's launcher tells ChartDesk from other programs by it")
+        self.assertEqual(h["app"], "Chartbook", "item 11's launcher tells Chartbook from other programs by it")
         for _ in range(100):                                  # the warm-up runs in the background
             if app.health()["crumb"]:
                 break
@@ -2675,7 +2675,7 @@ class LiveStore(unittest.TestCase):
         """Final audit A2 (the WinError 10053 flake of the test above): a request refused before its
         body is read (403 guard, 405, 413) must still deliver its answer when the body reaches the
         server after the request line and headers were read. Without the server's lingering close
-        (handler.py ChartDeskServer.shutdown_request) Windows resets the socket over the unread
+        (handler.py ChartbookServer.shutdown_request) Windows resets the socket over the unread
         body and the client loses the answer it has not read yet: every round here, not 3 in 60."""
         cases = [("PUT", "/api/userdata", b"{}", "", 403), ("POST", "/api/desktop-shortcut", b"{}", "", 403),
                  ("POST", "/api/quote", b"{}", "X-ChartDesk: 1\r\n", 405),
@@ -2854,7 +2854,7 @@ class LiveStore(unittest.TestCase):
         self.req("PUT", "/api/userdata", doc2(view={"symbol": "NVDA"}), {"If-Match": cur})
         r, b = self.req("GET", "/api/userdata/export")
         self.assertEqual(r.status, 200)
-        self.assertIn('attachment; filename="chartdesk-backup-', r.getheader("Content-Disposition"))
+        self.assertIn('attachment; filename="chartbook-backup-', r.getheader("Content-Disposition"))
         d = json.loads(b)
         self.assertEqual(d["view"]["symbol"], "NVDA")
         self.assertNotIn("keys", d)
@@ -2927,7 +2927,7 @@ class LiveStore(unittest.TestCase):
 
 @unittest.skipIf(SYSTEM_PROXY, "a configured HTTP proxy would intercept the 127.0.0.1 stub")
 class LiveShutdown(unittest.TestCase):
-    """Final audit STOP: POST /api/shutdown, the app's "Stop ChartDesk". Refused (403) from another
+    """Final audit STOP: POST /api/shutdown, the app's "Stop Chartbook". Refused (403) from another
     site or without the header, for every method; then POST only. It answers first, then stops:
     every later request 503, idle kept-alive connections closed, a request being answered
     finished, the port free within 2 s, and a real start-server.py process ends with exit code 0
@@ -2981,7 +2981,7 @@ class LiveShutdown(unittest.TestCase):
                     r, b = self.req(port, method, "/api/shutdown", h)
                     self.assertEqual(r.status, 403, (method, h, b))
                     if method != "HEAD":         # (a GET from another site meets the /api/ cross-site rule first)
-                        self.assertTrue(b"only the ChartDesk page may stop the server" in b
+                        self.assertTrue(b"only the Chartbook page may stop the server" in b
                                         or b"cross-site request refused" in b, b)
             # a cross-site form or link: no custom header possible, a site's Origin
             r, _ = self.req(port, "POST", "/api/shutdown", {"Origin": "https://evil.test",
@@ -3066,7 +3066,7 @@ class LiveShutdown(unittest.TestCase):
         d = json.loads(b)
         # this folder's own edition: "guest" when run inside the guest package (its edition.txt), else "owner"
         self.assertEqual((d["ok"], d["stopping"], d["app"], d["edition"]),
-                         (True, True, "ChartDesk", sapi.read_edition(ROOT)))
+                         (True, True, "Chartbook", sapi.read_edition(ROOT)))
         self.assertEqual(d["platform"], httpd.app.desktop.kind)
         self.assertTrue(httpd.stopping and httpd.stopped_from_app)
         # the idle connection is ended by the server (EOF), not left to its 60 s timeout
@@ -3169,7 +3169,7 @@ class LiveShutdown(unittest.TestCase):
                 self.assertEqual(code, 0, "exit code 0")
                 self.assertLess(time.monotonic() - t0, 3.0, "the process ended within 3 s")
                 out = p.stdout.read()
-                self.assertEqual(out.count("ChartDesk stopped from the app (Stop ChartDesk) at "), 1, out)
+                self.assertEqual(out.count("Chartbook stopped from the app (Stop Chartbook) at "), 1, out)
                 self.assertNotIn("Traceback", out)
             finally:
                 if p.poll() is None:
@@ -3465,7 +3465,7 @@ class LiveAccess(unittest.TestCase):
     def test_an_impostor_on_the_port_is_not_verified(self):
         class Fake(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                body = b'{"ok": true, "app": "ChartDesk", "proof": "00"}'
+                body = b'{"ok": true, "app": "Chartbook", "proof": "00"}'
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -3477,7 +3477,7 @@ class LiveAccess(unittest.TestCase):
         threading.Thread(target=fake.serve_forever, daemon=True).start()
         try:
             port = fake.server_address[1]
-            self.assertEqual(sprobe2.probe(port)[0], "chartdesk", "it does claim to be ChartDesk")
+            self.assertEqual(sprobe2.probe(port)[0], "chartdesk", "it does claim to be Chartbook")
             self.assertFalse(sprobe2.verify(port, self.token), "but cannot prove it")
         finally:
             fake.shutdown()

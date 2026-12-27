@@ -1,8 +1,8 @@
 /* ---------------- "Get the desktop app" (item 53) ----------------
-   ChartDesk opens as an ordinary browser tab. From inside it the user can make it a desktop app:
+   Chartbook opens as an ordinary browser tab. From inside it the user can make it a desktop app:
    1. Create desktop shortcut (recommended): POST /api/desktop-shortcut makes the local server put
-      a ChartDesk shortcut on the Desktop (and in the Start menu when ticked). It runs the hidden
-      launcher (launch/ChartDesk.vbs), which starts the server when it is not running and opens
+      a Chartbook shortcut on the Desktop (and in the Start menu when ticked). It runs the hidden
+      launcher (launch/Chartbook.vbs), which starts the server when it is not running and opens
       the app in its own Edge or Chrome window (--app=...?app=1). Remove shortcut undoes it.
    2. Install from the browser: the captured beforeinstallprompt event's prompt() (Chromium), or
       the exact menu path for the detected browser when there is no such event.
@@ -17,7 +17,7 @@
    renderDesktopChoices(host) builds both choices into any element (item 52's welcome step);
    openDesktopDialog() is what the top-bar button, Settings > About and the welcome flow call.
    On a Mac (final audit, part MAC; told by the server's GET answer, platform "macos") choice 1 is
-   "Add ChartDesk to Applications": the server makes ~/Applications/ChartDesk.app and a link to it
+   "Add Chartbook to Applications": the server makes ~/Applications/Chartbook.app and a link to it
    on the Desktop; its words, the first-open note and the Python 3 line come from
    desktop-logic.js shortcutCopy / pythonNote. Until the answer is in, the browser's own OS is
    the guess (so a Mac does not flash the Windows words). MAC fix round 1: the two ways in, the
@@ -56,7 +56,7 @@ export function initAppMode(){
   const ss = session();
   let flag = false;
   try{ flag = !!ss && ss.getItem(APP_SESSION_KEY) === "1"; }catch{}
-  const placed = new URLSearchParams(location.search).getAll("app").includes("placed");      // local: by ChartDesk.exe, before it was shown
+  const placed = new URLSearchParams(location.search).getAll("app").includes("placed");      // local: by Chartbook.exe, before it was shown
   const st = appWindowState({ search: location.search, sessionFlag: flag, standalone: standaloneNow() });
   if(st.remember){ try{ ss && ss.setItem(APP_SESSION_KEY, "1"); }catch{} }
   if(st.cleanSearch !== null){
@@ -112,8 +112,8 @@ function initWindowMemory(fresh, placed = false){
 }
 
 /* ---------------- local: close-with-app ----------------
-   Every ChartDesk page tells the server when it opens and when it goes away (POST /api/window).
-   A server started by ChartDesk.exe (--close-with-app) stops a few seconds after the last one
+   Every Chartbook page tells the server when it opens and when it goes away (POST /api/window).
+   A server started by Chartbook.exe (--close-with-app) stops a few seconds after the last one
    closed; any other server only takes note. Called from main.js once the page is unlocked. */
 const WINDOW_ROUTE = "/api/window";
 export function initWindowPresence(){
@@ -187,7 +187,7 @@ async function runInstallPrompt(btn){
   try{
     await e.prompt();
     const choice = await e.userChoice;
-    if(choice && choice.outcome === "dismissed") toast("Install cancelled. You can install ChartDesk later from the browser menu.", 5000);
+    if(choice && choice.outcome === "dismissed") toast("Install cancelled. You can install Chartbook later from the browser menu.", 5000);
   }catch(err){
     toast("The browser did not open its install dialog: " + (err && err.message || err), 6000);
   }
@@ -285,7 +285,7 @@ export function renderDesktopChoices(host){
   const menuLbl = el("label", { class: "set-chk", id: "deskStartMenuLbl" }, menuChk, el("span", {}, "Also add it to the Start menu"));
   const createBtn = el("button", { class: "btn primary", id: "deskCreate", type: "button", onclick: () => createShortcut(createBtn, menuChk.checked, result, removeBtn) }, copy.create);
   const removeBtn = el("button", { class: "btn danger", id: "deskRemove", type: "button", hidden: true, onclick: () => removeShortcut(removeBtn, result, createBtn) }, copy.remove);
-  const installBtn = el("button", { class: "btn", id: "deskInstallBtn", type: "button", hidden: true, onclick: () => runInstallPrompt(installBtn) }, "Install ChartDesk");
+  const installBtn = el("button", { class: "btn", id: "deskInstallBtn", type: "button", hidden: true, onclick: () => runInstallPrompt(installBtn) }, "Install Chartbook");
   const help = el("p", { class: "set-note", id: "deskInstallHelp" });
   const intro = el("p", { class: "set-note", id: "deskIntro" });
   const title = el("b", { id: "deskShortcutTitle" });
@@ -373,7 +373,7 @@ async function loadStatus(createBtn, removeBtn, menuChk, menuLbl, result){
   repaint();                             // the platform's words (macOS: Applications), the Python line
   createBtn.disabled = !lastStatus.supported;
   if(!lastStatus.supported){
-    result.textContent = "ChartDesk cannot make shortcuts on this system. Use Install from the browser below.";
+    result.textContent = "Chartbook cannot make shortcuts on this system. Use Install from the browser below.";
     menuLbl.hidden = true;
     return;
   }
@@ -427,7 +427,7 @@ async function removeShortcut(btn, result, createBtn){
     return;
   }
   result.textContent = removedText(res.data, lastStatus && lastStatus.startMenuLabel);
-  // a 200 means every shortcut ChartDesk made is gone; `kept` lists only files it did not make,
+  // a 200 means every shortcut Chartbook made is gone; `kept` lists only files it did not make,
   // which this button can never remove, so it goes away either way
   btn.hidden = true;
   const copy = copyNow();

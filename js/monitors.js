@@ -18,7 +18,7 @@ const LOOK_MS = 250, SETTLE_MS = 400;
 let now = null, pending = null, timer = null, applying = false;
 
 const storage = () => { try{ return window.localStorage; }catch{ return null; } };
-/** Read anew each time: another ChartDesk window keeps its own monitor's there too. */
+/** Read anew each time: another Chartbook window keeps its own monitor's there too. */
 function read(){ try{ return cleanMonitors(JSON.parse(storage()?.getItem(MONITORS_KEY) || "null")); }catch{ return {}; } }
 const hereKey = () => screenKey(typeof window !== "undefined" ? window.screen : null);
 

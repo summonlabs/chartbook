@@ -14,7 +14,7 @@ from .cache import error_body
 from .upstream import CrumbUnavailable, UpstreamError
 
 SEC_DATA = "https://data.sec.gov/"
-SEC_UA = "ChartDesk/2.1 (local desktop app)"
+SEC_UA = "Chartbook/2.1 (local desktop app)"
 SEC_TIMEOUT = 30            # a large bank's facts are 8 MB
 TTL_CIK = 24 * 3600
 TTL_FACTS = 12 * 3600
@@ -362,7 +362,7 @@ class Sec:
             try:
                 out = build(docs)
             except (ValueError, TypeError, AttributeError, KeyError):
-                raise UpstreamError("the SEC sent a body ChartDesk cannot read") from None
+                raise UpstreamError("the SEC sent a body Chartbook cannot read") from None
             return 200, json.dumps({"symbol": sym, **out}, separators=(",", ":")).encode("utf-8")
         return self.app.cache.fetch((kind, sym), ttl, load)
 
@@ -394,7 +394,7 @@ class Sec:
             try:
                 return 200, reduce_screen(r.body)
             except (ValueError, TypeError, AttributeError, KeyError):
-                raise UpstreamError("Yahoo sent a body ChartDesk cannot read") from None
+                raise UpstreamError("Yahoo sent a body Chartbook cannot read") from None
         return self.app.cache.fetch(("screen", body), TTL_SCREEN, load)
 
 

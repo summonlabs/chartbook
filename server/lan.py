@@ -1,6 +1,6 @@
 # Tephra-style encrypted LAN & phone access (zero dependencies, pure stdlib).
 #
-# - Secondary ChartDeskServer bound strictly to the active private LAN IPv4 (never 0.0.0.0)
+# - Secondary ChartbookServer bound strictly to the active private LAN IPv4 (never 0.0.0.0)
 # - Serves the static app shell over plain http://<lan-ip>:<port> (no phone cert headaches)
 # - Every /api/* and /yahoo/* call must travel through POST /api/lan/hello + POST /api/lan/sealed
 #   using ephemeral X25519 + ChaCha20-Poly1305 (server/lan_crypto.py)
@@ -123,7 +123,7 @@ def check_windows_firewall(ip, port):
         script = (
             f"$net = (Get-NetIPAddress -IPAddress '{ip}' -ErrorAction SilentlyContinue | "
             f"Get-NetConnectionProfile -ErrorAction SilentlyContinue | Select-Object -First 1).NetworkCategory; "
-            f"$r = Get-NetFirewallRule -DisplayName 'ChartDesk LAN' -ErrorAction SilentlyContinue | "
+            f"$r = Get-NetFirewallRule -DisplayName 'Chartbook LAN','ChartDesk LAN' -ErrorAction SilentlyContinue | "
             f"Where-Object {{ $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' }}; "
             f"Write-Output ([string]([bool]$r) + ' ' + [string]$net)"
         )
@@ -151,8 +151,8 @@ def allow_windows_firewall(ip, port):
         return {"ok": True, "firewall": check_windows_firewall(ip, port)}
     lo, hi = int(port), int(port) + PORT_TRIES - 1
     cmd = (
-        f"Remove-NetFirewallRule -DisplayName 'ChartDesk LAN' -ErrorAction SilentlyContinue; "
-        f"New-NetFirewallRule -DisplayName 'ChartDesk LAN' -Direction Inbound -Action Allow "
+        f"Remove-NetFirewallRule -DisplayName 'Chartbook LAN','ChartDesk LAN' -ErrorAction SilentlyContinue; "
+        f"New-NetFirewallRule -DisplayName 'Chartbook LAN' -Direction Inbound -Action Allow "
         f"-Protocol TCP -LocalPort {lo}-{hi} -RemoteAddress LocalSubnet -Profile Private"
     )
     try:

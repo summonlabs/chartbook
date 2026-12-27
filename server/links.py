@@ -1,5 +1,5 @@
 # Outside links from the app's own window (POST /api/open-link): the default browser opens them,
-# not the browser the window runs in (ChartDesk.exe's window is Edge or Chrome with --app).
+# not the browser the window runs in (Chartbook.exe's window is Edge or Chrome with --app).
 #
 # Windows lets only the program you are using bring a window to the front. The server is not that
 # program (the app window is), so a browser it starts would open the tab behind the app window and

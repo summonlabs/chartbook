@@ -5,7 +5,7 @@ Safe to run anywhere: every launcher run uses --dry-run (nothing is ever opened)
 starts gets CHARTDESK_TEST_CRUMB=fail (no Yahoo traffic) and a scratch --userdata (never the real
 userdata/ folder), ports are ephemeral, and every process it starts is stopped by its process id.
 
-  ProbeTests         server/probe.py: health classification, bind test, probe of a real ChartDesk,
+  ProbeTests         server/probe.py: health classification, bind test, probe of a real Chartbook,
                      a foreign HTTP server, a silent listener and a free port; bind_failure_message
   LauncherUnits      launch/launch.py helpers: arguments, interpreter, command line, port_state,
                      wait_ready (fake probes and clock), log rotation and tail, messages, open_app
@@ -13,13 +13,13 @@ userdata/ folder), ports are ephemeral, and every process it starts is stopped b
                      program on the port, a silent listener, a server that stops while starting,
                      --server-only, --console, bad options, two launchers racing
   ServerPortTaken    start-server.py on a taken port: exit 3 and the right message
-  WindowsLaunchers   ChartDesk.vbs (cscript) and ChartDesk.bat: Python search order with fake
+  WindowsLaunchers   Chartbook.vbs (cscript) and Chartbook.bat: Python search order with fake
                      interpreters (--which-python), the registry step (the real registry, and for
                      the BAT made-up entries through a fake reg.exe), the "no Python" message,
                      dry-run hand-off
   AppManifest        tools/make_icons.py reproduces icons/ byte for byte; PNG and ICO structure;
                      manifest fields; index.html links; content types and CSP from the server.
-                     Final audit LOGO: icons/chartdesk.svg is the owner's approved drawing (its hash),
+                     Final audit LOGO: icons/chartbook.svg is the owner's approved drawing (its hash),
                      every PNG / ICO / ICNS image is that drawing (decoded here, sampled where the
                      tile, the C, its opening and the candles are; grey only: none of the old icon's
                      colours); the renderer's polygons, gradients and strokes
@@ -49,8 +49,8 @@ import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LAUNCH = os.path.join(ROOT, "launch", "launch.py")
-VBS = os.path.join(ROOT, "launch", "ChartDesk.vbs")
-BAT = os.path.join(ROOT, "launch", "ChartDesk.bat")
+VBS = os.path.join(ROOT, "launch", "Chartbook.vbs")
+BAT = os.path.join(ROOT, "launch", "Chartbook.bat")
 SERVER = os.path.join(ROOT, "start-server.py")
 
 
@@ -128,11 +128,11 @@ def started_pid(out):
     return int(m.group(1)) if m else None
 
 
-STOP_LINE = "ChartDesk stopped from the app (Stop ChartDesk) at "
+STOP_LINE = "Chartbook stopped from the app (Stop Chartbook) at "
 
 
 def stop_from_app(port, ud):
-    """POST /api/shutdown as the app's "Stop ChartDesk" does (final audit STOP) -> (status, answer)."""
+    """POST /api/shutdown as the app's "Stop Chartbook" does (final audit STOP) -> (status, answer)."""
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
         c.request("POST", "/api/shutdown", headers={"Host": f"127.0.0.1:{port}", "X-ChartDesk": "1",
@@ -202,14 +202,14 @@ def start_chartdesk_inprocess():
 
 class ProbeTests(unittest.TestCase):
     def test_health_classification(self):
-        self.assertTrue(cdprobe.is_chartdesk_health({"ok": True, "app": "ChartDesk"}))
+        self.assertTrue(cdprobe.is_chartdesk_health({"ok": True, "app": "Chartbook"}))
         self.assertTrue(cdprobe.is_chartdesk_health(
             {"ok": True, "version": "2.0.0", "edition": "owner", "crumbState": "none"}),
             "servers from before the app field")
-        for bad in ({"ok": True}, {"ok": False, "app": "ChartDesk"}, {"ok": "true", "app": "ChartDesk"},
-                    [], None, "ChartDesk", {"app": "ChartDesk"}):
+        for bad in ({"ok": True}, {"ok": False, "app": "Chartbook"}, {"ok": "true", "app": "Chartbook"},
+                    [], None, "Chartbook", {"app": "Chartbook"}):
             self.assertFalse(cdprobe.is_chartdesk_health(bad), bad)
-        kind, info = cdprobe.classify_answer(200, b'{"ok": true, "app": "ChartDesk", "version": "9"}')
+        kind, info = cdprobe.classify_answer(200, b'{"ok": true, "app": "Chartbook", "version": "9"}')
         self.assertEqual((kind, info["version"]), ("chartdesk", "9"))
         self.assertEqual(cdprobe.classify_answer(200, b"<html>hello</html>")[0], "other")
         self.assertEqual(cdprobe.classify_answer(200, b'{"ok": true}')[0], "other")
@@ -223,10 +223,10 @@ class ProbeTests(unittest.TestCase):
         try:
             port = httpd.server_address[1]
             h = get_health(port)
-            self.assertEqual((h["ok"], h["app"]), (True, "ChartDesk"))
+            self.assertEqual((h["ok"], h["app"]), (True, "Chartbook"))
             kind, info = cdprobe.probe(port)
-            self.assertEqual((kind, info["app"], info["version"]), ("chartdesk", "ChartDesk", srv.VERSION))
-            self.assertFalse(cdprobe.port_bindable(port), "a listening ChartDesk holds the port")
+            self.assertEqual((kind, info["app"], info["version"]), ("chartdesk", "Chartbook", srv.VERSION))
+            self.assertFalse(cdprobe.port_bindable(port), "a listening Chartbook holds the port")
         finally:
             httpd.shutdown()
             httpd.server_close()
@@ -261,7 +261,7 @@ class ProbeTests(unittest.TestCase):
         in_use = OSError(errno.EADDRINUSE, "Address already in use")
         text, unavailable = cdprobe.bind_failure_message(8186, in_use, ("chartdesk", {"ok": True}))
         self.assertTrue(unavailable)
-        self.assertIn("ChartDesk is already running on port 8186", text)
+        self.assertIn("Chartbook is already running on port 8186", text)
         self.assertIn("Open http://127.0.0.1:8186/ in your browser", text)
         self.assertIn("--port 8187", text)
         text, unavailable = cdprobe.bind_failure_message(8186, in_use, ("other", "it answered HTTP 404 to /api/health"))
@@ -381,7 +381,7 @@ class LauncherUnits(unittest.TestCase):
         probe = scripted_probe([("free", None), ("free", None), ("chartdesk", {"ok": True})])
         self.assertEqual(launch.wait_ready(FakeProc(), 1, 20, probe, clock, clock.sleep)[0], "ready")
         self.assertTrue(all(ct == 0.15 for _, ct in probe.calls), "short connect timeouts while waiting")
-        # our server stopped and nothing ChartDesk answers
+        # our server stopped and nothing Chartbook answers
         clock = FakeClock()
         r = launch.wait_ready(FakeProc(code_after=3, code=3), 1, 20,
                               scripted_probe([("free", None)]), clock, clock.sleep)
@@ -389,7 +389,7 @@ class LauncherUnits(unittest.TestCase):
         # our server stopped because another launcher's server won the race: use that one
         clock = FakeClock()
         r = launch.wait_ready(FakeProc(code_after=1, code=3), 1, 20,
-                              scripted_probe([("free", None), ("chartdesk", {"ok": True, "app": "ChartDesk"})]),
+                              scripted_probe([("free", None), ("chartdesk", {"ok": True, "app": "Chartbook"})]),
                               clock, clock.sleep)
         self.assertEqual(r[0], "ready")
         # a slow answer while our server is still alive is not "another program" yet
@@ -451,7 +451,7 @@ class LauncherUnits(unittest.TestCase):
         cap = Capture()
         self.assertEqual(launch.unlock_ticket(args, data, cap, yes, ticket), (True, "TICKET-abc"))
         self.assertEqual(asked, [("verify", 1, token), ("ticket", 1, token)])
-        # an impostor (or another copy's server): it claims to be ChartDesk but cannot prove it
+        # an impostor (or another copy's server): it claims to be Chartbook but cannot prove it
         self.assertEqual(launch.unlock_ticket(args, data, cap, no, ticket, claims), (False, None))
         self.assertIn("does not use this copy's data folder", cap.err[0])
         self.assertIn("--port 2", cap.err[0])
@@ -533,14 +533,14 @@ class LauncherLive(unittest.TestCase):
         self.assertIsNotNone(pid, p.stdout)
         self.assertLess(took, 3.0, "Accept: the app is up within 3 s of a cold start")
         h = get_health(port)
-        self.assertEqual((h["app"], h["testMode"]), ("ChartDesk", "crumb-fail"))
+        self.assertEqual((h["app"], h["testMode"]), ("Chartbook", "crumb-fail"))
         with open(os.path.join(ud, "server.log"), encoding="utf-8") as f:
             log = f.read()
-        self.assertIn(f"ChartDesk running at http://127.0.0.1:{port}/", log)
+        self.assertIn(f"Chartbook running at http://127.0.0.1:{port}/", log)
         self.assertEqual(log.count("=== "), 1)
         p2, _ = run_launcher("--dry-run", "--port", str(port), "--userdata", ud)
         self.assertEqual(p2.returncode, 0, p2.stderr)
-        self.assertIn(f"ChartDesk is already running at http://127.0.0.1:{port}/", p2.stdout)
+        self.assertIn(f"Chartbook is already running at http://127.0.0.1:{port}/", p2.stdout)
         self.assertNotIn("Starting", p2.stdout)
         self.assertEqual(p2.stdout.strip().splitlines()[-1], f"OPEN http://127.0.0.1:{port}/")
         with open(os.path.join(ud, "server.log"), encoding="utf-8") as f:
@@ -579,7 +579,7 @@ class LauncherLive(unittest.TestCase):
         env = {**ENV, "CHARTDESK_TEST_CRUMB": "bogus"}           # start-server.py refuses it and exits 1
         p, _ = run_launcher("--dry-run", "--port", str(port), "--userdata", ud, env=env)
         self.assertEqual(p.returncode, 4, p.stdout + p.stderr)
-        self.assertIn("The ChartDesk server stopped while starting (exit code 1)", p.stderr)
+        self.assertIn("The Chartbook server stopped while starting (exit code 1)", p.stderr)
         self.assertIn("CHARTDESK_TEST_CRUMB must be one of", p.stderr, "the server's own message")
         self.assertIn("Server output: " + os.path.join(ud, "server.log"), p.stderr)
         self.assertNotIn("OPEN", p.stdout)
@@ -590,7 +590,7 @@ class LauncherLive(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("Not opening the app (--server-only).", p.stdout)
         self.assertNotIn("OPEN", p.stdout)
-        self.assertEqual(get_health(port)["app"], "ChartDesk")
+        self.assertEqual(get_health(port)["app"], "Chartbook")
         kill_tree(started_pid(p.stdout))
 
     def test_gui_errors_go_to_a_message_box(self):
@@ -653,14 +653,14 @@ class LauncherLive(unittest.TestCase):
         seen = []
         end = time.monotonic() + 20
         while time.monotonic() < end and not (any(s.startswith("OPEN ") for s in seen)
-                                                and any("ChartDesk running at" in s for s in seen)):
+                                                and any("Chartbook running at" in s for s in seen)):
             try:
                 seen.append(lines.get(timeout=0.5))
             except queue.Empty:
                 pass
         try:
             self.assertIn(f"OPEN http://127.0.0.1:{port}/", seen, seen)
-            self.assertTrue(any(f"ChartDesk running at http://127.0.0.1:{port}/" in s for s in seen),
+            self.assertTrue(any(f"Chartbook running at http://127.0.0.1:{port}/" in s for s in seen),
                             "the server prints into the launcher's console")
             self.assertIsNone(proc.poll(), "the launcher stays with the server in console mode")
             self.assertFalse(os.path.exists(os.path.join(ud, "server.log")), "console mode logs to the console")
@@ -670,7 +670,7 @@ class LauncherLive(unittest.TestCase):
             proc.stdout.close()
         self.assertTrue(wait_port_free(port))
 
-    # ---- final audit STOP: "Stop ChartDesk" (POST /api/shutdown) ends every kind of start ----
+    # ---- final audit STOP: "Stop Chartbook" (POST /api/shutdown) ends every kind of start ----
     def test_hidden_server_ends_with_0_after_a_stop(self):
         """The launcher's hidden start (spawn_hidden: CREATE_NO_WINDOW on Windows, a new session on
         POSIX, output to server.log): the process ends with code 0, the port is free, and the log
@@ -697,7 +697,7 @@ class LauncherLive(unittest.TestCase):
 
     def test_after_a_stop_the_launcher_starts_it_again(self):
         """A launcher run after a stop finds no server (the bind test passes) and starts one: what the
-        desktop shortcut / ChartDesk.vbs / the Mac app / start.sh do when opened again."""
+        desktop shortcut / Chartbook.vbs / the Mac app / start.sh do when opened again."""
         port, ud = free_port(), scratch_dir()
         p, _ = run_launcher("--server-only", "--port", str(port), "--userdata", ud)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -713,15 +713,15 @@ class LauncherLive(unittest.TestCase):
         self.assertEqual(read_log(ud).count(STOP_LINE), 1)
         p2, _ = run_launcher("--server-only", "--port", str(port), "--userdata", ud)
         self.assertEqual(p2.returncode, 0, p2.stdout + p2.stderr)
-        self.assertIn("Starting the ChartDesk server", p2.stdout)
+        self.assertIn("Starting the Chartbook server", p2.stdout)
         self.assertNotIn("already running", p2.stdout)
-        self.assertEqual(get_health(port)["app"], "ChartDesk")
+        self.assertEqual(get_health(port)["app"], "Chartbook")
         self.assertEqual(read_log(ud).count("=== "), 2, "a second start, logged after the stop's line")
         self.assertEqual(stop_from_app(port, ud)[0], 200)
         self.assertTrue(bindable_within(port, 2.0))
 
     def test_console_server_stops_and_the_launcher_ends(self):
-        """launch.py --console (ChartDesk.bat): the server shares the console; after a stop it ends
+        """launch.py --console (Chartbook.bat): the server shares the console; after a stop it ends
         with 0, its line shows in the console, and the launcher (supervise) ends with 0 too."""
         port, ud = free_port(), scratch_dir()
         proc = subprocess.Popen([sys.executable, LAUNCH, "--console", "--server-only", "--port", str(port),
@@ -736,12 +736,12 @@ class LauncherLive(unittest.TestCase):
             # ready, as a user can (the app opens after that). Stopped between the test's probe and the launcher's
             # next one, the launcher found an exited server and rightly ended with 4 (no server).
             end = time.monotonic() + 20
-            while time.monotonic() < end and not any("ChartDesk server started" in s for s in seen):
+            while time.monotonic() < end and not any("Chartbook server started" in s for s in seen):
                 try:
                     seen.append(lines.get(timeout=0.1))
                 except queue.Empty:
                     pass
-            self.assertTrue(any("ChartDesk server started" in s for s in seen), seen)
+            self.assertTrue(any("Chartbook server started" in s for s in seen), seen)
             self.assertEqual(cdprobe.probe(port, connect_timeout=0.5)[0], "chartdesk")
             self.assertEqual(stop_from_app(port, ud)[0], 200)
             self.assertEqual(proc.wait(10), 0, "the launcher's console process ends with 0")
@@ -749,7 +749,7 @@ class LauncherLive(unittest.TestCase):
             while not lines.empty():
                 seen.append(lines.get())
             self.assertTrue(any(s.startswith(STOP_LINE) for s in seen), seen)
-            self.assertTrue(any("Stop ChartDesk in the app" in s for s in seen), "the console says how")
+            self.assertTrue(any("Stop Chartbook in the app" in s for s in seen), "the console says how")
             self.assertTrue(bindable_within(port, 2.0))
         finally:
             if proc.poll() is None:
@@ -771,7 +771,7 @@ class LauncherLive(unittest.TestCase):
             for (out, err), p in zip(outs, procs):
                 self.assertEqual(p.returncode, 0, out + err)
                 self.assertEqual(out.strip().splitlines()[-1], f"OPEN http://127.0.0.1:{port}/")
-            self.assertEqual(get_health(port)["app"], "ChartDesk")
+            self.assertEqual(get_health(port)["app"], "Chartbook")
         finally:
             for pid in list(STARTED):
                 kill_tree(pid)
@@ -790,7 +790,7 @@ class ServerPortTaken(unittest.TestCase):
             port = httpd.server_address[1]
             p = self.start_server(port)
             self.assertEqual(p.returncode, 3, p.stdout + p.stderr)
-            self.assertIn(f"ChartDesk is already running on port {port}", p.stderr)
+            self.assertIn(f"Chartbook is already running on port {port}", p.stderr)
             self.assertIn(f"Open http://127.0.0.1:{port}/ in your browser", p.stderr)
         finally:
             httpd.shutdown()
@@ -815,7 +815,7 @@ class ServerPortTaken(unittest.TestCase):
                                 stdin=subprocess.DEVNULL)
         try:
             first = proc.stdout.readline()
-            self.assertTrue(first.startswith(f"ChartDesk running at http://127.0.0.1:{port}/ "), first)
+            self.assertTrue(first.startswith(f"Chartbook running at http://127.0.0.1:{port}/ "), first)
         finally:
             kill_tree(proc.pid)
             proc.wait(10)
@@ -831,9 +831,9 @@ def _touch(path):
 
 def registry_python(windowed=True):
     """What the registry step should find here: the newest PEP 514 Python >= 3.9 (HKCU before HKLM,
-    each in both views; the first found wins a tie). windowed=True is ChartDesk.vbs's choice
+    each in both views; the first found wins a tie). windowed=True is Chartbook.vbs's choice
     (WindowedExecutablePath, else pythonw.exe, else python.exe in the InstallPath folder);
-    windowed=False is ChartDesk.bat's (ExecutablePath, else python.exe in that folder)."""
+    windowed=False is Chartbook.bat's (ExecutablePath, else python.exe in that folder)."""
     import winreg
     value = "WindowedExecutablePath" if windowed else "ExecutablePath"
     names = ("pythonw.exe", "python.exe") if windowed else ("python.exe",)
@@ -987,9 +987,9 @@ class WindowsLaunchers(unittest.TestCase):
         return paths
 
     def test_top_level_start_vbs(self):
-        # the one Windows double-click at the top of the folder (both editions) hands over to launch\ChartDesk.vbs
+        # the one Windows double-click at the top of the folder (both editions) hands over to launch\Chartbook.vbs
         f = self.fakes()
-        start = os.path.join(ROOT, "Start ChartDesk (Windows).vbs")
+        start = os.path.join(ROOT, "Start Chartbook (Windows).vbs")
         self.assertTrue(os.path.isfile(start))
         p = subprocess.run([os.path.join(self.SYS32, "cscript.exe"), "//nologo", start, "--which-python"],
                            capture_output=True, text=True, env=self.env(f["w"]), timeout=60, cwd=SCRATCH,
@@ -999,9 +999,9 @@ class WindowsLaunchers(unittest.TestCase):
         p = subprocess.run([os.path.join(self.SYS32, "cscript.exe"), "//nologo", start, "--which-python"],
                            capture_output=True, text=True, env=self.env(scratch_dir()), timeout=60, cwd=SCRATCH,
                            stdin=subprocess.DEVNULL)
-        self.assertEqual(p.returncode, 6, "no Python: launch\\ChartDesk.vbs's own exit code is passed on")
+        self.assertEqual(p.returncode, 6, "no Python: launch\\Chartbook.vbs's own exit code is passed on")
         self.assertIn("https://www.python.org/downloads/", p.stderr)
-        self.assertFalse(os.path.exists(os.path.join(ROOT, "Start ChartDesk.bat")), "one Windows start at the top")
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "Start Chartbook.bat")), "one Windows start at the top")
 
     def test_vbs_search_order(self):
         f = self.fakes()
@@ -1036,7 +1036,7 @@ class WindowsLaunchers(unittest.TestCase):
         f = self.fakes()
         p = self.vbs("--which-python", env=self.env(f["stub"]))
         self.assertEqual(p.returncode, 6, p.stdout + p.stderr)
-        self.assertIn("ChartDesk needs Python 3.9 or newer, and none was found", p.stderr)
+        self.assertIn("Chartbook needs Python 3.9 or newer, and none was found", p.stderr)
         self.assertIn("https://www.python.org/downloads/", p.stderr)
         self.assertEqual(p.stdout, "", "the Store placeholder alias is never picked")
 
@@ -1055,7 +1055,7 @@ class WindowsLaunchers(unittest.TestCase):
                 self.assertEqual(p.stdout.strip(), f"PYTHON {exe}")
         p = self.bat("--which-python", env=self.env(f["stub"]))
         self.assertEqual(p.returncode, 6, p.stdout + p.stderr)
-        self.assertIn("ChartDesk needs Python 3.9 or newer, and none was found", p.stdout)
+        self.assertIn("Chartbook needs Python 3.9 or newer, and none was found", p.stdout)
 
     def test_bat_registry_step(self):
         """The real registry: the BAT makes the VBS's choice, with python.exe for pythonw.exe."""
@@ -1092,7 +1092,7 @@ class WindowsLaunchers(unittest.TestCase):
 
     def test_bat_registry_picks_the_newest_39_or_newer(self):
         """Made-up PEP 514 entries (fake reg.exe): the BAT takes the newest registered Python 3.9+
-        that exists, across HKCU and HKLM and both views, as ChartDesk.vbs's RegistryPython does,
+        that exists, across HKCU and HKLM and both views, as Chartbook.vbs's RegistryPython does,
         and never one older than 3.9 (launch.py would only refuse it, Python 2 with a traceback)."""
         cases = [
             # (what, entries, the entry expected or None for "no Python")
@@ -1128,7 +1128,7 @@ class WindowsLaunchers(unittest.TestCase):
                 p = self.bat("--which-python", env=self.env(d, registry=True))
                 if want is None:
                     self.assertEqual(p.returncode, 6, p.stdout + p.stderr)
-                    self.assertIn("ChartDesk needs Python 3.9 or newer, and none was found", p.stdout)
+                    self.assertIn("Chartbook needs Python 3.9 or newer, and none was found", p.stdout)
                     continue
                 exe, folder = paths[want]
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -1161,7 +1161,7 @@ class WindowsLaunchers(unittest.TestCase):
             self.assertLess(took, 3.0, "double-click to answering server within 3 s")
             self.assertTrue(os.path.isfile(os.path.join(ud, "server.log")), "trailing backslash kept the path")
             p2 = self.vbs("--dry-run", "--port", str(port), "--userdata", ud, env=ENV)
-            self.assertIn("ChartDesk is already running", p2.stdout)
+            self.assertIn("Chartbook is already running", p2.stdout)
             self.assertEqual(p2.stdout.strip().splitlines()[-1], f"OPEN http://127.0.0.1:{port}/")
         finally:
             if pid:
@@ -1183,7 +1183,7 @@ class WindowsLaunchers(unittest.TestCase):
             while time.monotonic() - t0 < 10 and cdprobe.probe(port, connect_timeout=0.15)[0] != "chartdesk":
                 time.sleep(0.05)
             took = time.monotonic() - t0
-            self.assertEqual(get_health(port)["app"], "ChartDesk")
+            self.assertEqual(get_health(port)["app"], "Chartbook")
             self.assertLess(took, 3.0, "double-click to answering server within 3 s")
             subprocess.run([wscript, VBS, "--server-only", "--port", str(port), "--userdata", ud],
                            env=env, timeout=60, cwd=ROOT)
@@ -1197,7 +1197,7 @@ class WindowsLaunchers(unittest.TestCase):
 
     @unittest.skipIf(SYSTEM_PROXY, "a configured HTTP proxy would intercept 127.0.0.1")
     def test_vbs_hidden_server_stops_from_the_app_and_starts_again(self):
-        """Final audit STOP: the server a double-click on ChartDesk.vbs started (wscript, launch.py
+        """Final audit STOP: the server a double-click on Chartbook.vbs started (wscript, launch.py
         --gui, the hidden pythonw / python server) ends after POST /api/shutdown: no process of it is
         left, the port is free, server.log has the stop's line; a second double-click starts a new one."""
         port, ud = free_port(), scratch_dir()
@@ -1211,7 +1211,7 @@ class WindowsLaunchers(unittest.TestCase):
                 end = time.monotonic() + 10
                 while time.monotonic() < end and cdprobe.probe(port, connect_timeout=0.15)[0] != "chartdesk":
                     time.sleep(0.05)
-                self.assertEqual(get_health(port)["app"], "ChartDesk", f"round {round_}: started")
+                self.assertEqual(get_health(port)["app"], "Chartbook", f"round {round_}: started")
                 self.assertEqual(stop_from_app(port, ud)[0], 200)
                 self.assertTrue(bindable_within(port, 2.0), f"round {round_}: the port is free within 2 s")
                 end = time.monotonic() + 10
@@ -1252,7 +1252,7 @@ class WindowsLaunchers(unittest.TestCase):
                 pass
         try:
             self.assertIn(f"OPEN http://127.0.0.1:{port}/", seen, seen)
-            self.assertTrue(any(f"ChartDesk running at http://127.0.0.1:{port}/" in s for s in seen), seen)
+            self.assertTrue(any(f"Chartbook running at http://127.0.0.1:{port}/" in s for s in seen), seen)
         finally:
             kill_tree(proc.pid)
             proc.wait(10)
@@ -1326,52 +1326,45 @@ def decode_bmp_entry(blob, size):
 # Final audit LOGO (2026-12-01): the owner approved this drawing (his picture redrawn as a vector, the full
 # version with the wicks, at every size); the hash is of the file with LF line ends (.gitattributes keeps it so).
 # Written in groups: the guest build's privacy scan (tools/build_guest.py) takes a 32+ digit hex run for a key.
-LOGO_SHA256 = "".join("a47dd507 0cd4d7b7 a6212eaf faf8ceb2 bc6b5e9a ae3f581c b5607784 3b9de185".split())
+LOGO_SHA256 = "".join("30a294b8 cb1d8cd0 4cc61a39 057e8621 3b143d96 7697598f 06ecf8c5 b13ae645".split())
 
 
 def assert_logo(test, size, rgba, what):
-    """The image is the owner's logo, sampled where the drawing's parts are (in its 100-unit box):
-    clear outside the tile's corner, the dark tile, the light left side of the "C", the dark tile
-    in the C's opening on the right; from 32 px also the C's top and lower-right facets (a mid
-    grey) and the first white candle's body. Every pixel is grey (the drawing has no colour:
-    none of the old icon's red / green candles or blue square)."""
+    """The image is Chartbook's logo, sampled where the drawing's parts are (in its 100-unit box): clear outside
+    the tile's corner, the dark walnut tile above the left page and under the book, the two light pages; from
+    32 px also the third candle's green body over the right page and the brass binding."""
     def px(u, v):
         x, y = min(size - 1, int(u * size / 100)), min(size - 1, int(v * size / 100))
         return rgba[(y * size + x) * 4:(y * size + x) * 4 + 4]
     test.assertEqual(px(0.5, 0.5)[3], 0, f"{what}: clear outside the rounded tile")
-    for u, v, part in ((13, 50, "the tile beside the C"), (84, 50, "the tile in the C's opening (it is open on the right)"),
-                       (50, 88, "the tile under the C")):
+    for u, v, part in ((30, 25, "the tile above the left page"), (30, 90, "the tile under the book")):
         r, g, b, a = px(u, v)
-        test.assertTrue(a == 255 and max(r, g, b) < 70, f"{what}: {part} is dark: {(r, g, b, a)}")
-    r, g, b, a = px(26, 50)
-    test.assertTrue(a == 255 and min(r, g, b) > 170, f"{what}: the C's left side is light: {(r, g, b, a)}")
+        test.assertTrue(a == 255 and max(r, g, b) < 90 and r >= b, f"{what}: {part} is dark walnut: {(r, g, b, a)}")
+    r, g, b, a = px(75, 58)
+    test.assertTrue(a == 255 and min(r, g, b) > 200, f"{what}: the right page is light: {(r, g, b, a)}")
     if size >= 32:
-        r, g, b, a = px(50, 22)
-        test.assertTrue(min(r, g, b) > 170, f"{what}: the C's top facet is light: {(r, g, b, a)}")
-        r, g, b, a = px(66, 70)
-        test.assertTrue(90 < min(r, g, b) and max(r, g, b) < 220, f"{what}: the C's lower right facet, a mid grey: {(r, g, b, a)}")
-        r, g, b, a = px(42.5, 56)
-        test.assertTrue(min(r, g, b) > 200, f"{what}: the first candle's body is white: {(r, g, b, a)}")
-    chroma = max(max(rgba[i:i + 3]) - min(rgba[i:i + 3]) for i in range(0, len(rgba), 4) if rgba[i + 3] > 32)
-    test.assertLess(chroma, 32, f"{what}: grey all over (the old icon's colours would read 120 or more)")
+        r, g, b, a = px(79, 32)
+        test.assertTrue(g > 150 and g > r + 60 and g > b + 40, f"{what}: the third candle is green: {(r, g, b, a)}")
+        r, g, b, a = px(42, 79.5)
+        test.assertTrue(r > g > b and r > 120, f"{what}: the binding is brass: {(r, g, b, a)}")
 
 
 class AppManifest(unittest.TestCase):
     def test_svg_is_the_owners_drawing(self):
-        """icons/chartdesk.svg is the drawing the owner approved on 2026-12-01, byte for byte (LF)."""
-        with open(os.path.join(ROOT, "icons", "chartdesk.svg"), "rb") as f:
+        """icons/chartbook.svg is the drawing the owner approved on 2026-12-01, byte for byte (LF)."""
+        with open(os.path.join(ROOT, "icons", "chartbook.svg"), "rb") as f:
             data = f.read()
-        self.assertNotIn(b"\r", data, "LF line ends (.gitattributes: icons/chartdesk.svg text eol=lf)")
+        self.assertNotIn(b"\r", data, "LF line ends (.gitattributes: icons/chartbook.svg text eol=lf)")
         self.assertEqual(hashlib.sha256(data).hexdigest(), LOGO_SHA256, "the owner's approved logo, unchanged")
         text = data.decode("utf-8")
         self.assertIn('viewBox="0 0 100 100"', text)
         self.assertEqual(sorted(re.findall(r'<linearGradient id="(\w+)"', text)),
-                         ["cdBg", "cdCandle", "cdF1", "cdF2", "cdF3", "cdF4", "cdRim"])
+                         ["cbBg", "cbCandle", "cbPageL", "cbPageR", "cbRim", "cbSpine"])
         if icons is not None:
             view, ops = icons.parse_svg(text)
             self.assertEqual(view, 100.0)
-            self.assertEqual([op[0] for op in ops], ["rect", "ring", "ring"] + ["poly"] * 5 + ["rect"] * 6,
-                             "the tile, its silver rim and inner line, the C's five facets, three candles with wicks")
+            self.assertEqual([op[0] for op in ops], ["rect", "ring", "ring"] + ["rect"] * 6 + ["poly"] * 7,
+                             "the tile, its green rim and brass line, three candles with wicks, the binding, the pages, the ledger lines")
 
     @unittest.skipIf(icons is None, NO_ICON_TOOL)
     def test_icons_are_rendered_from_the_svg(self):
@@ -1382,21 +1375,21 @@ class AppManifest(unittest.TestCase):
         finally:
             sys.stdout = stdout
         for size in (192, 512):
-            with open(os.path.join(ROOT, "icons", f"chartdesk-{size}.png"), "rb") as f:
+            with open(os.path.join(ROOT, "icons", f"chartbook-{size}.png"), "rb") as f:
                 data = f.read()
             self.assertEqual(png_size(data), (size, size, 8, 6))
             w, h, rgba = decode_png(data)
-            assert_logo(self, size, rgba, f"chartdesk-{size}.png")
+            assert_logo(self, size, rgba, f"chartbook-{size}.png")
 
     def test_png_and_icns_images_are_the_logo(self):
         """Final audit LOGO: the web app's PNGs and every image of the Mac app's .icns are the owner's
         logo (decoded and sampled; without the icon tool too: the guest package ships these files)."""
         for size in (192, 512):
-            with open(os.path.join(ROOT, "icons", f"chartdesk-{size}.png"), "rb") as f:
+            with open(os.path.join(ROOT, "icons", f"chartbook-{size}.png"), "rb") as f:
                 w, h, rgba = decode_png(f.read())
             self.assertEqual((w, h), (size, size))
-            assert_logo(self, size, rgba, f"chartdesk-{size}.png")
-        with open(os.path.join(ROOT, "icons", "chartdesk.icns"), "rb") as f:
+            assert_logo(self, size, rgba, f"chartbook-{size}.png")
+        with open(os.path.join(ROOT, "icons", "chartbook.icns"), "rb") as f:
             data = f.read()
         self.assertEqual((data[:4], struct.unpack(">I", data[4:8])[0]), (b"icns", len(data)))
         pos, seen = 8, []
@@ -1405,14 +1398,14 @@ class AppManifest(unittest.TestCase):
             if kind != b"TOC ":
                 w, h, rgba = decode_png(data[pos + 8:pos + n])
                 self.assertEqual(w, h)
-                assert_logo(self, w, rgba, f"chartdesk.icns {kind.decode()} ({w} px)")
+                assert_logo(self, w, rgba, f"chartbook.icns {kind.decode()} ({w} px)")
                 seen.append((kind, w))
             pos += n
         self.assertEqual(sorted(seen), sorted([(b"ic12", 64), (b"ic07", 128), (b"ic13", 256), (b"ic08", 256), (b"ic14", 512),
                                                (b"ic09", 512), (b"ic10", 1024), (b"ic11", 32)]))
 
     def test_ico_structure(self):
-        with open(os.path.join(ROOT, "icons", "chartdesk.ico"), "rb") as f:
+        with open(os.path.join(ROOT, "icons", "chartbook.ico"), "rb") as f:
             data = f.read()
         want = (16, 20, 24, 32, 40, 48, 64, 256)
         if icons is not None:
@@ -1436,7 +1429,7 @@ class AppManifest(unittest.TestCase):
                 self.assertEqual(length, 40 + size * size * 4 + (size + 31) // 32 * 4 * size)
                 rgba = decode_bmp_entry(blob, size)
             # final audit LOGO: every size Windows picks from (the shortcut, the taskbar) is the owner's logo
-            assert_logo(self, size, rgba, f"chartdesk.ico {size} px")
+            assert_logo(self, size, rgba, f"chartbook.ico {size} px")
         self.assertEqual(sizes, list(want))
 
     @unittest.skipIf(icons is None, NO_ICON_TOOL)
@@ -1513,11 +1506,11 @@ class AppManifest(unittest.TestCase):
         with open(os.path.join(ROOT, "manifest.webmanifest"), encoding="utf-8") as f:
             m = json.load(f)
         self.assertEqual((m["name"], m["short_name"], m["start_url"], m["scope"], m["display"], m["id"]),
-                         ("ChartDesk", "ChartDesk", "/", "/", "standalone", "/"))
+                         ("Chartbook", "Chartbook", "/", "/", "standalone", "/"))
         # item 42: the colours are tokens in css/tokens.css; the dark theme's block is the default
         with open(os.path.join(ROOT, "css", "tokens.css"), encoding="utf-8") as f:
             css = f.read()
-        head = ':root, [data-theme="dark"]{'
+        head = ':root, [data-theme="walnut"]{'
         dark = css[css.index(head):css.index("}", css.index(head))]
         self.assertIn(f"--bg:{m['background_color']};", dark)
         self.assertIn(f"--surface-1:{m['theme_color']};", dark)
@@ -1539,8 +1532,8 @@ class AppManifest(unittest.TestCase):
         with open(os.path.join(ROOT, "index.html"), encoding="utf-8") as f:
             page = f.read()
         self.assertIn('<link rel="manifest" href="manifest.webmanifest">', page)
-        self.assertIn('<link rel="icon" href="icons/chartdesk.svg" type="image/svg+xml">', page)
-        self.assertRegex(page, r'<meta name="theme-color" content="#1e222d">')
+        self.assertIn('<link rel="icon" href="icons/chartbook.svg" type="image/svg+xml">', page)
+        self.assertRegex(page, r'<meta name="theme-color" content="#1b1511">')
 
     @unittest.skipIf(SYSTEM_PROXY, "a configured HTTP proxy would intercept 127.0.0.1")
     def test_served_types_and_csp(self):
@@ -1548,9 +1541,9 @@ class AppManifest(unittest.TestCase):
         try:
             port = httpd.server_address[1]
             want = {"/manifest.webmanifest": "application/manifest+json",
-                    "/icons/chartdesk.ico": "image/x-icon",
-                    "/icons/chartdesk-512.png": "image/png",
-                    "/icons/chartdesk.svg": "image/svg+xml"}
+                    "/icons/chartbook.ico": "image/x-icon",
+                    "/icons/chartbook-512.png": "image/png",
+                    "/icons/chartbook.svg": "image/svg+xml"}
             for path, ctype in want.items():
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as r:
                     self.assertEqual((r.status, r.headers["Content-Type"]), (200, ctype), path)

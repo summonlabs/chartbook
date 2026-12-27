@@ -35,7 +35,7 @@
    (createHistoryQueue).
    Item 33: a kind that reads no price, `date` (a reminder: the Calendar tab's "one day before", or
    any day): true from the rule's `fromMin` (8:00 AM) of params.day by the computer's own clock
-   (inputs today, minute), fired once when it becomes true, also when ChartDesk is opened later.
+   (inputs today, minute), fired once when it becomes true, also when Chartbook is opened later.
    Item 31: ALERT_RULES and CHECKER are exported as JSON (tools/export_alert_cases.mjs ->
    scripts/alert_rules.json) for the Python port of measure / stepAlert, which runs the same cases
    (tests/alert-cases.json, the JS evaluator's own answers to them); a Node test fails when either
@@ -1079,7 +1079,7 @@ export function dailySymbols(alerts){
   return out;
 }
 /* ---------------- item 31: taking turns with the background checker ----------------
-   An optional program checks the alerts while ChartDesk is closed (scripts/ in the owner's edition),
+   An optional program checks the alerts while Chartbook is closed (scripts/ in the owner's edition),
    from the same data folder and by the same rules (its port of measure / stepAlert runs this file's
    cases). The two must never both deliver one crossing, so they take turns through the folder: the
    evaluating tab says it is watching (POST /api/userdata/alerts-heartbeat, stored under the folder's

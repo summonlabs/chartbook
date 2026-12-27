@@ -38,7 +38,7 @@ export const STORE_HEADERS = storeHeaders;
 const DEBOUNCE_MS = 800;
 const RETRY_MS = [2000, 5000, 15000, 30000, 60000];
 const BOOT_TIMEOUT_MS = 2500, REQ_TIMEOUT_MS = 10000, CHECK_GAP_MS = 1000, KEEPALIVE_MAX = 60000;
-const NEWER = "The data folder was saved by a newer ChartDesk. Changes made here are not saved to it.";
+const NEWER = "The data folder was saved by a newer Chartbook. Changes made here are not saved to it.";
 
 const tabId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 let doc = null;            // the live document (normalized)
@@ -203,7 +203,7 @@ function schedulePush(ms){
 /* ---------------- talking to the data folder ---------------- */
 function offline(e){
   serverOk = false;
-  setStatus("offline", "The ChartDesk server is not answering. Changes are kept in this browser and saved to the data folder when it answers again.");
+  setStatus("offline", "The Chartbook server is not answering. Changes are kept in this browser and saved to the data folder when it answers again.");
   if(!offlineToasted && dirty()){
     offlineToasted = true;
     toast("Couldn't save to the data folder. Your changes are kept in this browser until the server answers.", 6000);
@@ -218,7 +218,7 @@ function locked(){
   if(lockedToasted) return;
   lockedToasted = true;
   if(!follower) return toast(LOCKED_TEXT, 12000);
-  askUnlock(window).then(ok => toast(ok ? "Opening ChartDesk unlocked, with your desktop's charts and settings. This browser stays unlocked from now on." : LOCKED_TEXT, 12000));
+  askUnlock(window).then(ok => toast(ok ? "Opening Chartbook unlocked, with your desktop's charts and settings. This browser stays unlocked from now on." : LOCKED_TEXT, 12000));
 }
 function online(){ serverOk = true; retryIdx = 0; offlineToasted = false; clearTimeout(retryTimer); retryTimer = null; }
 function scheduleRetry(){
@@ -228,7 +228,7 @@ function scheduleRetry(){
 }
 function goLocalOnly(){
   localOnly = true;
-  setStatus("local", "This ChartDesk server does not save data to disk (an older version, or no data folder). Changes are kept in this browser only.");
+  setStatus("local", "This Chartbook server does not save data to disk (an older version, or no data folder). Changes are kept in this browser only.");
 }
 function broadcast(msg){ try{ chan?.postMessage({ ...msg, tab: tabId }); }catch{} }
 
@@ -285,7 +285,7 @@ async function settlePeer(){
   let peer = null;
   try{ peer = normalizeDoc(JSON.parse(ls().getItem(LS_PEER))); }catch{ peer = null; }
   if(peer && !sameContent(peer, doc) && !sameContent(peer, defaultDoc())){
-    const name = await postBackup(backupOf(peer, "another tab's copy, saved while the ChartDesk server was not answering"));
+    const name = await postBackup(backupOf(peer, "another tab's copy, saved while the Chartbook server was not answering"));
     if(!name) return false;
     toast(`A copy another tab saved while the server was down was kept as backups/${name}.`, 8000);
   }
@@ -297,7 +297,7 @@ async function settlePeer(){
 async function settleLegacy(){
   const L = legacy;
   const snapshot = await postBackup(backupOf(L.doc,
-    "this browser's data from before ChartDesk saved to disk; the original cd.* values are under backup.legacy",
+    "this browser's data from before Chartbook saved to disk; the original cd.* values are under backup.legacy",
     { legacy: L.raw }));
   if(!snapshot) return null;
   let hostName = null;
@@ -499,7 +499,7 @@ export function replaceAll(newDoc, kind){
     let etag = base?.etag ?? NONE_ETAG, r = null;
     for(let i = 0; i < 3; i++){
       try{ r = await api("PUT", API, { body, headers: { "If-Match": q(etag), "X-CD-Backup": kind } }); }
-      catch(e){ offline(e); throw new Error("The ChartDesk server is not answering, so nothing was replaced."); }
+      catch(e){ offline(e); throw new Error("The Chartbook server is not answering, so nothing was replaced."); }
       if(r.status !== 412) break;
       etag = r.data?.etag ?? NONE_ETAG;
     }
@@ -538,7 +538,7 @@ export async function exportBackup(includeKeys){
     catch{ res = null; }
     if(res && res.ok){ const blob = await res.blob(); saveBlob(blob, name); return { name, source: "server", bytes: blob.size }; }
     if(includeKeys && !(res && res.status === 404))
-      throw new Error("Keys can only be exported while the ChartDesk server is running.");
+      throw new Error("Keys can only be exported while the Chartbook server is running.");
   }
   if(includeKeys) throw new Error(dirty() ? "Your latest changes are not saved to the data folder yet, so the keys cannot be added. Try again when the server answers."
                                           : "Nothing is saved in the data folder yet. Change something first, then export with keys.");

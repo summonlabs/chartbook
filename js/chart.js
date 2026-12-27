@@ -51,7 +51,7 @@
    everything from it in place (item 48's path: applyOptions, no rebuild); volume bars and MACD
    histogram bars, which carry a colour per bar, are re-set only when their colours differ.
    Item 43: one corner mark per chart, the main pane's (a maximised sub-pane takes it). Final audit A9 (the
-   owner's request): it is the ChartDesk mark (makeMark, updateMark), not the library's TradingView logo, which
+   owner's request): it is the Chartbook mark (makeMark, updateMark), not the library's TradingView logo, which
    is off on every chart (layout.attributionLogo: false); the attribution is text with its link (the sidebar
    footer, Settings > About, the chart image's footer); the display time zone through the library's formatter
    hooks (applyTimeDisplay: the bars are never re-timed); indicators hidden by their legend eye
@@ -424,7 +424,7 @@ export function watermarkOptions(look, t, symbol, interval){
            lines: [{ text, color: t.watermark, fontSize: 64, fontFamily: FONT, fontStyle: "600" }] };     // item 38: large, at 6%
 }
 /** Options for createChart: the fixed parts plus themeOptions(t). Final audit A9: no chart shows the library's
-    TradingView logo (`attributionLogo: false`; 4.2's default is true): the view draws the ChartDesk mark in its
+    TradingView logo (`attributionLogo: false`; 4.2's default is true): the view draws the Chartbook mark in its
     corner (updateMark) and the attribution is text with its link (Settings > About, the image's
     footer). `fmt` = the view's time formatters {cross, tick} (the display time zone, timezone.js). Item 47:
     `look` = the Settings dialog's grid lines, crosshair mode and right offset (prefs.js normLook; the defaults
@@ -453,9 +453,9 @@ export function createOptions(lw, t, intraday, { fmt = null, look = normLook(nul
   };
 }
 
-/* Final audit A9 (the owner's request, 2026-11-30): the ChartDesk mark in a chart's bottom left corner, where
+/* Final audit A9 (the owner's request, 2026-11-30): the Chartbook mark in a chart's bottom left corner, where
    lightweight-charts drew its TradingView logo. Final audit LOGO (2026-12-01): the mark is the owner's logo,
-   icons/chartdesk.svg (the dark rounded tile with its silver rim, the faceted silver "C", three white candles),
+   icons/chartbook.svg (the dark rounded tile with its silver rim, the faceted silver "C", three white candles),
    shown through an <img>: the drawing's gradient ids stay inside the image's own document, so any number of charts
    on a page (a 4-chart layout has 4 marks) never repeat an id, and every logo of the app is that one file. Its dark
    tile is the same in every theme. MARK_SRC is resolved from this module's own URL (../icons/), so it holds on any
@@ -464,7 +464,7 @@ export function createOptions(lw, t, intraday, { fmt = null, look = normLook(nul
    the chart's), class-based with no id. app.css places it 10 px from the plot's corner as the library placed its
    logo, above the time axis when that pane shows it (.on-axis). One per chart view, in the pane that owns it
    (updateMark). */
-export const MARK_SRC = new URL("../icons/chartdesk.svg", import.meta.url).href;
+export const MARK_SRC = new URL("../icons/chartbook.svg", import.meta.url).href;
 export const MARK_SIZE = 22;
 /** The mark's element, made in `doc`: <span class="cd-mark" aria-hidden="true"><img src=MARK_SRC alt=""></span>. */
 export function makeMark(doc){
@@ -2395,7 +2395,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     lookShown = lookNow();                 // item 47: the charts and the main series are made with it
     main = makeChart(stackOf(hosts.main), hosts.main);
     resizeOn = true;
-    updateMark();                          // final audit A9: the ChartDesk mark in its corner (the axis is its own)
+    updateMark();                          // final audit A9: the Chartbook mark in its corner (the axis is its own)
     // item 41 part 2: a click is the main pane's only (a sub-pane's click was no chart's click before: its own chart had none)
     const onClick = p => { if((p?.paneIndex ?? 0) === 0) handlers.click?.(p); };
     const chart = main.chart;
@@ -3910,7 +3910,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     endLiveResize(){ if(!live) return; if(!disposed) resizeNow(); live = false; if(!disposed) setAutoSize(true); },
     liveResizing: () => live,
     /** Item 43 test hooks: the crosshair time label / a tick label the library would show for bar
-        time `t`, and which chart carries the corner mark ("main" | pane key; final audit A9: the ChartDesk
+        time `t`, and which chart carries the corner mark ("main" | pane key; final audit A9: the Chartbook
         mark, was the library's logo), and the mark's element (null on a test's plain hosts). */
     timeLabel: t => fmt.cross(t),
     tickLabel: (t, type, loc) => fmt.tick(t, type, loc),

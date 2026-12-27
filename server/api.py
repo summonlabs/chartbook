@@ -902,7 +902,7 @@ class App:
                     note["ms"] = round((time.perf_counter() - t0) * 1000)
             except (ValueError, TypeError, AttributeError, KeyError, IndexError):
                 raise UpstreamError(("FRED" if plan.base == "fred" else "Yahoo")
-                                    + " sent a body ChartDesk cannot read") from None
+                                    + " sent a body Chartbook cannot read") from None
             if isinstance(body, Keep):          # kept the shorter of its own TTL and the plan's
                 return r.status, body.body, body.ttl
             return r.status, body
@@ -1083,8 +1083,8 @@ class App:
 
     def stop_info(self):
         """The answer to POST /api/shutdown (final audit STOP; the handler stops the server after
-        sending it): what the page needs to say how to start ChartDesk again on this computer."""
-        return {"ok": True, "stopping": True, "app": "ChartDesk", "platform": self.desktop.kind,
+        sending it): what the page needs to say how to start Chartbook again on this computer."""
+        return {"ok": True, "stopping": True, "app": "Chartbook", "platform": self.desktop.kind,
                 "edition": self.edition}
 
     def passthrough(self, rest):
@@ -1129,7 +1129,7 @@ class App:
         ticket = obj.get("ticket") if isinstance(obj, dict) else None
         if not self.tickets.redeem(ticket):
             return 403, error_body("bad_ticket", "this unlock link was already used or is too old; "
-                                                 "start ChartDesk again the usual way"), {}
+                                                 "start Chartbook again the usual way"), {}
         return 200, json.dumps({"token": self.token}).encode("utf-8"), {}
 
     def health(self, qs=""):
@@ -1142,10 +1142,10 @@ class App:
         if self.warm_crumb and st["crumbState"] == "none":
             self.crumbs.warm()              # lazy: the first look at health starts it, never waits
             st = self.crumbs.state()
-        # "app" lets a launcher tell a running ChartDesk from another program on the port (item 11);
-        # "platform" (final audit STOP): this computer's, so the page can say how to start ChartDesk
+        # "app" lets a launcher tell a running Chartbook from another program on the port (item 11);
+        # "platform" (final audit STOP): this computer's, so the page can say how to start Chartbook
         # again here (windows | macos | linux | other; server/desktop.py platform_kind)
-        return {"ok": True, "app": "ChartDesk", "version": self.version, "edition": self.edition,
+        return {"ok": True, "app": "Chartbook", "version": self.version, "edition": self.edition,
                 "platform": self.desktop.kind, "http": self.client.name, **st,
                 "cacheEntries": len(self.cache), "cacheBytes": self.cache.bytes,
                 "lastUpstreamMs": self.last_upstream_ms, "upstreamCalls": self.upstream_calls,

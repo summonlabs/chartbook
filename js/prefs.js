@@ -82,7 +82,7 @@
                     trade from Coinbase's public WebSocket feed (js/stream.js); off: polled from Yahoo
      drawMagnet     true | false                           item 37: a drawing's points snap to the open, high, low or
                     close of the bar under the pointer (Ctrl inverts it for a press; js/drawings.js)
-     closeToTray    true | false                           local: closing the app window leaves ChartDesk.exe in the tray and the server up
+     closeToTray    true | false                           local: closing the app window leaves Chartbook.exe in the tray and the server up
      drawStay       true | false                           item 37: a drawing tool stays armed after each drawing
    They are saved as keys of the schema-2 `settings` section (one merge unit each, item 10),
    read with normPrefs (unknown or broken values fall back to the default) and held in

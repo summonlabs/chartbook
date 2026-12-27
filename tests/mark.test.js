@@ -1,4 +1,4 @@
-/* Final audit A9 (the owner's request, 2026-11-30): the chart's corner shows the ChartDesk mark, not lightweight-charts'
+/* Final audit A9 (the owner's request, 2026-11-30): the chart's corner shows the Chartbook mark, not lightweight-charts'
    TradingView logo; the attribution stays as text with its link.
    - No chart asks the library for its logo: every chart the view makes (main pane, sub-panes, a maximised one, after a
      theme or type change) and the small charts (drawdown, equity, macro, curve) are made with layout.attributionLogo
@@ -6,7 +6,7 @@
    - One mark per chart view, in the pane that owns it (item 43's logo ownership: the main pane, a maximised sub-pane),
      with .on-axis exactly while that pane shows the time axis; aria-hidden, class-based with no id; moved and
      re-classed only on a change; taken away by dispose; one per cell of a layout.
-   - Final audit LOGO (2026-12-01): the mark is the owner's logo, icons/chartdesk.svg in an <img alt=""> (22 px), so the
+   - Final audit LOGO (2026-12-01): the mark is the owner's logo, icons/chartbook.svg in an <img alt=""> (22 px), so the
      drawing's gradient ids stay inside the image and a page of 4 charts never repeats an id; its dark tile is the
      same in every theme (no colour tokens, nothing recolours or filters it).
    - css/app.css: no pointer, 10 px from the plot's corner, above the 28 px axis, hidden under the drawer and on a folded
@@ -14,7 +14,7 @@
    - (browser) The real library in a frame with the app's stylesheets: no TradingView link anywhere; the mark sits where
      the library's own logo sits on a chart of the same size and options, with and without the time axis, and in a
      maximised sub-pane; a press on it reaches the chart; hidden by .mark-under and on a folded pane; its image loads
-     under the app's Content-Security-Policy; the same in all four themes; 4 charts: 4 marks and no repeated id.
+     under the app's Content-Security-Policy; the same in all five themes; 4 charts: 4 marks and no repeated id.
    Runs in Node (the fake library of chart.test.js, a small fake DOM) and in the self-test page. */
 import { createChartView, createOptions, makeMark, MARK_SRC, MARK_SIZE, createDrawdownChart, createEquityChart, createMacroChart, createCurveChart } from "../js/chart.js";
 import { fakeLwc, frames, model } from "./chart.test.js";
@@ -65,8 +65,8 @@ function miniDom(){
   return { doc, el: (tag = "div") => new El(doc, tag), writes };
 }
 const marksIn = (...hosts) => hosts.flatMap(h => h.children.filter(c => c.classList.contains("cd-mark")));
-/** The gradient ids of the owner's logo (icons/chartdesk.svg): they must stay inside the image, never in the page. */
-const LOGO_IDS = /\bcd(?:Bg|Rim|F[1-4]|Candle)\b/;
+/** The gradient ids of the owner's logo (icons/chartbook.svg): they must stay inside the image, never in the page. */
+const LOGO_IDS = /\bcb(?:Bg|Rim|Spine|Page[LR]|Candle)\b/;
 
 /** Final audit LOGO: the mark's one child is the owner's logo file in an <img alt="">, 22 px, with no id. */
 function checkLogoImg(a, mk, what){
@@ -136,17 +136,17 @@ export default function(t){
     v.dispose();
   });
 
-  t.test("final audit LOGO: the mark is the owner's logo: MARK_SRC is icons/chartdesk.svg (resolved from js/chart.js's own URL, so any page that loads it finds the file), that file is the owner's drawing, 22 px; js/chart.js holds no copy of the drawing (none of its gradient ids)", async a => {
-    a.ok(/\/icons\/chartdesk\.svg$/.test(MARK_SRC), "the app's logo file: " + MARK_SRC);
-    a.eq(MARK_SRC, new URL("../icons/chartdesk.svg", new URL("../js/chart.js", import.meta.url)).href, "beside js/, whatever page loads the module");
+  t.test("final audit LOGO: the mark is the owner's logo: MARK_SRC is icons/chartbook.svg (resolved from js/chart.js's own URL, so any page that loads it finds the file), that file is the owner's drawing, 22 px; js/chart.js holds no copy of the drawing (none of its gradient ids)", async a => {
+    a.ok(/\/icons\/chartbook\.svg$/.test(MARK_SRC), "the app's logo file: " + MARK_SRC);
+    a.eq(MARK_SRC, new URL("../icons/chartbook.svg", new URL("../js/chart.js", import.meta.url)).href, "beside js/, whatever page loads the module");
     a.eq(MARK_SIZE, 22, "22 px, the size of A9's mark");
     const svg = await read(MARK_SRC);
-    a.ok(svg.includes('viewBox="0 0 100 100"') && /id="cdBg"/.test(svg) && (svg.match(/<polygon /g) || []).length === 5, "the file is the owner's drawing: its 100-unit box, the tile's gradient, the C's five facets");
+    a.ok(svg.includes('viewBox="0 0 100 100"') && /id="cbBg"/.test(svg) && (svg.match(/<polygon /g) || []).length === 7, "the file is the owner's drawing: its 100-unit box, the tile's gradient, the binding, the two pages and the ledger lines");
     a.ok(!LOGO_IDS.test(CHART_JS), "no copy of the drawing (or its ids) in js/chart.js: the page gets the image, never its ids");
     a.ok(!/<svg/.test(CHART_JS.slice(CHART_JS.indexOf("export function makeMark"), CHART_JS.indexOf("export function makeMark") + 600)), "makeMark draws no inline SVG");
   });
 
-  t.test("final audit A9: one ChartDesk mark per chart, in the pane that owns it: the main pane (above the axis while it shows it), a maximised sub-pane, back; folds; the maximised pane removed; aria-hidden, class-based with no id, the owner's logo (LOGO); no write while nothing changes; dispose takes it away; a second chart has its own", a => {
+  t.test("final audit A9: one Chartbook mark per chart, in the pane that owns it: the main pane (above the axis while it shows it), a maximised sub-pane, back; folds; the maximised pane removed; aria-hidden, class-based with no id, the owner's logo (LOGO); no write while nothing changes; dispose takes it away; a second chart has its own", a => {
     const D = miniDom(), raf = frames(), f = fakeLwc({ raf });
     const hosts = { main: D.el(), rsi: D.el(), macd: D.el(), col: { dataset: {} } };
     hosts.rsi.hidden = hosts.macd.hidden = true;
@@ -258,7 +258,7 @@ export default function(t){
         a.ok(found.some(v => v.rule.startsWith("title-attribute")), "the logo's title is reported: " + found.map(v => v.rule).join());
       }finally{ host.remove(); }
     });
-    t.test("final audit A9 (browser): the real lightweight-charts in a frame with the app's stylesheets: no TradingView link on any chart; the mark sits exactly where the library's own logo sits on a chart of the same size and options (with the time axis, without it, in a maximised sub-pane); a press on it reaches the chart; hidden by .mark-under and on a folded pane; one per chart of two; LOGO: the owner's logo image loads under the app's CSP, 22 px, the same in all four themes; 4 charts: 4 marks and no id twice", async a => {
+    t.test("final audit A9 (browser): the real lightweight-charts in a frame with the app's stylesheets: no TradingView link on any chart; the mark sits exactly where the library's own logo sits on a chart of the same size and options (with the time axis, without it, in a maximised sub-pane); a press on it reaches the chart; hidden by .mark-under and on a folded pane; one per chart of two; LOGO: the owner's logo image loads under the app's CSP, 22 px, the same in all five themes; 4 charts: 4 marks and no id twice", async a => {
       const vendor = new URL("../vendor/lightweight-charts-5.3.0.standalone.production.js", import.meta.url).href;   // item 41: the library index.html loads
       const loader = new URL("./mark-frame.js", import.meta.url).href;
       const f = document.createElement("iframe");
@@ -335,7 +335,7 @@ export default function(t){
         a.eq(mk.querySelectorAll("img").length, 1, "one image"); a.eq(mk.querySelectorAll("svg").length, 0, "no inline SVG");
         for(let i = 0; i < 60 && !(img.complete && img.naturalWidth > 0); i++) await new Promise(r => setTimeout(r, 50));
         a.ok(img.complete && img.naturalWidth > 0, "the logo file loaded (the CSP's img-src allows it)");
-        a.eq(img.currentSrc, C.MARK_SRC, "the logo file"); a.ok(/\/icons\/chartdesk\.svg$/.test(img.currentSrc), img.currentSrc);
+        a.eq(img.currentSrc, C.MARK_SRC, "the logo file"); a.ok(/\/icons\/chartbook\.svg$/.test(img.currentSrc), img.currentSrc);
         const ib = img.getBoundingClientRect(); a.eq([ib.width, ib.height].join(), "22,22", "it fills the mark's 22 px box");
         // the dark tile stays dark in every theme: the page changes nothing on it (an <img> cannot see the page's tokens)
         for(const th of THEME_IDS){
@@ -382,7 +382,7 @@ export default function(t){
         a.eq(marks.filter(m => m.querySelector("img")?.naturalWidth > 0).length, 4, "each shows the logo");
         const ids = [...doc.querySelectorAll("[id]")].map(e => e.id), twice = ids.filter((x, i) => ids.indexOf(x) !== i);
         a.eq(twice.join(), "", "no id used twice on a page of 4 charts");
-        a.eq(doc.querySelectorAll("#cdBg, #cdRim, #cdF1, #cdF2, #cdF3, #cdF4, #cdCandle, linearGradient").length, 0, "the drawing's gradients stay inside the image");
+        a.eq(doc.querySelectorAll("#cbBg, #cbRim, #cbSpine, #cbPageL, #cbPageR, #cbCandle, linearGradient").length, 0, "the drawing's gradients stay inside the image");
       }finally{
         for(const v of views){ try{ v.dispose(); }catch(e){} }
         f.remove();

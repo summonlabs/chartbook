@@ -1,6 +1,6 @@
-/* ---------------- final audit, part STOP: "Stop ChartDesk" on the page ----------------
+/* ---------------- final audit, part STOP: "Stop Chartbook" on the page ----------------
    Paints js/stop-model.js's flow in #stopWrap / #stopDlg (index.html):
-   - Settings > About's row "Stop ChartDesk" and the palette command "Stop ChartDesk (shut down its local server)"
+   - Settings > About's row "Stop Chartbook" and the palette command "Stop Chartbook (shut down its local server)"
      open the question: a small modal dialog (over Settings too); Escape, a press outside it and Cancel close it and
      give focus back to the opener. Cancel has the focus first, so the Enter that chose the palette command cannot
      stop the server by itself.
@@ -8,7 +8,7 @@
      (offline.html's look), with how to start it again on this computer and Retry. Like offline.html it checks
      /api/health every HEALTH_PROBE_MS while the window is visible (at once when it is shown again, or on Retry), and
      reloads the page as soon as the server answers.
-   - The other ChartDesk windows of this browser hear it on the BroadcastChannel STOP_CHANNEL and show the same
+   - The other Chartbook windows of this browser hear it on the BroadcastChannel STOP_CHANNEL and show the same
      guidance at once; their own checks of /api/health then confirm it. A server still winding down answers 503,
      never 200, so it is not taken for one that is back.
    An installed app window reloaded while the server is down gets sw.js's offline page (item 53), as before. */
@@ -151,14 +151,14 @@ export function initStop(){
   wired = true;
   flow = createStopFlow({ known: serverInfo, health: readHealth, flush, dirty: () => !!syncStatus().dirty, post: postStop,
                           send, paint, checker: backgroundCheckerKnown, nav: browserNav() });
-  // local: read by ChartDesk.exe (launch/ChartDesk.cs) and the server (handler.py) from the data folder
+  // local: read by Chartbook.exe (launch/Chartbook.cs) and the server (handler.py) from the data folder
   registerSetting({ section: "about", id: "closeToTray", order: 28, label: "Close to the tray", kind: "toggle",
-    hint: "Closing the window keeps ChartDesk running, with an icon next to the clock: double-click it to open the window again, right-click it for a browser tab or to quit. For windows opened with ChartDesk.exe",
+    hint: "Closing the window keeps Chartbook running, with an icon next to the clock: double-click it to open the window again, right-click it for a browser tab or to quit. For windows opened with Chartbook.exe",
     get: () => normPrefs(state.prefs).closeToTray, set: v => setPref("closeToTray", !!v), defaultValue: PREF_DEFAULTS.closeToTray });
   registerCommand({ id: "app.tray", group: "View", order: 200, label: "Close to the tray (keep running when the window closes)", keywords: "minimize background taskbar",
     checked: () => normPrefs(state.prefs).closeToTray, run: () => setPref("closeToTray", !normPrefs(state.prefs).closeToTray) });
   registerSetting({ section: "about", id: "stop", order: 30, label: STOP_LABEL, kind: "action", action: STOP_LABEL,
-    hint: "Shut down ChartDesk's local server on this computer (your data is saved; it asks first and says how to start it again)",
+    hint: "Shut down Chartbook's local server on this computer (your data is saved; it asks first and says how to start it again)",
     run: () => { openStopDialog(); } });
   registerCommand({ id: "app.stop", group: "View", label: STOP_COMMAND, order: 210,
                     keywords: "quit exit close shut down shutdown turn off server end", run: () => { openStopDialog(); } });

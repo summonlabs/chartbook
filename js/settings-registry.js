@@ -103,7 +103,7 @@ const SESSION_TEXT = {
 /** The readout's rows [[label, text, warn?]] from a /api/health answer (null: the server did not
     answer). Pure; every value goes into the page as text. */
 export function healthRows(h){
-  if(!h || h.ok !== true) return [["Server", "Not answering: ChartDesk's local server isn't running. Open ChartDesk from its desktop shortcut to start it.", true]];
+  if(!h || h.ok !== true) return [["Server", "Not answering: Chartbook's local server isn't running. Open Chartbook from its desktop shortcut to start it.", true]];
   const rows = [["Server", `Running${h.version ? ` · version ${h.version}` : ""}${h.edition === "guest" ? " · guest edition" : ""}`]];
   const st = h.crumbState;
   if(st === "crumbless"){
