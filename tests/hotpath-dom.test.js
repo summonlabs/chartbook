@@ -2606,7 +2606,7 @@ export default function(t){
         Lo.setSymbol("UPS"); await until(() => Lo.diskStats.short === short0 + 3 && !Lo.chartView().busy);
         a.eq(state.symbol, "UPS"); a.eq(barCount(), back(731).length); a.eq(Lo.chartView().copy, true);
         a.eq(pill().kind, "stale", "the server answers: STALE, not OFFLINE"); a.ok(!toasts().includes("Couldn't load UPS"), toasts());
-        a.eq(copies[copies.length - 1], "UPS: cached copy shown, not refreshed: the Chartbook server cannot reach Yahoo Finance (is this computer online?)",
+        a.eq(copies[copies.length - 1], "UPS: cached copy shown, not refreshed: the ChartBook server cannot reach Yahoo Finance (is this computer online?)",
              "final audit A7 fix round 1: Yahoo out of reach for this request: a layout cell says it (the pill may read the other cells' answers)");
       } finally {
         Lo.setCellHooks(null);
@@ -4004,7 +4004,7 @@ export default function(t){
     });
   });
 
-  t.test("final audit A5: what the open drawer covers is out of reach while it is covered: the panes and splitters wholly under it are inert, a chart's corner mark whose middle is under it is hidden (its pane's class; final audit A9: the Chartbook mark, was the library's TradingView logo, and the pane it moves to); resized, the panes changed, closed: given back; one made inert by someone else is left so", async a => {
+  t.test("final audit A5: what the open drawer covers is out of reach while it is covered: the panes and splitters wholly under it are inert, a chart's corner mark whose middle is under it is hidden (its pane's class; final audit A9: the ChartBook mark, was the library's TradingView logo, and the pane it moves to); resized, the panes changed, closed: given back; one made inert by someone else is left so", async a => {
     const S = await startSync();
     const keptView = JSON.parse(JSON.stringify(S.getDoc().view));
     try{ await withPage({ timers: true }, async env => {
@@ -6250,7 +6250,7 @@ export default function(t){
       quotes.handler = () => ({ status: 503, body: { error: "crumb_unavailable" } });
       await pg.start();
       a.eq(hist.asks("PFC1"), 1); a.eq(quotes.asks(), 1, "^IRX asked once");
-      a.eq(pg.note().textContent, "Daily history unavailable right now. Chartbook tries again in a minute.");
+      a.eq(pg.note().textContent, "Daily history unavailable right now. ChartBook tries again in a minute.");
       a.ok(P.performanceInfo().wakeAt != null, "a timer of its own is armed");
       await clock.advance(P.RETRY_MS - 2000);
       a.eq(hist.asks("PFC1"), 1, "not before the minute");
@@ -8642,7 +8642,7 @@ function item32(t){
         const r0 = env.requests.length;
         click(menuItem(env, "#wlListMenu", "Export list as CSV")); await drain();
         a.eq(saved.length, 1); a.eq(saved[0].name, listFileName("Main", "csv"));
-        a.ok(/^Chartbook-Main-\d{4}-\d\d-\d\d\.csv$/.test(saved[0].name)); a.eq(saved[0].blob.type, "text/csv;charset=utf-8");
+        a.ok(/^ChartBook-Main-\d{4}-\d\d-\d\d\.csv$/.test(saved[0].name)); a.eq(saved[0].blob.type, "text/csv;charset=utf-8");
         const bytes = new Uint8Array(await saved[0].blob.arrayBuffer());
         a.eq([...bytes.slice(0, 3)].join(), "239,187,191", "the file starts with the UTF-8 mark (Excel); Blob.text() drops it when read");
         const csv = await saved[0].blob.text();
@@ -8676,7 +8676,7 @@ function item32(t){
         }
         click(menuItem(env, "#wlListMenu", "Export list as CSV"));
         a.eq(saved.length, 2); a.eq(lastToast(), "“Empty/€” has no symbols");
-        a.eq(listFileName("Empty/€", "csv").startsWith("Chartbook-Empty_€-"), true, "its file would be named safely");
+        a.eq(listFileName("Empty/€", "csv").startsWith("ChartBook-Empty_€-"), true, "its file would be named safely");
         a.eq(S.getDoc().watchlists.length, 3, "nothing written to the document");
         // final audit TVSYM: both TradingView items say so; a list with symbols the mapping does not know: they are
         // written in Yahoo's spelling (never dropped) and the toasts name them
@@ -9040,7 +9040,7 @@ function item28(t){
       await start();
       a.eq(hist.asks("PFA"), 1); a.eq(hist.asks("PFN"), 1); a.eq(hist.asks("PFX"), 1);
       const note = () => tab().querySelector(".pfo-vnote").textContent;
-      a.eq(note(), "No daily prices for PFA, PFN: valued at the last trade price. No daily prices for the benchmark PFX. Chartbook tries again in a minute.");
+      a.eq(note(), "No daily prices for PFA, PFN: valued at the last trade price. No daily prices for the benchmark PFX. ChartBook tries again in a minute.");
       a.eq(PF.portfolioInfo().retry.join(), "PFA,PFX", "the failures, not the 404"); a.eq(PF.portfolioInfo().retryArmed, true, "a timer of the tab's own");
       await clock.advance(PFM.RETRY_MS - 2000);
       a.eq(hist.asks("PFA"), 1, "not before the minute");
@@ -9770,7 +9770,7 @@ async function alPage(alerts, fn, { sym = "ALB-USD", watch = ["ALB-USD"], locks 
     const doc = env.dom.doc, mk = (tag, id, parent = doc.body) => { const e = doc.createElement(tag); if(id) e.id = id; parent.appendChild(e); return e; };
     const side = mk("aside", "side"), panel = mk("div", "sidePanel", side), tabsHost = mk("div", "sideTabs", panel);
     tabsHost.appendChild(env.$("#watch")); mk("div", "sideTablist", side); mk("div", "chartCol"); mk("div", "feedAnnounce"); mk("button", "alertBtn");
-    doc.title = "Chartbook"; doc.hasFocus = () => !doc.hidden;
+    doc.title = "ChartBook"; doc.hasFocus = () => !doc.hidden;
     const M = await import("../js/alerts-model.js");
     const d = S.getDoc();
     d.alerts = M.cleanAlertList(alerts.map((x, i) => M.normAlert({ createdAt: i + 1, stateAt: 1, ...x })));
@@ -10569,13 +10569,13 @@ function item31(t){
     }, { net0: { hb: 404 } });
   });
 
-  t.test("item 31: the Alerts tab names a background checker that ran within a day (from the heartbeat's answer); otherwise alerts are checked only while Chartbook is open", async a => {
+  t.test("item 31: the Alerts tab names a background checker that ran within a day (from the heartbeat's answer); otherwise alerts are checked only while ChartBook is open", async a => {
     await alPage([above("a1", 61000)], async ({ env, net, clock, drain }) => {
       const where = () => env.$("#sidePanel-alerts").querySelector(".al-where").textContent;
-      a.ok(where().startsWith("Alerts are checked only while Chartbook is open in a browser tab. This tab checks them."), where());
+      a.ok(where().startsWith("Alerts are checked only while ChartBook is open in a browser tab. This tab checks them."), where());
       net.checker = { lastRun: clock.now() - 10 * 60000, lastChecked: clock.now() - 10 * 60000 };
       await clock.advance(46000); await drain();
-      a.ok(/^Alerts are checked while Chartbook is open in a browser tab, and by the background alert checker while it is closed \(its last run: .+\)\. This tab checks them\.$/.test(where()), where());
+      a.ok(/^Alerts are checked while ChartBook is open in a browser tab, and by the background alert checker while it is closed \(its last run: .+\)\. This tab checks them\.$/.test(where()), where());
       net.checker = { lastRun: clock.now() - 2 * 86400000 };
       await clock.advance(46000); await drain();
       a.ok(where().startsWith("Alerts are checked only while"), "a checker that has not run for two days is not named: " + where());
@@ -10583,13 +10583,13 @@ function item31(t){
   });
 
   t.test("item 31 fix round 1: a tab that sends no heartbeat still names the checker (a second tab, the evaluating tab before its first answer, one with no enabled alert opening the dialog), asking the data folder at most once a minute; the evaluating tab's answers are not asked again", async a => {
-    const NAMED = /^Alerts are checked while Chartbook is open in a browser tab, and by the background alert checker while it is closed \(its last run: [^)]+\)\./;
+    const NAMED = /^Alerts are checked while ChartBook is open in a browser tab, and by the background alert checker while it is closed \(its last run: [^)]+\)\./;
     const ck = { lastRun: AL_T0 - 10 * 60000, lastChecked: AL_T0 - 10 * 60000 };
-    // a second Chartbook tab: another tab holds the lock, so this one sends no heartbeat
+    // a second ChartBook tab: another tab holds the lock, so this one sends no heartbeat
     await alPage([above("a1", 61000)], async ({ A, env, net, clock, quote, poll, drain }) => {
       const where = () => env.$("#sidePanel-alerts").querySelector(".al-where").textContent;
       a.eq(A.isAlertLeader(), false); a.eq(net.beats.length, 0, "it sends no heartbeat");
-      a.ok(NAMED.test(where()) && where().endsWith(" Another Chartbook tab checks them and plays the sound."), where());
+      a.ok(NAMED.test(where()) && where().endsWith(" Another ChartBook tab checks them and plays the sound."), where());
       a.eq(net.checkerGets.length, 1, "asked once when the tab was shown");
       for(let i = 0; i < 3; i++){ quote("ALB-USD", 60900 + i); await clock.advance(15000); await poll(); }
       a.eq(net.checkerGets.length, 1, "repaints within a minute ask nothing");
@@ -10639,7 +10639,7 @@ function item31(t){
       const where = () => env.$("#sidePanel-alerts").querySelector(".al-where").textContent;
       for(let i = 0; i < 8; i++){ quote("ALB-USD", 60900 + i); await clock.advance(15000); await poll(); }
       a.ok(net.checkerGets.length >= 1 && net.checkerGets.length <= 3, "at most once a minute: " + net.checkerGets.length + " in 2 minutes");
-      a.ok(where().startsWith("Alerts are checked only while Chartbook is open in a browser tab. Another Chartbook tab checks them"), where());
+      a.ok(where().startsWith("Alerts are checked only while ChartBook is open in a browser tab. Another ChartBook tab checks them"), where());
     }, { lead: false, tabShown: true, net0: { hb: 404 } });
   });
 }
@@ -11237,7 +11237,7 @@ function item33(t){
       quote("ALB-USD", 60900); await poll(); await clock.advance(16000);
       quote("ALB-USD", 61100); await poll(); a.eq(A.alertStats.fired, 1, "the crossing is not taken for old data"); a.eq(al("r2").enabled, true);
     });
-    // reached while Chartbook was closed: at the start; but only by the tab with the lock
+    // reached while ChartBook was closed: at the start; but only by the tab with the lock
     const past = rem("r3", { params: { day: "2026-11-20", event: "", eventDay: null } });
     await alPage([past], async ({ A, al, log }) => { a.eq(A.alertStats.fired, 1); a.eq(al("r3").enabled, false); a.eq(log()[0].text, "KOO reminder for Fri, Nov 20, 2026"); });
     await alPage([past], async ({ A, al, other, clock }) => {
@@ -13654,7 +13654,7 @@ function item25(t){
       Lo.setSymbol("FRED:ZZZ9"); await land(); a.eq(json([state.symbol, state.interval, state.range]), '["AAA","5m","5d"]', "the view goes back"); a.eq(env.$("#toasts").children.at(-1).querySelector(".toast-msg").textContent, "Couldn't load FRED:ZZZ9: FRED has no series with this id"); a.ok(!off(btn("#ivWrap", "5m")));
       // the view chosen for it is forgotten with it: D over a year, chosen now, stays with the next symbol
       T.chooseInterval("1d"); await land(); Lo.setSymbol("BBB"); await land(); a.eq(json([state.symbol, state.interval, state.range]), '["BBB","1d","1y"]'); T.chooseInterval("5m"); await land(); Lo.setSymbol("AAA"); await land();
-      opt.rows = () => ({ status: 502, error: "upstream_unreachable" }); Lo.setSymbol("FRED:T10Y2Y"); await land(); a.eq(says(), "Couldn't load FRED:T10Y2Y: the Chartbook server cannot reach FRED (is this computer online?)");
+      opt.rows = () => ({ status: 502, error: "upstream_unreachable" }); Lo.setSymbol("FRED:T10Y2Y"); await land(); a.eq(says(), "Couldn't load FRED:T10Y2Y: the ChartBook server cannot reach FRED (is this computer online?)");
       // the start view's interval, or Import, cannot put it on intraday bars
       Object.assign(state, { symbol: "FRED:DGS10", interval: "5m", range: "5d" }); Lo.loadChart(); await land(); a.eq(json([state.interval, state.range, state.meta.symbol]), '["1d","1y","FRED:DGS10"]');
       // feed.js: current while it is held, then asked again quietly; never polled
@@ -13745,9 +13745,9 @@ function item25(t){
     await macroPage(async ({ land, env, opt, Lo, TM }) => {
       addLoadUi(env); state.loadSeq = state.loadedSeq = 900000 + caseNo * 1000; let last = [4.92, 4.92]; opt.rows = () => [...TM.business("2026-09-01", "2026-11-20", () => 4.5), { date: "2026-11-23", value: last[0] }, { date: "2026-11-24", value: last[1] }];
       const seen = () => [document.title, env.$("#qPrice").className, env.$("#qChg").className, env.$("#qChg").textContent].join(" | "); env.chart = q => dailyAnswer(q.get("symbol"));
-      Lo.setSymbol("FRED:DFF"); await land(); a.eq(seen(), "4.92 FRED:DFF · Chartbook | num flat | num chg-pill flat | 0.00 pp");
+      Lo.setSymbol("FRED:DFF"); await land(); a.eq(seen(), "4.92 FRED:DFF · ChartBook | num flat | num chg-pill flat | 0.00 pp");
       const Lg = await fresh("legend.js"); Lg.renderLegend(pc(), state.candles.at(-1)); const chg = () => env.$("#legendOHLC").children.find(c => c.textContent.includes(" pp")); a.eq(chg().className + " " + chg().textContent.trim(), "num flat 0.00 pp");
-      last = [4.92, 4.9]; Lo.setSymbol("FRED:DGS2"); await land(); a.eq(seen(), "4.90 ▼ FRED:DGS2 · Chartbook | num down | num chg-pill down | -0.02 pp"); last = [4.9, 4.92]; Lo.setSymbol("FRED:DGS5"); await land(); a.eq(seen(), "4.92 ▲ FRED:DGS5 · Chartbook | num up | num chg-pill up | +0.02 pp");
+      last = [4.92, 4.9]; Lo.setSymbol("FRED:DGS2"); await land(); a.eq(seen(), "4.90 ▼ FRED:DGS2 · ChartBook | num down | num chg-pill down | -0.02 pp"); last = [4.9, 4.92]; Lo.setSymbol("FRED:DGS5"); await land(); a.eq(seen(), "4.92 ▲ FRED:DGS5 · ChartBook | num up | num chg-pill up | +0.02 pp");
       Lo.setSymbol("AAA"); await land(); a.ok(document.title.startsWith("100.00 ▲ AAA") && env.$("#qPrice").className.startsWith("num up"), seen());
     });
   });
@@ -15607,7 +15607,7 @@ function item39b(t){
         a.ok(env.$("#chartSkel").hidden, "the page chart's skeleton does not cover the page chart's bars");
         // fix round 2: no bars of its own: the header shows nothing of LYA's beside LYE
         a.eq(env.$("#qPrice").textContent, "—", "the price: none (LYA's stayed beside LYE)"); a.eq(env.$("#qChg").textContent, "");
-        a.eq(document.title, "LYE · Chartbook", "the tab's title: its symbol's");
+        a.eq(document.title, "LYE · ChartBook", "the tab's title: its symbol's");
         await settledAll(Lo, main, c2);
         a.ok(chartReqs(env, n0).some(r => /symbol=LYE/.test(r)), "asked again");
         a.ok(env.$("#errBox").classList.contains("show"), "failed again, as the active chart: the full-pane message");
@@ -15616,7 +15616,7 @@ function item39b(t){
         CI.setActiveChart(main);
         a.ok(!env.$("#errBox").classList.contains("show"), "the pane went with it");
         a.ok(!note.hidden && /LYE/.test(note.textContent), "its note is back");
-        a.eq(env.$("#qPrice").textContent, "100.00", "the page chart active again: its price"); a.ok(/^100\.00 .*LYA · Chartbook$/.test(document.title), document.title);
+        a.eq(env.$("#qPrice").textContent, "100.00", "the page chart active again: its price"); a.ok(/^100\.00 .*LYA · ChartBook$/.test(document.title), document.title);
         down = false;
         CI.setActiveChart(c2);
         await settledAll(Lo, main, c2);
@@ -15658,7 +15658,7 @@ function item39b(t){
         await settledAll(Lo, main, c2);
         a.eq(c2.model.symbol, "LYB", "it went back to LYB");
         a.eq(price(), "200.00", "the header shows LYB's quote at once (was '—' until the next quote)");
-        a.ok(/^200\.00 .*LYB · Chartbook$/.test(document.title), "and the tab's title: " + document.title);
+        a.ok(/^200\.00 .*LYB · ChartBook$/.test(document.title), "and the tab's title: " + document.title);
         a.eq(env.$("#qChg").textContent, "+1.00 (+0.50%)", "its change too");
         // c2 asks for another interval of its own symbol; made active again meanwhile: its quote stays up
         CI.setActiveChart(main);
@@ -18978,7 +18978,7 @@ function item52(t){
 /* ---------------- final audit STOP fix round 1: js/stop.js on the page ----------------
    tests/stop.test.js drives js/stop-model.js (the words and the flow) with fakes; this drives js/stop.js itself, the
    page's wiring that nothing ran before: index.html's own #stopWrap markup (its logo left out: the fake parser has
-   no self-closing or void tags) on two fake pages (two Chartbook windows of one browser), a fake fetch standing in for the
+   no self-closing or void tags) on two fake pages (two ChartBook windows of one browser), a fake fetch standing in for the
    server (/api/health with its platform and edition; POST /api/shutdown, refused without the store's header) and a
    fake BroadcastChannel that carries a post to the other windows' channels of the same name, as a browser does.
    Checked: Settings > About's row and the palette command exist and open the question (focus on Cancel; the server's
@@ -19047,7 +19047,7 @@ function auditStop(t){
       AN.resetAnnounceForTests();
       const docA = env.dom.doc, openerA = addStop(docA), $A = sel => docA.querySelector(sel), wrap = $A("#stopWrap");
       a.ok(wrap && wrap.hidden && $A("#stopGo") && $A("#stopCancel") && $A("#stopRetry") && $A("#stopRetry").hidden, "fixture: index.html's markup, closed");
-      // ---- window B: another Chartbook window of this browser, open before the stop (its own page, its own copy of stop.js)
+      // ---- window B: another ChartBook window of this browser, open before the stop (its own page, its own copy of stop.js)
       const domB = makeDom(), docB = domB.doc, $B = sel => docB.querySelector(sel);
       addStop(docB);
       const onB = fn => withGlobal("document", docB, fn);
@@ -19060,7 +19060,7 @@ function auditStop(t){
       try{
         a.ok(chanOf(docA) && chanOf(docB) && chanOf(docA) !== chanOf(docB), "each window opened the channel " + SM.STOP_CHANNEL);
         const row = SET.settingsRegistry.rowsOf("about").find(r => r.id === "stop");
-        a.ok(row && row.kind === "action" && row.label === SM.STOP_LABEL && typeof row.run === "function", "Settings > About has the Stop Chartbook row");
+        a.ok(row && row.kind === "action" && row.label === SM.STOP_LABEL && typeof row.run === "function", "Settings > About has the Stop ChartBook row");
         const cmd = SH.paletteItems().find(x => x.id === "app.stop");
         a.ok(cmd && cmd.label === SM.STOP_COMMAND && cmd.group === "View", "the palette lists " + SM.STOP_COMMAND);
         // ---- the question, from Settings > About
@@ -19070,7 +19070,7 @@ function auditStop(t){
         a.ok(env.dom.active === $A("#stopCancel"), "focus on Cancel first (the Enter that chose it cannot stop the server)");
         await drain();                                                         // the fresh /api/health answer
         const q = SM.stopQuestion({ platform: "macos", edition: "guest", dirty });
-        a.eq($A("#stopTitle").textContent, "Stop Chartbook?");
+        a.eq($A("#stopTitle").textContent, "Stop ChartBook?");
         a.eq($A("#stopWhy").children.map(p => p.textContent).join(" | "), q.lines.join(" | "), "what stopping means");
         a.eq(squash($A("#stopHow").textContent), squash(plain(SM.startAgainHtml("macos", "guest"))), "how to start it again: the server's own platform and edition");
         a.ok(!$A("#stopGo").hidden && !$A("#stopCancel").hidden && $A("#stopRetry").hidden && !$A("#stopGo").disabled, "Stop / Cancel");
@@ -19130,7 +19130,7 @@ function auditStop(t){
           a.ok(!wrapB.hidden && wrapB.classList.contains("stopped"), "the other window: the guidance at once");
           const pb = SM.stoppedPage({ platform: "macos", edition: "guest", by: "elsewhere", unsaved: dirty });
           a.eq($B("#stopTitle").textContent, LM.SERVER_DOWN.title);
-          a.eq($B("#stopWhy").children.map(p => p.textContent).join(" | "), pb.lines.join(" | "), "\"It was stopped from another Chartbook window.\"");
+          a.eq($B("#stopWhy").children.map(p => p.textContent).join(" | "), pb.lines.join(" | "), "\"It was stopped from another ChartBook window.\"");
           a.eq(squash($B("#stopHow").textContent), squash(plain(SM.startAgainHtml("macos", "guest"))), "in the stopping server's words");
           a.ok(domB.active === $B("#stopRetry"), "focus on its Retry");
           a.eq(SB.stopStats.received, 1); a.eq(SB.stopStats.stopped, 0);

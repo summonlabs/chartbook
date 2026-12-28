@@ -38,7 +38,7 @@ static class ChartbookLauncher
         vbs = Path.Combine(here, "Start Chartbook (Windows).vbs");
         if (!File.Exists(vbs))
         {
-            MessageBox.Show("Chartbook's launcher is missing: " + vbs, "Chartbook",
+            MessageBox.Show("ChartBook's launcher is missing: " + vbs, "ChartBook",
                             MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
             return 1;
         }
@@ -131,7 +131,7 @@ static class ChartbookLauncher
         try { Process.Start(psi); return true; }
         catch (Exception e)
         {
-            MessageBox.Show("Chartbook could not start: " + e.Message, "Chartbook",
+            MessageBox.Show("ChartBook could not start: " + e.Message, "ChartBook",
                             MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
             return false;
         }
@@ -181,18 +181,18 @@ static class ChartbookLauncher
         if (first)
         {
             var menu = new ContextMenuStrip();
-            var open = menu.Items.Add("Open Chartbook", null, (o, e) => Reopen());
+            var open = menu.Items.Add("Open ChartBook", null, (o, e) => Reopen());
             open.Font = new System.Drawing.Font(open.Font, System.Drawing.FontStyle.Bold);
             menu.Items.Add("Open in a browser tab", null, (o, e) => Launcher("--close-with-app --open-tab"));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Quit", null, (o, e) => { Launcher("--stop"); Application.Exit(); });
-            tray = new NotifyIcon { Text = "Chartbook", ContextMenuStrip = menu,
+            tray = new NotifyIcon { Text = "ChartBook", ContextMenuStrip = menu,
                                     Icon = new System.Drawing.Icon(Path.Combine(here, "icons", "chartbook.ico"), SystemInformation.SmallIconSize) };
             tray.DoubleClick += (o, e) => Reopen();
         }
         tray.Visible = true;
         if (asked == null) asked = new EventWaitHandle(false, EventResetMode.AutoReset, openName);
-        if (first) tray.ShowBalloonTip(4000, "Chartbook is still running", "Double-click this icon to open it again.", ToolTipIcon.None);
+        if (first) tray.ShowBalloonTip(4000, "ChartBook is still running", "Double-click this icon to open it again.", ToolTipIcon.None);
     }
     static void Reopen() { if (!opening) OpenWindow(); }
     static void LeaveTray()
@@ -371,7 +371,7 @@ static class ChartbookLauncher
         }
 
         // the last quote title (title.txt), drawn while a new window's own title is still a placeholder
-        static readonly Regex PendingRe = new Regex(@"^(?:127\.0\.0\.1_/.*|(?:\S+ · )?Chartbook)$", RegexOptions.Compiled);
+        static readonly Regex PendingRe = new Regex(@"^(?:127\.0\.0\.1_/.*|(?:\S+ · )?Chart[Bb]ook)$", RegexOptions.Compiled);
         const int SeedSeconds = 6, UnpaintedMs = 250;
         string seedTitle, savedTitle;
         DateTime seedUntil, sampleFrom;
@@ -801,7 +801,7 @@ static class ChartbookLauncher
     }
 
     // ---- the Chartbook app windows: visible top-level browser windows whose title ends in
-    // "Chartbook" (the page's title) and is not a browser tab's ("... - Microsoft Edge")
+    // "ChartBook" (the page's title; "Chartbook" before the capital B) and is not a browser tab's ("... - Microsoft Edge")
     static string ClassOf(IntPtr h) { var s = new StringBuilder(64); GetClassName(h, s, s.Capacity); return s.ToString(); }
     static string TitleOf(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, s.Capacity); return s.ToString(); }
     static List<IntPtr> ChartbookWindows()
@@ -816,7 +816,7 @@ static class ChartbookLauncher
         }, IntPtr.Zero);
         return found;
     }
-    static bool IsAppTitle(string t) { return t.EndsWith("Chartbook") && !t.Contains("Microsoft") && !t.Contains("Google Chrome"); }
+    static bool IsAppTitle(string t) { return (t.EndsWith("ChartBook") || t.EndsWith("Chartbook")) && !t.Contains("Microsoft") && !t.Contains("Google Chrome"); }
 
     // ---- window identity (AppUserModelID and its relaunch properties) ----
     static void Tag(IntPtr hwnd, string exe)
@@ -829,7 +829,7 @@ static class ChartbookLauncher
             var fmt = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");  // PKEY_AppUserModel_*
             Set(store, fmt, 2, "\"" + exe + "\"");                       // RelaunchCommand
             Set(store, fmt, 3, exe + ",0");                              // RelaunchIconResource
-            Set(store, fmt, 4, "Chartbook");                             // RelaunchDisplayNameResource
+            Set(store, fmt, 4, "ChartBook");                             // RelaunchDisplayNameResource
             Set(store, fmt, 5, AppId);                                   // ID (last: it applies the rest)
             store.Commit();
         }

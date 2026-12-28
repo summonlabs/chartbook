@@ -294,7 +294,7 @@ export function createFredStore({ request, now = () => Date.now(), max = FRED_ST
       try{
         a = await request(k, signal);
         rows = cleanRows(a?.data);
-        if(!rows?.length) throw new Error("FRED sent an answer Chartbook cannot read");
+        if(!rows?.length) throw new Error("FRED sent an answer ChartBook cannot read");
       }catch(err){
         if(signal?.aborted || gen !== generation) throw abortError();
         const old = kept.get(k);

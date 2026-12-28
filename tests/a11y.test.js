@@ -645,7 +645,7 @@ export default function(t){
                      /id="bottom" role="region" aria-label="Range and status"/, /id="watchRows" role="listbox" aria-label="Watchlist"[^>]* aria-multiselectable="true"/,
                      /id="modal" role="dialog" aria-modal="true"/, /id="searchInput"[^>]*role="combobox"/, /id="results" role="listbox"/,
                      /<div id="tip" role="tooltip" hidden><\/div>/, /<div id="feedAnnounce" class="sr-only" role="status"><\/div>/,
-                     /<nav id="tabBar" aria-label="Views" hidden><\/nav>/, /id="moreSheet" role="dialog"/, /class="logo" role="img" aria-label="Chartbook"/,
+                     /<nav id="tabBar" aria-label="Views" hidden><\/nav>/, /id="moreSheet" role="dialog"/, /class="logo" role="img" aria-label="ChartBook"/,
                      // the symbol button's name joins its three texts with spaces ("MSFT NasdaqGS Stock")
                      /id="symBtn"[^>]*aria-labelledby="symBtnTxt symExch symType"/])
       a.ok(re.test(INDEX_HTML), String(re));

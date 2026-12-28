@@ -28,10 +28,10 @@ export const HEALTH_PROBE_MS = 5000;
 /** offline.html's words (item 53), shared by the in-app full-pane message. `how*` are HTML (fixed
     text, no data in them): the same markup offline.html has. */
 export const SERVER_DOWN = Object.freeze({
-  title: "Chartbook's local server isn't running",
-  intro: "Chartbook gets its charts from a small server on this computer, and it is not answering.",
-  howWindows: "Open Chartbook from its <b>desktop shortcut</b>, or start it from the Chartbook folder: double-click <code>Start Chartbook (Windows).vbs</code>.",
-  howPosix: "Open Chartbook from its <b>desktop shortcut</b> (on a Mac, <b>Chartbook</b> in Applications), or start it from the Chartbook folder: on a Mac, in Terminal, type <code>sh </code> and drag <code>Start Chartbook (Mac).command</code> into the window; on Linux, run <code>sh start.sh</code> there.",
+  title: "ChartBook's local server isn't running",
+  intro: "ChartBook gets its charts from a small server on this computer, and it is not answering.",
+  howWindows: "Open ChartBook from its <b>desktop shortcut</b>, or start it from the ChartBook folder: double-click <code>Start Chartbook (Windows).vbs</code>.",
+  howPosix: "Open ChartBook from its <b>desktop shortcut</b> (on a Mac, <b>ChartBook</b> in Applications), or start it from the ChartBook folder: on a Mac, in Terminal, type <code>sh </code> and drag <code>Start Chartbook (Mac).command</code> into the window; on Linux, run <code>sh start.sh</code> there.",
   reconnect: "This window reconnects by itself as soon as the server is back.",
   checking: "Checking…",
   back: "The server is back. Loading the chart…",
@@ -80,11 +80,11 @@ export function yahooWords(text){
 export function loadFailReason(kind, e, { symbolChanged = true, fred = false } = {}){
   const who = fred ? "FRED" : "Yahoo Finance";
   switch(kind){
-    case "server": return "the local Chartbook server is not answering";
+    case "server": return "the local ChartBook server is not answering";
     case "upstream":
       if(e?.timeout) return `${who} did not answer in time`;
       if(e?.status === 429) return `${who} is limiting requests; try again in a minute`;
-      if(e?.code === "upstream_unreachable") return `the Chartbook server cannot reach ${who} (is this computer online?)`;
+      if(e?.code === "upstream_unreachable") return `the ChartBook server cannot reach ${who} (is this computer online?)`;
       return `${who} answered with an error (HTTP ${e?.status ?? "?"})`;
     case "nodata": {
       if(fred && (e?.status === 404 || e?.description)) return e.status === 404 ? "FRED has no series with this id" : String(e.description);
@@ -95,7 +95,7 @@ export function loadFailReason(kind, e, { symbolChanged = true, fred = false } =
       if(said) return said;
       return symbolChanged ? "Yahoo Finance has no data for this symbol" : "Yahoo Finance has no data for this interval and range";
     }
-    case "invalid": return "it is not a symbol Chartbook can look up";
+    case "invalid": return "it is not a symbol ChartBook can look up";
     default: return String(e?.message || e || "unknown error");
   }
 }
@@ -150,11 +150,11 @@ export function failPane(kind, { label = "", reason = "", e = null, posix = fals
              note: SERVER_DOWN.reconnect, status: checked ? stillDownText(checked) : "", actions: ["retry"], primary: "retry" };
   if(kind === "upstream"){
     const unreachable = e?.code === "upstream_unreachable";
-    const line = unreachable ? `The Chartbook server on this computer is running, but it cannot reach ${who}. Check this computer's internet connection.`
+    const line = unreachable ? `The ChartBook server on this computer is running, but it cannot reach ${who}. Check this computer's internet connection.`
       : e?.status === 429 ? `${who} is limiting requests from this computer for a while.`
-      : e?.timeout ? `The Chartbook server on this computer is running, but ${who} did not answer in time.`
-      : `The Chartbook server on this computer is running, but ${who} answered with an error (HTTP ${e?.status ?? "?"}).`;
-    return { kind, title: unreachable ? `Chartbook can't reach ${who}` : `${who} isn't answering`, lines: [line], how: null,
+      : e?.timeout ? `The ChartBook server on this computer is running, but ${who} did not answer in time.`
+      : `The ChartBook server on this computer is running, but ${who} answered with an error (HTTP ${e?.status ?? "?"}).`;
+    return { kind, title: unreachable ? `ChartBook can't reach ${who}` : `${who} isn't answering`, lines: [line], how: null,
              note: `The chart loads by itself as soon as ${who} answers.`,
              status: checked ? `${RETRY_HINT} Last try ${checked}.` : RETRY_HINT, actions: ["retry"], primary: "retry" };
   }

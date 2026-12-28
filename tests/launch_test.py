@@ -1601,7 +1601,7 @@ class AppManifest(unittest.TestCase):
         with open(os.path.join(ROOT, "manifest.webmanifest"), encoding="utf-8") as f:
             m = json.load(f)
         self.assertEqual((m["name"], m["short_name"], m["start_url"], m["scope"], m["display"], m["id"]),
-                         ("Chartbook", "Chartbook", "/", "/", "standalone", "/"))
+                         ("ChartBook", "ChartBook", "/", "/", "standalone", "/"))
         # item 42: the colours are tokens in css/tokens.css; the dark theme's block is the default
         with open(os.path.join(ROOT, "css", "tokens.css"), encoding="utf-8") as f:
             css = f.read()

@@ -7,9 +7,9 @@
   box.id = "fileNotice";
   box.setAttribute("role", "alert");
   /* the same guidance as offline.html (item 53), the page shown when the server is not running */
-  box.innerHTML = "<b>Chartbook needs its local server.</b>" +
+  box.innerHTML = "<b>ChartBook needs its local server.</b>" +
     "<span>This page was opened as a file, and the app cannot run that way. " +
-    "Open Chartbook from its desktop shortcut, or start it from the Chartbook folder: " +
+    "Open ChartBook from its desktop shortcut, or start it from the ChartBook folder: " +
     "double-click <code>Start Chartbook (Windows).vbs</code> (it starts the server and opens the app), " +
     "or run <code>python start-server.py</code> there and open <code>http://127.0.0.1:8086/</code>.</span>";
   document.body.appendChild(box);

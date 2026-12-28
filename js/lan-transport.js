@@ -205,7 +205,7 @@ function showPairOverlay(info){
   pairLeftEl.append(track, pairTimeEl);
 
   const p = document.createElement("p");
-  p.textContent = "Type this number in Chartbook on the PC to link this device.";
+  p.textContent = "Type this number in ChartBook on the PC to link this device.";
   box.append(pairCodeEl, pairLeftEl, p);
   pairWrapEl.append(box);
   tickPairLeft();

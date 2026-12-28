@@ -205,7 +205,7 @@ class LanEndToEndTests(unittest.TestCase):
         # 1. Static shell allowed; direct unencrypted API calls refused
         st, html = self._raw("GET", "/index.html")
         self.assertEqual(st, 200)
-        self.assertIn(b"Chartbook", html)
+        self.assertIn(b"ChartBook", html)
         st, _ = self._raw("GET", "/api/health")
         self.assertEqual(st, 403)
         st, _ = self._raw("GET", "/api/userdata")

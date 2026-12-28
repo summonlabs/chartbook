@@ -1,5 +1,5 @@
-/* Final audit LOGO (the owner's new logo, approved 2026-12-01): icons/chartbook.svg is every Chartbook logo.
-   - index.html: the top bar's logo (20 px, still role img named Chartbook) and the two cards' heads (#errBox, #stopDlg:
+/* Final audit LOGO (the owner's new logo, approved 2026-12-01): icons/chartbook.svg is every ChartBook logo.
+   - index.html: the top bar's logo (20 px, still role img named ChartBook) and the two cards' heads (#errBox, #stopDlg:
      26 px) show the file through <img alt="">, so the drawing's gradient ids stay inside the image (a page shows
      the logo up to 3 + 4 times: the top bar, the cards, a 4-chart layout's corner marks); no inline SVG draws the
      old icon anywhere in the page or the modules; the favicon is the file; css/app.css sizes the images as it sized
@@ -22,11 +22,11 @@ const logoAt = size => LOGO.replaceAll("SIZE", String(size));
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export default function(t){
-  t.test("final audit LOGO: every logo in index.html is the owner's logo file in an <img alt=\"\">: the top bar's (20 px, the span keeps role img and the name Chartbook), #errBox's and #stopDlg's heads (26 px); no inline SVG of the old icon; none of the drawing's ids in the page; the favicon is the file; app.css sizes the images as it did the SVGs", a => {
+  t.test("final audit LOGO: every logo in index.html is the owner's logo file in an <img alt=\"\">: the top bar's (20 px, the span keeps role img and the name ChartBook), #errBox's and #stopDlg's heads (26 px); no inline SVG of the old icon; none of the drawing's ids in the page; the favicon is the file; app.css sizes the images as it did the SVGs", a => {
     const imgs = [...INDEX_HTML.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<img\b[^>]*>/g)].map(m => m[0]);
     a.eq(imgs.join(" "), [logoAt(20), logoAt(26), logoAt(26)].join(" "), "three logos, each the file");
-    a.ok(new RegExp(esc('<span class="logo" role="img" aria-label="Chartbook">') + "\\s*" + esc(logoAt(20)) + "\\s*"
-                    + esc('<span class="logo-txt">Chartbook</span>') + "\\s*</span>").test(INDEX_HTML), "the top bar's logo: 20 px, named Chartbook by its span");
+    a.ok(new RegExp(esc('<span class="logo" role="img" aria-label="ChartBook">') + "\\s*" + esc(logoAt(20)) + "\\s*"
+                    + esc('<span class="logo-txt">ChartBook</span>') + "\\s*</span>").test(INDEX_HTML), "the top bar's logo: 20 px, named ChartBook by its span");
     for(const head of ['<h2 id="errTitle">', '<h2 id="stopTitle">'])
       a.ok(new RegExp(esc('<div class="err-head">') + "\\s*" + esc(logoAt(26)) + "\\s*" + esc(head)).test(INDEX_HTML), "the card's head: " + head);
     a.ok(!/<svg[^>]*viewBox="0 0 32 32"/.test(INDEX_HTML) && !/<rect width="32" height="32"/.test(INDEX_HTML), "no inline SVG of the old icon (its 32-unit box, the accent square)");

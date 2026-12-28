@@ -540,7 +540,7 @@ function fredDetails(src, f){
       ] },
       { id: "profile", title: "Source", rows: [ROW("src", "Source", "FRED, St. Louis Fed")] },
     ],
-    profile: { description: "Federal Reserve Economic Data (FRED) comes from the Federal Reserve Bank of St. Louis. Chartbook uses public CSV or your optional API key and caches the series for six hours. Dates without a value have no bar. Weekly and monthly bars show the last value in the period.",
+    profile: { description: "Federal Reserve Economic Data (FRED) comes from the Federal Reserve Bank of St. Louis. ChartBook uses public CSV or your optional API key and caches the series for six hours. Dates without a value have no bar. Weekly and monthly bars show the last value in the period.",
                website: fredPage(s.id), websiteText: `fred.stlouisfed.org/series/${s.id}` } };
 }
 /** The line under the name: symbol · exchange · currency (the exchange as the symbol button's

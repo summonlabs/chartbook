@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chartbook</title>
+<title>ChartBook</title>
 <script src="js/early-title.js"></script>
 <!-- item 11: install as an app (own window, taskbar icon). The favicon is icons/chartbook.svg;
      tools/make_icons.py renders the PNG/ICO sizes from it. theme-color follows the theme (toolbar.js).
@@ -33,9 +33,9 @@
   <!-- item 46: below 900 px the compact bar: symbol, the interval as a dropdown, the quote and "More"
        (#moreBtn; js/layout.js moves the chart and app groups into #moreSheet, and back) -->
   <div id="topbar" role="banner">
-    <span class="logo" role="img" aria-label="Chartbook">
+    <span class="logo" role="img" aria-label="ChartBook">
       <img src="icons/chartbook.svg" width="20" height="20" alt="">
-      <span class="logo-txt">Chartbook</span>
+      <span class="logo-txt">ChartBook</span>
     </span>
     <span class="tb-sep"></span>
     <div class="tb-group">
@@ -578,20 +578,20 @@
   </div>
 </div>
 
-<!-- final audit STOP: "Stop Chartbook" (js/stop.js): the question (Settings > About, the command palette), then at once
-     the "server isn't running" guidance (#errBox's / offline.html's card) with how to start Chartbook again here -->
+<!-- final audit STOP: "Stop ChartBook" (js/stop.js): the question (Settings > About, the command palette), then at once
+     the "server isn't running" guidance (#errBox's / offline.html's card) with how to start ChartBook again here -->
 <div id="stopWrap" hidden>
   <div id="stopDlg" class="err-card" role="alertdialog" aria-modal="true" aria-labelledby="stopTitle" aria-describedby="stopWhy">
     <div class="err-head">
       <img src="icons/chartbook.svg" width="26" height="26" alt="">
-      <h2 id="stopTitle">Stop Chartbook?</h2>
+      <h2 id="stopTitle">Stop ChartBook?</h2>
     </div>
     <div id="stopWhy"></div>
     <p class="why" id="stopHow"></p>
     <p class="why" id="stopNote" hidden></p>
     <p class="why stop-err" id="stopErr" role="alert" hidden></p>
     <div class="err-acts">
-      <button id="stopGo" class="btn danger primary" type="button">Stop Chartbook</button>
+      <button id="stopGo" class="btn danger primary" type="button">Stop ChartBook</button>
       <button id="stopCancel" class="btn" type="button">Cancel</button>
       <button id="stopRetry" class="btn primary" type="button" hidden>Retry</button>
       <span id="stopState" role="status"></span>
@@ -603,7 +603,7 @@
      Fix round 1: under every layer the app opens (css/app.css), and inert with the page while a modal layer is open (js/modal.js) -->
 <div id="welWrap" hidden>
   <div id="welDlg" role="dialog" aria-modal="false" aria-labelledby="welTitle">
-    <div class="dlg-head"><h2 id="welTitle">Welcome to Chartbook</h2><button id="welClose" class="dlg-x" type="button" aria-label="Close the welcome">✕</button></div>
+    <div class="dlg-head"><h2 id="welTitle">Welcome to ChartBook</h2><button id="welClose" class="dlg-x" type="button" aria-label="Close the welcome">✕</button></div>
     <ol id="welSteps" class="wel-steps" aria-label="Welcome steps"></ol>
     <div class="dlg-body" id="welBody"></div>
     <div class="wel-foot" id="welFoot"></div>

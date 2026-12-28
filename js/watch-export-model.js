@@ -17,7 +17,7 @@
      BRK-B -> BRK.B, AAPL stays AAPL); one the mapping does not know is written in Yahoo's spelling, unchanged
      (listLeft names them; a list holds no ratio or FRED series: userdata.js keeps only symbols of the server's rule
      in a list). A marker's name loses the characters the format separates with (, ; tabs, line breaks), so the line
-     reads back the same. The CSV keeps Yahoo's symbols: it is Chartbook's own data.
+     reads back the same. The CSV keeps Yahoo's symbols: it is ChartBook's own data.
    - The paste path (watchlists-model.js parseTickers) skips the "###" markers and reads TradingView's spellings back
      into Yahoo's (tv-symbols.js fromTradingView), so that line pasted into "add several symbols" adds the same
      symbols. */
@@ -97,7 +97,7 @@ export const listCount = list => exportSections(list).reduce((n, s) => n + s.sym
 /** The symbols listText writes in Yahoo's spelling because the mapping does not know them, in the list's order. */
 export const listLeft = list => exportSections(list).flatMap(s => s.syms).filter(sym => !toTradingView(sym).known);
 
-/** "Chartbook-<list name>-<YYYY-MM-DD>.<ext>", the day in this computer's time zone (as the chart's export), the name
+/** "ChartBook-<list name>-<YYYY-MM-DD>.<ext>", the day in this computer's time zone (as the chart's export), the name
     made safe for Windows and macOS: no < > : " / \ | ? * and no control or invisible direction characters (they
     become "_" or go), whitespace collapsed, at most 60 characters (whole characters: an emoji is never cut in two);
     letters of any script are kept. An empty name: "Watchlist". */
@@ -108,5 +108,5 @@ export function listFileName(name, ext, date = new Date()){
     .replace(/\s+/g, " ").trim();
   const cut = Array.from(s).slice(0, 60).join("").trim() || "Watchlist";
   const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-  return `Chartbook-${cut}-${day}.${ext}`;
+  return `ChartBook-${cut}-${day}.${ext}`;
 }

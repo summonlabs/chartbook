@@ -138,10 +138,10 @@ export default function(t){
     a.eq(result(R(["2026-01-02", 1]), view("ONE")).result[0].parsed.length, 1, "a single value");
     a.eq(loadFailReason("nodata", { noData: true, description: "FRED has no values for X" }, { fred: true }), "FRED has no values for X", "its own words");
     a.eq(loadFailReason("nodata", { status: 404 }, { fred: true }), "FRED has no series with this id");
-    a.eq(loadFailReason("upstream", { status: 502, code: "upstream_unreachable" }, { fred: true }), "the Chartbook server cannot reach FRED (is this computer online?)");
+    a.eq(loadFailReason("upstream", { status: 502, code: "upstream_unreachable" }, { fred: true }), "the ChartBook server cannot reach FRED (is this computer online?)");
     a.eq(loadFailReason("upstream", { status: 500 }, { fred: true }), "FRED answered with an error (HTTP 500)"); a.eq(loadFailReason("upstream", { timeout: true }, { fred: true }), "FRED did not answer in time");
     a.eq(loadFailReason("nodata", { status: 404 }), "Yahoo Finance has no data for this symbol", "Yahoo's own as before");
-    const p = failPane("upstream", { fred: true, e: { code: "upstream_unreachable" } }); a.eq(p.title, "Chartbook can't reach FRED"); a.ok(!json(p).includes("Yahoo"));
+    const p = failPane("upstream", { fred: true, e: { code: "upstream_unreachable" } }); a.eq(p.title, "ChartBook can't reach FRED"); a.ok(!json(p).includes("Yahoo"));
     a.ok(failPane("upstream", { e: { status: 500 } }).title.startsWith("Yahoo"));
   });
 

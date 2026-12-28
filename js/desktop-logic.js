@@ -9,7 +9,7 @@
    shortcutError()    the sentence for a failed /api/desktop-shortcut answer
    createdText(), removedText(), existingText()  what the dialog says after each step
    shortcutCopy()     the words of choice 1 (and around it) for the server's platform: Windows and
-                      Linux as item 53 wrote them; macOS (final audit, part MAC): "Add Chartbook to
+                      Linux as item 53 wrote them; macOS (final audit, part MAC): "Add ChartBook to
                       Applications" (Chartbook.app in ~/Applications, and a link on the Desktop)
    pythonNote()       macOS: the one-line Python 3 prerequisite when the server runs on Apple's
                       built-in Python (Xcode's command line tools) or one older than 3.9
@@ -74,30 +74,30 @@ export function detectOs({ ua = "", platform = "" } = {}){
 export const BROWSER_NAMES = { edge: "Edge", chrome: "Chrome", chromium: "Chromium", brave: "Brave",
   opera: "Opera", vivaldi: "Vivaldi", samsung: "Samsung Internet", firefox: "Firefox", safari: "Safari", other: "this browser" };
 
-/** {name, steps, can}: can = this browser can install Chartbook from its own menu. */
+/** {name, steps, can}: can = this browser can install ChartBook from its own menu. */
 export function installHelp(browser, os = "windows"){
   const name = BROWSER_NAMES[browser] || BROWSER_NAMES.other;
-  const already = " If Chartbook is already installed, that menu shows “Open in Chartbook” instead.";
+  const already = " If ChartBook is already installed, that menu shows “Open in ChartBook” instead.";
   switch(browser){
     case "edge":
-      return { name, can: true, steps: "In Edge, click the “App available” install icon at the right end of the address bar, or open the … menu (Settings and more) > Apps > Install Chartbook." + already };
+      return { name, can: true, steps: "In Edge, click the “App available” install icon at the right end of the address bar, or open the … menu (Settings and more) > Apps > Install ChartBook." + already };
     case "chrome":
     case "chromium":
-      return { name, can: true, steps: `In ${name}, click the install icon at the right end of the address bar, or open the ⋮ menu > Cast, save, and share > Install Chartbook… (called Install page as app… in some versions).` + already };
+      return { name, can: true, steps: `In ${name}, click the install icon at the right end of the address bar, or open the ⋮ menu > Cast, save, and share > Install ChartBook… (called Install page as app… in some versions).` + already };
     case "brave":
-      return { name, can: true, steps: "In Brave, click the install icon at the right end of the address bar, or open the ≡ menu and look for Install Chartbook… (under Save and share in recent versions)." + already };
+      return { name, can: true, steps: "In Brave, click the install icon at the right end of the address bar, or open the ≡ menu and look for Install ChartBook… (under Save and share in recent versions)." + already };
     case "vivaldi":
     case "opera":
     case "samsung":
-      return { name, can: false, steps: `${name} may show an install icon in the address bar; if it does not, use Create desktop shortcut above, or open Chartbook in Edge or Chrome to install it there.` };
+      return { name, can: false, steps: `${name} may show an install icon in the address bar; if it does not, use Create desktop shortcut above, or open ChartBook in Edge or Chrome to install it there.` };
     case "firefox":
-      return { name, can: false, steps: "Firefox can't install Chartbook as an app the way Edge and Chrome can. Use Create desktop shortcut above (it opens Chartbook in its own Edge or Chrome window when one of them is installed), or open Chartbook in Edge or Chrome to install it there." };
+      return { name, can: false, steps: "Firefox can't install ChartBook as an app the way Edge and Chrome can. Use Create desktop shortcut above (it opens ChartBook in its own Edge or Chrome window when one of them is installed), or open ChartBook in Edge or Chrome to install it there." };
     case "safari":
       return os === "mac"
-        ? { name, can: true, steps: "In Safari, choose File > Add to Dock… (macOS Sonoma or later). Chartbook then opens from the Dock in its own window." }
-        : { name, can: false, steps: "Use Create desktop shortcut above, or open Chartbook in Edge or Chrome to install it there." };
+        ? { name, can: true, steps: "In Safari, choose File > Add to Dock… (macOS Sonoma or later). ChartBook then opens from the Dock in its own window." }
+        : { name, can: false, steps: "Use Create desktop shortcut above, or open ChartBook in Edge or Chrome to install it there." };
     default:
-      return { name, can: false, steps: "Look in your browser's menu for Install Chartbook, Install app or Create shortcut. Edge and Chrome can install Chartbook; Create desktop shortcut above works whatever browser you use." };
+      return { name, can: false, steps: "Look in your browser's menu for Install ChartBook, Install app or Create shortcut. Edge and Chrome can install ChartBook; Create desktop shortcut above works whatever browser you use." };
   }
 }
 
@@ -109,34 +109,34 @@ const isMac = x => !!x && x.platform === "macos";
 /* ---------------- the words of choice 1, by the server's platform ---------------- */
 const COPY = {
   other: {
-    intro: "Chartbook runs in this browser tab. As a desktop app it opens in its own window, with its own icon in the taskbar.",
-    introApp: "Chartbook is open in its own window. A desktop shortcut opens it like this next time.",
+    intro: "ChartBook runs in this browser tab. As a desktop app it opens in its own window, with its own icon in the taskbar.",
+    introApp: "ChartBook is open in its own window. A desktop shortcut opens it like this next time.",
     title: "Create desktop shortcut",
-    text: "Puts a Chartbook icon on your desktop. Double-clicking it starts Chartbook's local server if it isn't running, then opens the app in its own window (Edge or Chrome; otherwise your default browser). Nothing else is installed.",
+    text: "Puts a ChartBook icon on your desktop. Double-clicking it starts ChartBook's local server if it isn't running, then opens the app in its own window (Edge or Chrome; otherwise your default browser). Nothing else is installed.",
     firstOpen: "",
     create: "Create shortcut", again: "Create it again", busy: "Creating…", remove: "Remove shortcut",
     createdToast: "Desktop shortcut created", removedToast: "Desktop shortcut removed",
-    installText: "Your browser installs Chartbook as an app with its own window. The local server must already be running when you open it (the desktop shortcut starts it for you).",
-    promptHelp: "Your browser asks you to confirm, then adds Chartbook to the Start menu and the desktop.",
-    installedToast: "Chartbook is installed. Open it from the Start menu, the desktop or the taskbar; start Chartbook's server first (the desktop shortcut does that for you).",
-    inApp: "You are using the Chartbook desktop app. To open it again later, use its desktop shortcut or the Start menu.",
+    installText: "Your browser installs ChartBook as an app with its own window. The local server must already be running when you open it (the desktop shortcut starts it for you).",
+    promptHelp: "Your browser asks you to confirm, then adds ChartBook to the Start menu and the desktop.",
+    installedToast: "ChartBook is installed. Open it from the Start menu, the desktop or the taskbar; start ChartBook's server first (the desktop shortcut does that for you).",
+    inApp: "You are using the ChartBook desktop app. To open it again later, use its desktop shortcut or the Start menu.",
     tip: "Get the desktop app: a desktop shortcut, or install from the browser",
-    about: "Open Chartbook in its own window from a desktop shortcut, or install it from the browser.",
+    about: "Open ChartBook in its own window from a desktop shortcut, or install it from the browser.",
   },
   macos: {
-    intro: "Chartbook runs in this browser tab. As a desktop app it opens in its own window, from your Applications folder or the Desktop.",
-    introApp: "Chartbook is open in its own window. In your Applications folder it opens like this next time.",
-    title: "Add Chartbook to Applications",
-    text: "Puts Chartbook in your Applications folder, with a link to it on the Desktop. Double-clicking it starts Chartbook's local server if it isn't running, then opens the app in its own window (Edge or Chrome; otherwise your default browser). Nothing else is installed.",
+    intro: "ChartBook runs in this browser tab. As a desktop app it opens in its own window, from your Applications folder or the Desktop.",
+    introApp: "ChartBook is open in its own window. In your Applications folder it opens like this next time.",
+    title: "Add ChartBook to Applications",
+    text: "Puts ChartBook in your Applications folder, with a link to it on the Desktop. Double-clicking it starts ChartBook's local server if it isn't running, then opens the app in its own window (Edge or Chrome; otherwise your default browser). Nothing else is installed.",
     firstOpen: "The first time you open it, macOS may ask once whether to open it: choose Open.",
     create: "Add to Applications", again: "Add it again", busy: "Adding…", remove: "Remove from Applications",
-    createdToast: "Chartbook added to Applications", removedToast: "Chartbook removed from Applications",
-    installText: "Your browser installs Chartbook as an app with its own window. The local server must already be running when you open it (Chartbook in Applications starts it for you).",
-    promptHelp: "Your browser asks you to confirm, then adds Chartbook to your Applications folder and Launchpad.",
-    installedToast: "Chartbook is installed. Open it from Launchpad or the Applications folder; start Chartbook's server first (Chartbook in Applications does that for you).",
-    inApp: "You are using the Chartbook desktop app. To open it again later, double-click Chartbook in Applications or on the Desktop.",
-    tip: "Get the desktop app: add Chartbook to Applications, or install from the browser",
-    about: "Open Chartbook in its own window from your Applications folder or the Desktop, or install it from the browser.",
+    createdToast: "ChartBook added to Applications", removedToast: "ChartBook removed from Applications",
+    installText: "Your browser installs ChartBook as an app with its own window. The local server must already be running when you open it (ChartBook in Applications starts it for you).",
+    promptHelp: "Your browser asks you to confirm, then adds ChartBook to your Applications folder and Launchpad.",
+    installedToast: "ChartBook is installed. Open it from Launchpad or the Applications folder; start ChartBook's server first (ChartBook in Applications does that for you).",
+    inApp: "You are using the ChartBook desktop app. To open it again later, double-click ChartBook in Applications or on the Desktop.",
+    tip: "Get the desktop app: add ChartBook to Applications, or install from the browser",
+    about: "Open ChartBook in its own window from your Applications folder or the Desktop, or install it from the browser.",
   },
 };
 /** The dialog's words for the server's platform ("windows" | "linux" | "macos" | ...): macOS has
@@ -148,14 +148,14 @@ export function shortcutCopy(platform){
 
 /** macOS: the Python 3 prerequisite, one line, or null. The server's GET answer reports its own
     Python (`python`: {version, apple, tooOld, minimum}): Apple's (the /usr/bin/python3 shim of
-    Xcode's command line tools) or one older than Chartbook's floor gets the line, with the link to
+    Xcode's command line tools) or one older than ChartBook's floor gets the line, with the link to
     python.org's macOS download. {lead, link, href, tail, text}. */
 export function pythonNote(status){
   if(!isMac(status) || !status.python) return null;
   const p = status.python, v = p.version || "?";
   let tail;
-  if(p.tooOld) tail = ` first, then start Chartbook with it: this server runs on Python ${v}, and Chartbook needs ${p.minimum || "3.9"} or newer.`;
-  else if(p.apple) tail = ` first, then start Chartbook with it: this server runs on Apple's built-in Python ${v} (Xcode's command line tools), which the app should not rely on.`;
+  if(p.tooOld) tail = ` first, then start ChartBook with it: this server runs on Python ${v}, and ChartBook needs ${p.minimum || "3.9"} or newer.`;
+  else if(p.apple) tail = ` first, then start ChartBook with it: this server runs on Apple's built-in Python ${v} (Xcode's command line tools), which the app should not rely on.`;
   else return null;
   const lead = "Install Python 3 for macOS from ", link = "python.org";
   return { lead, link, href: PYTHON_MAC_URL, tail, text: lead + link + tail };
@@ -167,20 +167,20 @@ export function createdText(reply, menuLabel){
   const made = (reply && reply.created) || [];
   if(!made.length) return "Nothing was created.";
   const places = made.map(c => (c.where === "desktop" ? "on the " : "in the ") + whereName(c.where, menuLabel));
-  const replaced = made.some(c => c.replaced) ? " (the old Chartbook shortcut was replaced)" : "";
+  const replaced = made.some(c => c.replaced) ? " (the old ChartBook shortcut was replaced)" : "";
   const skipped = ((reply && reply.skipped) || []).map(s => ` No ${whereName(s.where, menuLabel)} shortcut: ${s.reason}.`).join("");
-  return `Created ${fileOf(made[0].path)} ${joinAnd(places)}${replaced}. Double-click it to open Chartbook in its own window; it starts the server when needed.${skipped}`;
+  return `Created ${fileOf(made[0].path)} ${joinAnd(places)}${replaced}. Double-click it to open ChartBook in its own window; it starts the server when needed.${skipped}`;
 }
-/* macOS: "Added Chartbook to Applications and the Desktop. …" (+ the old Chartbook.command removed,
+/* macOS: "Added ChartBook to Applications and the Desktop. …" (+ the old Chartbook.command removed,
    a Desktop entry that could not be made) */
 function macCreatedText(reply){
   const made = reply.created || [];
   if(!made.some(c => c.where === "applications")) return "Nothing was created.";
   const desk = made.some(c => c.where === "desktop");
-  const replaced = made.some(c => c.where === "applications" && c.replaced) ? " (the old Chartbook app was replaced)" : "";
+  const replaced = made.some(c => c.where === "applications" && c.replaced) ? " (the old ChartBook app was replaced)" : "";
   const retired = (reply.retired || []).length ? ` The old ${fileOf(reply.retired[0].path)} on the Desktop was removed.` : "";
   const skipped = (reply.skipped || []).filter(s => s.where === "desktop").map(s => ` No Desktop entry: ${s.reason}.`).join("");
-  return `Added Chartbook to Applications${desk ? " and the Desktop" : ""}${replaced}. Double-click it to open Chartbook in its own window; it starts the server when needed. ${COPY.macos.firstOpen}${retired}${skipped}`;
+  return `Added ChartBook to Applications${desk ? " and the Desktop" : ""}${replaced}. Double-click it to open ChartBook in its own window; it starts the server when needed. ${COPY.macos.firstOpen}${retired}${skipped}`;
 }
 
 export function removedText(reply, menuLabel){
@@ -188,37 +188,37 @@ export function removedText(reply, menuLabel){
   const parts = [];
   if(isMac(reply)){
     const places = [...new Set(gone.map(r => r.where))].sort((a, b) => (a === "applications" ? -1 : b === "applications" ? 1 : 0));
-    if(places.length) parts.push("Removed Chartbook from " + joinAnd(places.map(w => w === "desktop" ? "the Desktop" : whereName(w))) + ".");
-    else if(!kept.length) parts.push("Chartbook was not in Applications or on the Desktop.");
+    if(places.length) parts.push("Removed ChartBook from " + joinAnd(places.map(w => w === "desktop" ? "the Desktop" : whereName(w))) + ".");
+    else if(!kept.length) parts.push("ChartBook was not in Applications or on the Desktop.");
     for(const k of kept) parts.push(`Left ${k.path} alone: ${k.reason}.`);
     return parts.join(" ");
   }
-  if(gone.length) parts.push("Removed the Chartbook shortcut from " + joinAnd(gone.map(r => "the " + whereName(r.where, menuLabel))) + ".");
-  else if(!kept.length) parts.push("There was no Chartbook shortcut to remove.");
+  if(gone.length) parts.push("Removed the ChartBook shortcut from " + joinAnd(gone.map(r => "the " + whereName(r.where, menuLabel))) + ".");
+  else if(!kept.length) parts.push("There was no ChartBook shortcut to remove.");
   for(const k of kept) parts.push(`Left ${k.path} alone: ${k.reason}.`);
   return parts.join(" ");
 }
-/* GET gives each place {path, exists, ours}. Only `ours` (Chartbook made it: the server's is_ours,
-   the same test POST and DELETE use) counts as "a Chartbook shortcut"; a file of the same name that
-   Chartbook did not make is described separately, because neither button can do anything with it.
-   A server older than the page sends no `ours`: an existing file then counts as Chartbook's. */
+/* GET gives each place {path, exists, ours}. Only `ours` (ChartBook made it: the server's is_ours,
+   the same test POST and DELETE use) counts as "a ChartBook shortcut"; a file of the same name that
+   ChartBook did not make is described separately, because neither button can do anything with it.
+   A server older than the page sends no `ours`: an existing file then counts as ChartBook's. */
 const PLACES = ["desktop", "startMenu"];
 const isOurs = p => !!p && !!p.exists && p.ours !== false;
 const isForeign = p => !!p && !!p.exists && p.ours === false;
 const placeOf = (w, menuLabel) => (w === "desktop" ? "on the " : "in the ") + whereName(w, menuLabel);
 
-/** What GET says is already there, or "": Chartbook's own shortcut, then any foreign file in the way. */
+/** What GET says is already there, or "": ChartBook's own shortcut, then any foreign file in the way. */
 export function existingText(status){
   if(!status || !status.supported) return "";
   if(isMac(status)) return macExistingText(status);
   const parts = [];
   const mine = PLACES.filter(w => isOurs(status[w]));
-  if(mine.length) parts.push("A Chartbook shortcut is already " + joinAnd(mine.map(w => placeOf(w, status.startMenuLabel))) + ".");
+  if(mine.length) parts.push("A ChartBook shortcut is already " + joinAnd(mine.map(w => placeOf(w, status.startMenuLabel))) + ".");
   for(const w of PLACES.filter(w => isForeign(status[w]))){
     const file = fileOf(status[w].path), where = placeOf(w, status.startMenuLabel);
     parts.push(w === "desktop"
-      ? `A different ${file} that Chartbook did not make is ${where} (it may be another program's shortcut). Chartbook leaves it alone, so it cannot put its own shortcut there until that file is renamed.`
-      : `A different ${file} that Chartbook did not make is ${where}. Chartbook leaves it alone` +
+      ? `A different ${file} that ChartBook did not make is ${where} (it may be another program's shortcut). ChartBook leaves it alone, so it cannot put its own shortcut there until that file is renamed.`
+      : `A different ${file} that ChartBook did not make is ${where}. ChartBook leaves it alone` +
         (isForeign(status.desktop) ? "." : " and adds only the Desktop shortcut."));
   }
   return parts.join(" ");
@@ -228,11 +228,11 @@ export function existingText(status){
 function macExistingText(status){
   const parts = [];
   const app = status.applications, desk = status.desktop, legacy = status.legacy;
-  if(isOurs(app)) parts.push(`Chartbook is already in Applications${isOurs(desk) ? " and on the Desktop" : ""}.`);
-  else if(isOurs(desk)) parts.push("A Chartbook link is on the Desktop, but the app is no longer in Applications: add it again.");
-  if(isForeign(app)) parts.push(`A different ${fileOf(app.path)} that Chartbook did not make is in your Applications folder (it may be a web app that Safari or another browser added). Chartbook leaves it alone, so it cannot add its own app until that one is renamed or moved.`);
-  if(isForeign(desk) && !isForeign(app)) parts.push(`A different ${fileOf(desk.path)} that Chartbook did not make is on the Desktop. Chartbook leaves it alone and adds only the app in Applications.`);
-  if(legacy && legacy.exists && legacy.ours) parts.push(`The ${fileOf(legacy.path)} an earlier Chartbook put on the Desktop is replaced when you add the app.`);
+  if(isOurs(app)) parts.push(`ChartBook is already in Applications${isOurs(desk) ? " and on the Desktop" : ""}.`);
+  else if(isOurs(desk)) parts.push("A ChartBook link is on the Desktop, but the app is no longer in Applications: add it again.");
+  if(isForeign(app)) parts.push(`A different ${fileOf(app.path)} that ChartBook did not make is in your Applications folder (it may be a web app that Safari or another browser added). ChartBook leaves it alone, so it cannot add its own app until that one is renamed or moved.`);
+  if(isForeign(desk) && !isForeign(app)) parts.push(`A different ${fileOf(desk.path)} that ChartBook did not make is on the Desktop. ChartBook leaves it alone and adds only the app in Applications.`);
+  if(legacy && legacy.exists && legacy.ours) parts.push(`The ${fileOf(legacy.path)} an earlier ChartBook put on the Desktop is replaced when you add the app.`);
   return parts.join(" ");
 }
 
@@ -252,14 +252,14 @@ export function desktopOffer(mode, status){
   return { entry: true, button: !!status && !!status.supported && !hasShortcut(status), install: false };
 }
 
-/** The create button says "again" (Create it again / Add it again): Chartbook's own shortcut is
+/** The create button says "again" (Create it again / Add it again): ChartBook's own shortcut is
     there; on macOS, its app in Applications (an old .command or a lone link does not count). */
 export function madeAlready(status){
   if(isMac(status)) return isOurs(status.applications);
   return hasShortcut(status);
 }
 
-/** A shortcut Chartbook made is there (so Remove shortcut and "Create it again" apply). On macOS
+/** A shortcut ChartBook made is there (so Remove shortcut and "Create it again" apply). On macOS
     also the app in Applications, or an earlier version's Chartbook.command. */
 export function hasShortcut(status){
   if(!status) return false;
@@ -269,13 +269,13 @@ export function hasShortcut(status){
 
 /** The sentence for an /api/desktop-shortcut answer that failed ({status, data}), or null when it did not. */
 export function shortcutError(res){
-  if(!res) return "The Chartbook server is not answering.";
+  if(!res) return "The ChartBook server is not answering.";
   if(res.status === 200) return null;
   const d = res.data || {};
   if(res.status === 409 && d.error === "not_ours") return d.detail || "A different file called Chartbook is in the way.";
-  if(res.status === 501) return d.detail || "Chartbook cannot make shortcuts on this system. Use Install from the browser instead.";
-  if(res.status === 404 || res.status === 405) return "This Chartbook server is older than the page. Restart Chartbook (close it and open it again), then try again.";
-  if(res.status === 403) return "The server refused the request. Reload Chartbook from http://127.0.0.1 and try again.";
+  if(res.status === 501) return d.detail || "ChartBook cannot make shortcuts on this system. Use Install from the browser instead.";
+  if(res.status === 404 || res.status === 405) return "This ChartBook server is older than the page. Restart ChartBook (close it and open it again), then try again.";
+  if(res.status === 403) return "The server refused the request. Reload ChartBook from http://127.0.0.1 and try again.";
   return (d.detail || d.error || `The server answered HTTP ${res.status}.`);
 }
 

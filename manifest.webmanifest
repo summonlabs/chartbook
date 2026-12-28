@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Chartbook",
-  "short_name": "Chartbook",
+  "name": "ChartBook",
+  "short_name": "ChartBook",
   "description": "Live charts, options analysis, perpetuals, research and a portfolio on free market data, served from your own computer.",
   "lang": "en",
   "start_url": "/",

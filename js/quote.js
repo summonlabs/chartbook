@@ -67,7 +67,7 @@ export function renderQuote(){
   // local: the percent too, as the pill shows it ("82.86 ▼ -3.88% SNDK"; solid square ■ on 0.00% / flat market quotes)
   const pct = cut > 0 ? txt.slice(cut + 2).replace(/\)$/, "") + " " : "";
   const glyph = cls === "flat" && m.fred ? "" : ({ up: "▲ ", down: "▼ ", flat: "■ " }[cls] ?? "");
-  document.title = `${fmtPrice(price,prec)} ${glyph}${pct}${state.symbol} · Chartbook`;
+  document.title = `${fmtPrice(price,prec)} ${glyph}${pct}${state.symbol} · ChartBook`;
   try{ localStorage.setItem("cd.lastTitle", document.title); }catch{}      // the next open starts with it (js/early-title.js)
 }
 /** Item 39 part 2 fix round 2: the active chart has none of its own view's bars on screen (a layout cell whose load
@@ -86,7 +86,7 @@ export function renderNoQuote(){
   setText($("#qStateTxt"), "—");
   const box = $("#quoteBox"); if(box) setTitle(box, "");
   lastShownPrice = null;                        // (no flash from the other chart's price when this one's comes)
-  const t = `${state.symbol} · Chartbook`;
+  const t = `${state.symbol} · ChartBook`;
   if(document.title !== t) document.title = t;
 }
 /** The session label (#qState) for the chart's meta at `now`; the DOM is written only when it

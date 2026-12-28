@@ -248,7 +248,7 @@ function buildForm(){
   u.draw = btn("Draw on chart", "btn primary", drawOnChart);
   u.del = btn("Delete the drawing", "btn danger", deleteDrawing); u.del.hidden = true;
   acts.append(u.draw, u.del, btn("Close", "btn", () => closeRiskDialog()));
-  const foot = el("p", "pfo-hint rk-foot", "Sizes only, before costs and slippage. Chartbook never places orders.");
+  const foot = el("p", "pfo-hint rk-foot", "Sizes only, before costs and slippage. ChartBook never places orders.");
   form.append(top, grid, u.out, acts, foot);
   body.append(form);
 }

@@ -851,11 +851,11 @@ export function summaryOf(doc){
 /** Check a parsed backup file before anything is replaced.
     -> {ok: false, error} | {ok: true, doc (normalized), keys ({provider: {field: value}} | null), summary} */
 export function checkBackup(obj){
-  if(!isObj(obj)) return { ok: false, error: "This file is not a Chartbook backup (it is not a JSON object)." };
-  if(obj.schema === undefined) return { ok: false, error: "This file is not a Chartbook backup (it has no schema number)." };
+  if(!isObj(obj)) return { ok: false, error: "This file is not a ChartBook backup (it is not a JSON object)." };
+  if(obj.schema === undefined) return { ok: false, error: "This file is not a ChartBook backup (it has no schema number)." };
   if(typeof obj.schema !== "number" || !Number.isInteger(obj.schema))
-    return { ok: false, error: "This file is not a Chartbook backup (its schema is not a number)." };
-  if(obj.schema > SCHEMA) return { ok: false, error: `This backup was made by a newer Chartbook (schema ${obj.schema}); this version reads schema ${SCHEMA}.` };
+    return { ok: false, error: "This file is not a ChartBook backup (its schema is not a number)." };
+  if(obj.schema > SCHEMA) return { ok: false, error: `This backup was made by a newer ChartBook (schema ${obj.schema}); this version reads schema ${SCHEMA}.` };
   if(obj.schema !== SCHEMA) return { ok: false, error: `Schema ${obj.schema} backups cannot be imported (this version reads schema ${SCHEMA}).` };
   for(const [name, type] of Object.entries(SECTION_TYPES)){
     if(!(name in obj)) continue;

@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="images/logo.png" width="96" alt="Chartbook logo">
+<img src="images/logo.png" width="96" alt="ChartBook logo">
 
-# Chartbook
+# ChartBook
 
 **Charts, options analysis, perpetuals, research and a portfolio in one app that runs on your own computer.**
 
@@ -14,7 +14,7 @@
 
 </div>
 
-Chartbook is a fork of [ChartDesk](https://github.com/0xh0ll0w/ChartDesk) 2.1.0 by 0xh0ll0w. It keeps that app's base and adds an options lab, live perpetuals, second and tick charts, SEC research and encrypted access from your phone. There is no account, no telemetry and no paid tier. Your data stays in a folder on your disk.
+ChartBook is a fork of [ChartDesk](https://github.com/0xh0ll0w/ChartDesk) 2.1.0 by 0xh0ll0w. It keeps that app's base and adds an options lab, live perpetuals, second and tick charts, SEC research and encrypted access from your phone. There is no account, no telemetry and no paid tier. Your data stays in a folder on your disk.
 
 ## Start
 
@@ -37,7 +37,7 @@ On Windows you can also build a small native launcher, `Chartbook.exe`. It adds 
 powershell -NoProfile -File tools\build-exe.ps1
 ```
 
-## What Chartbook adds
+## What ChartBook adds
 
 ### Options Lab
 
@@ -61,7 +61,7 @@ Flow is estimated from Yahoo's option chains, not from a trade-by-trade feed. Th
 
 ### Phone and other browsers
 
-Turn on **Remote access** in Settings and open the address on your phone on the same Wi-Fi. Type the six-digit number your phone shows in Chartbook on the PC to link it. Traffic is encrypted end to end with X25519 and ChaCha20-Poly1305. The server listens on your private network address only while this is on.
+Turn on **Remote access** in Settings and open the address on your phone on the same Wi-Fi. Type the six-digit number your phone shows in ChartBook on the PC to link it. Traffic is encrypted end to end with X25519 and ChaCha20-Poly1305. The server listens on your private network address only while this is on.
 
 ### Research and planning
 
@@ -88,7 +88,7 @@ Six built-in themes: Ember Gold (default), Bone & Ink, Midnight Blue, Amethyst N
 | FRED | Macro series |
 | Telegram (optional, your own bot) | Alert messages |
 
-Chartbook is not affiliated with any of them, with TradingView or with OptionStrat. It is not financial advice.
+ChartBook is not affiliated with any of them, with TradingView or with OptionStrat. It is not financial advice.
 
 ## Your data
 
@@ -110,7 +110,7 @@ python tests/sec_test.py
 
 ## Credits and licence
 
-- **[ChartDesk](https://github.com/0xh0ll0w/ChartDesk) 2.1.0**, Copyright (C) 2026 0xh0ll0w, is the base of this app. Chartbook is a modified version of it, changed by Summon Labs since December 2026.
+- **[ChartDesk](https://github.com/0xh0ll0w/ChartDesk) 2.1.0**, Copyright (C) 2026 0xh0ll0w, is the base of this app. ChartBook is a modified version of it, changed by Summon Labs since December 2026.
 - **[TradingView Lightweight Charts™](https://github.com/tradingview/lightweight-charts) 5.3.0**, Copyright (c) TradingView, Inc., draws the charts, under the Apache License 2.0.
 
-Chartbook is free software under the [GNU Affero General Public License, version 3](LICENSE.txt), as ChartDesk is. It comes with no warranty. See [THIRD-PARTY.txt](THIRD-PARTY.txt).
+ChartBook is free software under the [GNU Affero General Public License, version 3](LICENSE.txt), as ChartDesk is. It comes with no warranty. See [THIRD-PARTY.txt](THIRD-PARTY.txt).

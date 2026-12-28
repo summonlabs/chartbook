@@ -231,7 +231,7 @@ export function createSource(deps){
   async function viaProbe(req, signal){
     if(req.api && await apiUp(signal)) return resolved(await dedupe.get(API_PREFIX + req.api, signal), "local server");
     if(req.yahoo) return { ...(await dedupe.get(LOCAL_PREFIX + req.yahoo, signal)), source: "local proxy" };
-    const e = new Error("needs Chartbook server v2 (/api is not answering)");
+    const e = new Error("needs ChartBook server v2 (/api is not answering)");
     e.status = 503;
     throw e;
   }

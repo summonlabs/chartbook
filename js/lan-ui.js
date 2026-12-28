@@ -123,7 +123,7 @@ function renderKnockDialog(knocks){
   }
   const minLeft = Math.min(...active.map(k => Math.max(0, Number(k.left) || 0)));
   knockUntil = Date.now() + minLeft * 1000;
-  const heading = active.length > 1 ? "Some devices want to link to Chartbook" : `${active[0].name} wants to link to Chartbook`;
+  const heading = active.length > 1 ? "Some devices want to link to ChartBook" : `${active[0].name} wants to link to ChartBook`;
 
   if(knockEl && knockEl.isConnected){
     knockTitle.textContent = heading;
@@ -175,7 +175,7 @@ function renderKnockDialog(knocks){
 
 /** The switch was not saved: say why, and show what the server does now (off stops it even then). */
 async function configFailed(r){
-  fwError = r.data?.error || "Chartbook could not save this change.";
+  fwError = r.data?.error || "ChartBook could not save this change.";
   await fetchStatus();
 }
 

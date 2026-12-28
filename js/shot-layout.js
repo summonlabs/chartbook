@@ -6,7 +6,7 @@ import { offsetFnFor, localDateStr } from "./time.js";
 import { convertsBars, zoneFor, zoneAbbrev, barTimeText } from "./timezone.js";
 
 export const SHOT_HEADER_H = 52;   // CSS px: symbol line + detail line
-export const SHOT_FOOTER_H = 22;   // CSS px: "Chartbook · Yahoo Finance data"
+export const SHOT_FOOTER_H = 22;   // CSS px: "ChartBook · Yahoo Finance data"
 export const SHOT_SEP_H = 1;       // CSS px: border line between stacked panes
 
 const devPx = (css, dpr) => Math.max(1, Math.round(css * dpr));
@@ -95,10 +95,10 @@ export function shotFileName(symbol, intervalLabel, date = new Date()){
   return `${safe(symbol)}_${safe(intervalLabel)}_${localDay(date)}.png`;
 }
 
-export const SHOT_CREDIT = "Chartbook · Yahoo Finance data · Charts: TradingView Lightweight Charts";
-export const SHOT_CREDIT_SHORT = "Chartbook · Yahoo Finance · TradingView Lightweight Charts";
+export const SHOT_CREDIT = "ChartBook · Yahoo Finance data · Charts: TradingView Lightweight Charts";
+export const SHOT_CREDIT_SHORT = "ChartBook · Yahoo Finance · TradingView Lightweight Charts";
 /** Item 25: a FRED series' image names its own source. */
-export const FRED_CREDITS = ["Chartbook · FRED (St. Louis Fed) data · Charts: TradingView Lightweight Charts", "Chartbook · FRED · TradingView Lightweight Charts"];
+export const FRED_CREDITS = ["ChartBook · FRED (St. Louis Fed) data · Charts: TradingView Lightweight Charts", "ChartBook · FRED · TradingView Lightweight Charts"];
 
 /** Footer strings that fit side by side in `width` CSS px (12 px padding each side, 12 px gap).
     Prefers the full credit plus the stamp, then the short credit plus the stamp; when neither

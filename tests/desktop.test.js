@@ -57,10 +57,10 @@ export default function(t){
 
   t.test("install help names the exact menu path for the detected browser", assert => {
     const edge = installHelp("edge", "windows");
-    assert.ok(edge.can && /… menu \(Settings and more\) > Apps > Install Chartbook/.test(edge.steps), edge.steps);
-    assert.ok(/Open in Chartbook/.test(edge.steps), "already-installed case");
+    assert.ok(edge.can && /… menu \(Settings and more\) > Apps > Install ChartBook/.test(edge.steps), edge.steps);
+    assert.ok(/Open in ChartBook/.test(edge.steps), "already-installed case");
     const chrome = installHelp("chrome", "windows");
-    assert.ok(chrome.can && /⋮ menu > Cast, save, and share > Install Chartbook…/.test(chrome.steps), chrome.steps);
+    assert.ok(chrome.can && /⋮ menu > Cast, save, and share > Install ChartBook…/.test(chrome.steps), chrome.steps);
     assert.ok(/install icon at the right end of the address bar/.test(chrome.steps));
     assert.ok(/^In Chromium,/.test(installHelp("chromium").steps));
     const ff = installHelp("firefox", "windows");
@@ -79,54 +79,54 @@ export default function(t){
     // made-up folders on D: (item 52: the guest build's privacy scan refuses a Windows user-folder path in a shipped file)
     const w = "D:\\Profiles\\a\\Desktop\\Chartbook.lnk", m = "D:\\Profiles\\a\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Chartbook.lnk";
     let s = createdText({ created: [{ where: "desktop", path: w }, { where: "startMenu", path: m }], skipped: [] }, "Start menu");
-    assert.eq(s, "Created Chartbook.lnk on the Desktop and in the Start menu. Double-click it to open Chartbook in its own window; it starts the server when needed.");
+    assert.eq(s, "Created Chartbook.lnk on the Desktop and in the Start menu. Double-click it to open ChartBook in its own window; it starts the server when needed.");
     s = createdText({ created: [{ where: "desktop", path: "/home/a/Desktop/Chartbook.desktop", replaced: true }],
                       skipped: [{ where: "startMenu", reason: "this system has no Start menu folder for it" }] }, "applications menu");
-    assert.ok(s.startsWith("Created Chartbook.desktop on the Desktop (the old Chartbook shortcut was replaced)."), s);
+    assert.ok(s.startsWith("Created Chartbook.desktop on the Desktop (the old ChartBook shortcut was replaced)."), s);
     assert.ok(s.endsWith("No applications menu shortcut: this system has no Start menu folder for it."), s);
     assert.eq(createdText({ created: [] }), "Nothing was created.");
     assert.eq(removedText({ removed: [{ where: "desktop", path: w }, { where: "startMenu", path: m }], kept: [] }, "Start menu"),
-      "Removed the Chartbook shortcut from the Desktop and the Start menu.");
-    assert.eq(removedText({ removed: [], kept: [] }), "There was no Chartbook shortcut to remove.");
+      "Removed the ChartBook shortcut from the Desktop and the Start menu.");
+    assert.eq(removedText({ removed: [], kept: [] }), "There was no ChartBook shortcut to remove.");
     assert.eq(removedText({ removed: [], kept: [{ where: "desktop", path: w, reason: "not made by Chartbook" }] }),
       `Left ${w} alone: not made by Chartbook.`);
     const st = { supported: true, startMenuLabel: "Start menu", desktop: { path: w, exists: true }, startMenu: { path: m, exists: false } };
-    assert.eq(existingText(st), "A Chartbook shortcut is already on the Desktop.");
+    assert.eq(existingText(st), "A ChartBook shortcut is already on the Desktop.");
     assert.eq(hasShortcut(st), true);
     assert.eq(existingText({ ...st, desktop: { path: w, exists: false } }), "");
     assert.eq(hasShortcut({ ...st, desktop: { exists: false }, startMenu: null }), false);
     assert.eq(existingText({ supported: false }), "");
   });
 
-  t.test("a file of the shortcut's name that Chartbook did not make is not called a Chartbook shortcut", assert => {
+  t.test("a file of the shortcut's name that ChartBook did not make is not called a ChartBook shortcut", assert => {
     const w = "D:\\Profiles\\a\\Desktop\\Chartbook.lnk", m = "D:\\Profiles\\a\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Chartbook.lnk";
     const base = { supported: true, startMenuLabel: "Start menu" };
     const ours = { path: w, exists: true, ours: true }, none = { path: m, exists: false, ours: false };
     // foreign file on the Desktop only: no Remove / "Create it again", and the conflict is explained up front
     let st = { ...base, desktop: { path: w, exists: true, ours: false }, startMenu: none };
-    assert.eq(hasShortcut(st), false, "nothing Chartbook made is there");
+    assert.eq(hasShortcut(st), false, "nothing ChartBook made is there");
     let s = existingText(st);
-    assert.ok(!/A Chartbook shortcut is already/.test(s), s);
-    assert.ok(s.startsWith("A different Chartbook.lnk that Chartbook did not make is on the Desktop"), s);
+    assert.ok(!/A ChartBook shortcut is already/.test(s), s);
+    assert.ok(s.startsWith("A different Chartbook.lnk that ChartBook did not make is on the Desktop"), s);
     assert.ok(/leaves it alone/.test(s) && /renamed/.test(s), s);
     // ours on the Desktop, foreign in the Start menu: Remove applies, the Start-menu file is explained
     st = { ...base, desktop: ours, startMenu: { path: m, exists: true, ours: false } };
     assert.eq(hasShortcut(st), true);
-    assert.eq(existingText(st), "A Chartbook shortcut is already on the Desktop. A different Chartbook.lnk that Chartbook did not make " +
-      "is in the Start menu. Chartbook leaves it alone and adds only the Desktop shortcut.");
+    assert.eq(existingText(st), "A ChartBook shortcut is already on the Desktop. A different Chartbook.lnk that ChartBook did not make " +
+      "is in the Start menu. ChartBook leaves it alone and adds only the Desktop shortcut.");
     // foreign in both places
     st = { ...base, desktop: { path: w, exists: true, ours: false }, startMenu: { path: m, exists: true, ours: false } };
     assert.eq(hasShortcut(st), false);
     s = existingText(st);
-    assert.ok(/is in the Start menu\. Chartbook leaves it alone\.$/.test(s), s);
+    assert.ok(/is in the Start menu\. ChartBook leaves it alone\.$/.test(s), s);
     // Linux names the menu and its own file
     st = { supported: true, startMenuLabel: "applications menu", desktop: { path: "/h/Desktop/Chartbook.desktop", exists: false, ours: false },
            startMenu: { path: "/h/.local/share/applications/chartbook.desktop", exists: true, ours: false } };
-    assert.ok(existingText(st).startsWith("A different chartbook.desktop that Chartbook did not make is in the applications menu."), existingText(st));
-    // a server older than the page sends no `ours`: an existing file counts as Chartbook's, as before
+    assert.ok(existingText(st).startsWith("A different chartbook.desktop that ChartBook did not make is in the applications menu."), existingText(st));
+    // a server older than the page sends no `ours`: an existing file counts as ChartBook's, as before
     st = { ...base, desktop: { path: w, exists: true }, startMenu: { path: m, exists: false } };
     assert.eq(hasShortcut(st), true);
-    assert.eq(existingText(st), "A Chartbook shortcut is already on the Desktop.");
+    assert.eq(existingText(st), "A ChartBook shortcut is already on the Desktop.");
     // POST skipped the foreign Start-menu spot: said after Created
     s = createdText({ created: [{ where: "desktop", path: w }],
                       skipped: [{ where: "startMenu", path: m, reason: "a Chartbook.lnk that Chartbook did not make is already there, and Chartbook leaves it alone" }] }, "Start menu");
@@ -144,45 +144,45 @@ export default function(t){
     assert.eq(JSON.stringify(desktopOffer(launcher, null)), JSON.stringify({ entry: true, button: false, install: false }), "before the server's answer: no button yet (no flash)");
     assert.eq(JSON.stringify(desktopOffer(launcher, none)), JSON.stringify({ entry: true, button: true, install: false }), "no shortcut yet: the button");
     assert.eq(JSON.stringify(desktopOffer(launcher, made)), JSON.stringify({ entry: true, button: false, install: false }), "a shortcut exists: the button goes, the entry (Remove shortcut) stays");
-    assert.eq(desktopOffer(launcher, { ...none, supported: false }).button, false, "a system Chartbook cannot make shortcuts on: no button");
+    assert.eq(desktopOffer(launcher, { ...none, supported: false }).button, false, "a system ChartBook cannot make shortcuts on: no button");
     const mac = { platform: "macos", supported: true, applications: { exists: false }, desktop: { exists: false } };
-    assert.eq(desktopOffer(launcher, mac).button, true, "a Mac without Chartbook in Applications: the button");
+    assert.eq(desktopOffer(launcher, mac).button, true, "a Mac without ChartBook in Applications: the button");
     assert.eq(desktopOffer(launcher, { ...mac, applications: { exists: true, ours: true, path: "/Users/x/Applications/Chartbook.app" } }).button, false);
     assert.eq(desktopOffer(undefined, null).button, true, "no mode: a tab");
     for(const p of ["windows", "macos"]) assert.ok(/own window/.test(shortcutCopy(p).introApp) && !/browser tab/.test(shortcutCopy(p).introApp), p);
   });
 
-  t.test("final audit MAC: on a Mac (the server's platform) choice 1 is Add Chartbook to Applications; Windows and Linux keep item 53's words", assert => {
+  t.test("final audit MAC: on a Mac (the server's platform) choice 1 is Add ChartBook to Applications; Windows and Linux keep item 53's words", assert => {
     // Windows / Linux / an unknown platform: item 53's words, unchanged
     const item53 = {
-      intro: "Chartbook runs in this browser tab. As a desktop app it opens in its own window, with its own icon in the taskbar.",
-      introApp: "Chartbook is open in its own window. A desktop shortcut opens it like this next time.",
+      intro: "ChartBook runs in this browser tab. As a desktop app it opens in its own window, with its own icon in the taskbar.",
+      introApp: "ChartBook is open in its own window. A desktop shortcut opens it like this next time.",
       title: "Create desktop shortcut",
-      text: "Puts a Chartbook icon on your desktop. Double-clicking it starts Chartbook's local server if it isn't running, then opens the app in its own window (Edge or Chrome; otherwise your default browser). Nothing else is installed.",
+      text: "Puts a ChartBook icon on your desktop. Double-clicking it starts ChartBook's local server if it isn't running, then opens the app in its own window (Edge or Chrome; otherwise your default browser). Nothing else is installed.",
       firstOpen: "", create: "Create shortcut", again: "Create it again", busy: "Creating…", remove: "Remove shortcut",
       createdToast: "Desktop shortcut created", removedToast: "Desktop shortcut removed",
-      installText: "Your browser installs Chartbook as an app with its own window. The local server must already be running when you open it (the desktop shortcut starts it for you).",
-      promptHelp: "Your browser asks you to confirm, then adds Chartbook to the Start menu and the desktop.",
-      installedToast: "Chartbook is installed. Open it from the Start menu, the desktop or the taskbar; start Chartbook's server first (the desktop shortcut does that for you).",
-      inApp: "You are using the Chartbook desktop app. To open it again later, use its desktop shortcut or the Start menu.",
+      installText: "Your browser installs ChartBook as an app with its own window. The local server must already be running when you open it (the desktop shortcut starts it for you).",
+      promptHelp: "Your browser asks you to confirm, then adds ChartBook to the Start menu and the desktop.",
+      installedToast: "ChartBook is installed. Open it from the Start menu, the desktop or the taskbar; start ChartBook's server first (the desktop shortcut does that for you).",
+      inApp: "You are using the ChartBook desktop app. To open it again later, use its desktop shortcut or the Start menu.",
       // the two ways in (MAC fix round 1): index.html's and Settings > About's words before the part
       tip: "Get the desktop app: a desktop shortcut, or install from the browser",
-      about: "Open Chartbook in its own window from a desktop shortcut, or install it from the browser.",
+      about: "Open ChartBook in its own window from a desktop shortcut, or install it from the browser.",
     };
     for(const p of ["windows", "linux", "other", null, undefined]) assert.eq(JSON.stringify(shortcutCopy(p)), JSON.stringify(item53), String(p));
     const mac = shortcutCopy("macos");
-    assert.eq(mac.title, "Add Chartbook to Applications");
+    assert.eq(mac.title, "Add ChartBook to Applications");
     assert.eq(mac.create, "Add to Applications");
     assert.ok(/Applications folder, with a link to it on the Desktop/.test(mac.text), mac.text);
     assert.eq(mac.firstOpen, "The first time you open it, macOS may ask once whether to open it: choose Open.");
     assert.ok(!/Start menu|taskbar|desktop shortcut/i.test(Object.values(mac).join(" ")), "no Windows words on a Mac");
-    assert.ok(/double-click Chartbook in Applications or on the Desktop/.test(mac.inApp), mac.inApp);
+    assert.ok(/double-click ChartBook in Applications or on the Desktop/.test(mac.inApp), mac.inApp);
     // MAC fix round 1: the top-bar button's tooltip and Settings > About's row point to Applications too
-    assert.eq(mac.tip, "Get the desktop app: add Chartbook to Applications, or install from the browser");
-    assert.eq(mac.about, "Open Chartbook in its own window from your Applications folder or the Desktop, or install it from the browser.");
+    assert.eq(mac.tip, "Get the desktop app: add ChartBook to Applications, or install from the browser");
+    assert.eq(mac.about, "Open ChartBook in its own window from your Applications folder or the Desktop, or install it from the browser.");
     for(const k of Object.keys(item53)) assert.ok(k in mac, "every word has a Mac version: " + k);
     shortcutCopy("macos").title = "changed";
-    assert.eq(shortcutCopy("macos").title, "Add Chartbook to Applications", "a copy, never the table itself");
+    assert.eq(shortcutCopy("macos").title, "Add ChartBook to Applications", "a copy, never the table itself");
 
     // the Python 3 line: only on a Mac, only for Apple's Python or one older than 3.9
     const st = python => ({ platform: "macos", supported: true, python });
@@ -192,12 +192,12 @@ export default function(t){
     assert.eq(pythonNote(null), null);
     assert.eq(pythonNote({ platform: "macos" }), null, "an older server sends no python");
     let n = pythonNote(st({ version: "3.9.6", apple: true, tooOld: false, minimum: "3.9" }));
-    assert.eq(n.text, "Install Python 3 for macOS from python.org first, then start Chartbook with it: this server runs on Apple's built-in Python 3.9.6 (Xcode's command line tools), which the app should not rely on.");
+    assert.eq(n.text, "Install Python 3 for macOS from python.org first, then start ChartBook with it: this server runs on Apple's built-in Python 3.9.6 (Xcode's command line tools), which the app should not rely on.");
     assert.eq(n.href, "https://www.python.org/downloads/macos/");
     assert.eq(PYTHON_MAC_URL, n.href);
     assert.eq(n.lead + n.link + n.tail, n.text);
     n = pythonNote(st({ version: "3.8.10", apple: false, tooOld: true, minimum: "3.9" }));
-    assert.eq(n.text, "Install Python 3 for macOS from python.org first, then start Chartbook with it: this server runs on Python 3.8.10, and Chartbook needs 3.9 or newer.");
+    assert.eq(n.text, "Install Python 3 for macOS from python.org first, then start ChartBook with it: this server runs on Python 3.8.10, and ChartBook needs 3.9 or newer.");
     assert.ok(!/\n/.test(n.text), "one line");
   });
 
@@ -205,14 +205,14 @@ export default function(t){
     const app = "/Users/a/Applications/Chartbook.app", link = "/Users/a/Desktop/Chartbook.app", cmd = "/Users/a/Desktop/Chartbook.command";
     const first = "The first time you open it, macOS may ask once whether to open it: choose Open.";
     let s = createdText({ platform: "macos", created: [{ where: "applications", path: app, replaced: false }, { where: "desktop", path: link }], skipped: [], retired: [] });
-    assert.eq(s, `Added Chartbook to Applications and the Desktop. Double-click it to open Chartbook in its own window; it starts the server when needed. ${first}`);
+    assert.eq(s, `Added ChartBook to Applications and the Desktop. Double-click it to open ChartBook in its own window; it starts the server when needed. ${first}`);
     s = createdText({ platform: "macos", created: [{ where: "applications", path: app, replaced: true }, { where: "desktop", path: link, replaced: true }],
                       skipped: [], retired: [{ where: "desktop", path: cmd }] });
-    assert.ok(s.startsWith("Added Chartbook to Applications and the Desktop (the old Chartbook app was replaced)."), s);
+    assert.ok(s.startsWith("Added ChartBook to Applications and the Desktop (the old ChartBook app was replaced)."), s);
     assert.ok(s.endsWith(`${first} The old Chartbook.command on the Desktop was removed.`), s);
     s = createdText({ platform: "macos", created: [{ where: "applications", path: app }],
                       skipped: [{ where: "desktop", path: link, reason: "a Chartbook.app that Chartbook did not make is already there, and Chartbook leaves it alone" }], retired: [] });
-    assert.ok(s.startsWith("Added Chartbook to Applications. "), s);
+    assert.ok(s.startsWith("Added ChartBook to Applications. "), s);
     assert.ok(s.endsWith("No Desktop entry: a Chartbook.app that Chartbook did not make is already there, and Chartbook leaves it alone."), s);
     assert.eq(createdText({ platform: "macos", created: [] }), "Nothing was created.");
 
@@ -221,15 +221,15 @@ export default function(t){
     let st = { ...base, applications: none(app), desktop: none(link) };
     assert.eq(existingText(st), ""); assert.eq(hasShortcut(st), false);
     st = { ...base, applications: ours(app), desktop: ours(link) };
-    assert.eq(existingText(st), "Chartbook is already in Applications and on the Desktop."); assert.eq(hasShortcut(st), true);
+    assert.eq(existingText(st), "ChartBook is already in Applications and on the Desktop."); assert.eq(hasShortcut(st), true);
     st = { ...base, applications: ours(app), desktop: none(link) };
-    assert.eq(existingText(st), "Chartbook is already in Applications.");
+    assert.eq(existingText(st), "ChartBook is already in Applications.");
     st = { ...base, applications: foreign(app), desktop: none(link) };
-    assert.eq(hasShortcut(st), false, "a Chartbook.app Chartbook did not make (a Safari web app, say) is not ours");
-    assert.ok(/^A different Chartbook\.app that Chartbook did not make is in your Applications folder \(it may be a web app that Safari/.test(existingText(st)), existingText(st));
+    assert.eq(hasShortcut(st), false, "a Chartbook.app ChartBook did not make (a Safari web app, say) is not ours");
+    assert.ok(/^A different Chartbook\.app that ChartBook did not make is in your Applications folder \(it may be a web app that Safari/.test(existingText(st)), existingText(st));
     assert.ok(/leaves it alone/.test(existingText(st)) && /renamed or moved/.test(existingText(st)));
     st = { ...base, applications: ours(app), desktop: foreign(link) };
-    assert.eq(existingText(st), "Chartbook is already in Applications. A different Chartbook.app that Chartbook did not make is on the Desktop. Chartbook leaves it alone and adds only the app in Applications.");
+    assert.eq(existingText(st), "ChartBook is already in Applications. A different Chartbook.app that ChartBook did not make is on the Desktop. ChartBook leaves it alone and adds only the app in Applications.");
     assert.eq(madeAlready({ ...base, applications: ours(app), desktop: none(link) }), true, "Add it again: the app is there");
     assert.eq(madeAlready({ ...base, applications: foreign(app), desktop: none(link) }), false);
     st = { ...base, applications: none(app), desktop: none(link), legacy: { path: cmd, exists: true, ours: true } };
@@ -237,14 +237,14 @@ export default function(t){
     assert.eq(madeAlready(st), false, "but the button still says Add to Applications: the app is not there");
     assert.eq(madeAlready({ supported: true, desktop: { path: "C:\\d\\Chartbook.lnk", exists: true, ours: true }, startMenu: null }), true,
       "Windows / Linux: as hasShortcut (item 53)");
-    assert.eq(existingText(st), "The Chartbook.command an earlier Chartbook put on the Desktop is replaced when you add the app.");
+    assert.eq(existingText(st), "The Chartbook.command an earlier ChartBook put on the Desktop is replaced when you add the app.");
     st = { ...base, applications: none(app), desktop: none(link), legacy: { path: cmd, exists: true, ours: false } };
     assert.eq(hasShortcut(st), false, "someone else's Chartbook.command is not ours");
     assert.eq(existingText(st), "");
 
     assert.eq(removedText({ platform: "macos", removed: [{ where: "desktop", path: link }, { where: "applications", path: app }, { where: "desktop", path: cmd }], kept: [] }),
-      "Removed Chartbook from Applications and the Desktop.");
-    assert.eq(removedText({ platform: "macos", removed: [], kept: [] }), "Chartbook was not in Applications or on the Desktop.");
+      "Removed ChartBook from Applications and the Desktop.");
+    assert.eq(removedText({ platform: "macos", removed: [], kept: [] }), "ChartBook was not in Applications or on the Desktop.");
     assert.eq(removedText({ platform: "macos", removed: [], kept: [{ where: "applications", path: app, reason: "not made by Chartbook" }] }),
       `Left ${app} alone: not made by Chartbook.`);
     // the same answers without platform "macos" read as item 53's (Windows / Linux unchanged)
@@ -253,7 +253,7 @@ export default function(t){
 
   t.test("failed answers become one plain sentence", assert => {
     assert.eq(shortcutError({ status: 200, data: {} }), null);
-    assert.eq(shortcutError(null), "The Chartbook server is not answering.");
+    assert.eq(shortcutError(null), "The ChartBook server is not answering.");
     assert.eq(shortcutError({ status: 409, data: { error: "not_ours", detail: "C:\\x exists" } }), "C:\\x exists");
     assert.ok(/older than the page/.test(shortcutError({ status: 404, data: { error: "unknown_route" } })));
     assert.ok(/older than the page/.test(shortcutError({ status: 405, data: null })));

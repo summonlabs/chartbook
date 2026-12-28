@@ -1,4 +1,4 @@
-// Final audit, part STOP: "Stop Chartbook" (js/stop-model.js): the question's words and the start-again words per
+// Final audit, part STOP: "Stop ChartBook" (js/stop-model.js): the question's words and the start-again words per
 // platform and edition (the server's own platform first), the guidance shown AT ONCE after the server's answer, and
 // the other windows told on the channel. Runs in Node and in the browser (fakes only; no globals replaced).
 // The owner's Windows / Linux words are load-model.js SERVER_DOWN's, which the guest package's build rewrites, so
@@ -47,7 +47,7 @@ function world({ info = null, health = null, post = { status: 200, data: { ok: t
 export default function(t){
   t.test("final audit STOP: the start-again words per platform and edition; the owner's Windows / Linux words are the existing guidance (SERVER_DOWN), the guest's its own launchers", a => {
     a.eq(startWords("windows", "owner"), SERVER_DOWN.howWindows, "Windows: the desktop shortcut or launch\\Chartbook.vbs (the existing guidance)");
-    a.eq(startWords("linux", "owner"), "Open Chartbook from its <b>desktop shortcut</b>, or start it from the Chartbook folder: run <code>python3 launch/launch.py</code> there.", "Linux: the desktop entry or launch.py");
+    a.eq(startWords("linux", "owner"), "Open ChartBook from its <b>desktop shortcut</b>, or start it from the ChartBook folder: run <code>python3 launch/launch.py</code> there.", "Linux: the desktop entry or launch.py");
     a.ok(SERVER_DOWN.howPosix.includes("<code>Start Chartbook (Mac).command</code>") && /run <code>(python3 launch\/launch\.py|sh start\.sh)<\/code> there/.test(SERVER_DOWN.howPosix), "the offline page names the Mac's starter and Linux's launcher (launch.py; start.sh in the guest copy)");
     a.ok(/desktop shortcut/.test(plain(SERVER_DOWN.howWindows)) && /\.vbs/.test(SERVER_DOWN.howWindows));
     const macOwner = startWords("macos", "owner");
@@ -67,7 +67,7 @@ export default function(t){
     }
     a.eq(startWords(null, "owner"), SERVER_DOWN.howWindows, "no platform known: Windows' words");
     a.eq(startWords("other", "guest"), START_WORDS.guest.windows);
-    a.eq(STOP_ROUTE, "/api/shutdown"); a.eq(STOP_LABEL, "Stop Chartbook"); a.eq(STOP_COMMAND, "Stop Chartbook (shut down its local server)");
+    a.eq(STOP_ROUTE, "/api/shutdown"); a.eq(STOP_LABEL, "Stop ChartBook"); a.eq(STOP_COMMAND, "Stop ChartBook (shut down its local server)");
     a.ok(STOP_CHANNEL !== "chartdesk", "not sync.js's channel");
   });
 
@@ -84,13 +84,13 @@ export default function(t){
 
   t.test("final audit STOP: the question says once what stopping means and how to start again; the background checker only in the owner's edition, when it ran", a => {
     const q = stopQuestion({ platform: "windows", edition: "owner" });
-    a.eq(q.state, "ask"); a.eq(q.title, "Stop Chartbook?");
-    a.ok(q.lines[0].includes("shuts down Chartbook's local server on this computer"), q.lines[0]);
-    a.ok(q.lines[0].includes("charts, live prices and the alerts checked in open Chartbook windows stop"), "what stops, until it is started again");
+    a.eq(q.state, "ask"); a.eq(q.title, "Stop ChartBook?");
+    a.ok(q.lines[0].includes("shuts down ChartBook's local server on this computer"), q.lines[0]);
+    a.ok(q.lines[0].includes("charts, live prices and the alerts checked in open ChartBook windows stop"), "what stops, until it is started again");
     a.ok(/[Uu]ntil it is started again/.test(q.lines[0]));
     a.eq(q.lines[1], "Your data is saved.");
     a.eq(q.how, startAgainHtml("windows", "owner"));
-    a.eq(q.actions.map(x => x.id + ":" + x.label).join(), "stop:Stop Chartbook,cancel:Cancel");
+    a.eq(q.actions.map(x => x.id + ":" + x.label).join(), "stop:Stop ChartBook,cancel:Cancel");
     a.eq(stopQuestion({ dirty: true }).lines[1], "Your data is saved: the latest change first.");
     const withChecker = stopQuestion({ platform: "windows", edition: "owner", checker: true });
     a.eq(withChecker.lines[2], "The background alert checker is a separate program: it keeps running.");
@@ -102,20 +102,20 @@ export default function(t){
       a.eq(g.how, startAgainHtml(p, "guest"));
     }
     a.eq(stopQuestion({ platform: "macos", edition: "owner" }).how, "To start it again, o" + START_WORDS.owner.macos.slice(1));
-    a.eq(stopRefusal({ status: 403, data: { error: "refused: x" } }), "Chartbook did not stop (HTTP 403: refused: x).");
-    a.eq(stopRefusal({ status: 404, data: null }), "Chartbook did not stop (HTTP 404).");
+    a.eq(stopRefusal({ status: 403, data: { error: "refused: x" } }), "ChartBook did not stop (HTTP 403: refused: x).");
+    a.eq(stopRefusal({ status: 404, data: null }), "ChartBook did not stop (HTTP 404).");
   });
 
   t.test("final audit STOP: the page once stopped is the 'server isn't running' guidance: its title and reconnect line, how to start it here, Retry", a => {
     const s = stoppedPage({ platform: "macos", edition: "guest", by: "here" });
     a.eq(s.state, "stopped"); a.eq(s.title, SERVER_DOWN.title); a.eq(s.note, SERVER_DOWN.reconnect);
-    a.eq(s.lines.join(), "You stopped it with Stop Chartbook. Your data is saved.");
+    a.eq(s.lines.join(), "You stopped it with Stop ChartBook. Your data is saved.");
     a.eq(s.how, startAgainHtml("macos", "guest"));
     a.eq(s.actions.map(x => x.id).join(), "retry");
-    a.eq(stoppedPage({ by: "elsewhere" }).lines.join(), "It was stopped from another Chartbook window. Your data is saved.");
+    a.eq(stoppedPage({ by: "elsewhere" }).lines.join(), "It was stopped from another ChartBook window. Your data is saved.");
     a.eq(stoppedPage({ by: "gone" }).lines.join(), "It is not answering. Your data is saved.");
     a.eq(stoppedPage({ unsaved: true }).lines.join(),
-         "You stopped it with Stop Chartbook. Changes this window could not save yet are kept in this browser and saved when Chartbook starts again.");
+         "You stopped it with Stop ChartBook. Changes this window could not save yet are kept in this browser and saved when ChartBook starts again.");
   });
 
   t.test("final audit STOP: Stop saves first, then asks the server; its answer shows the guidance AT ONCE (no failed check first) in the server's own words, and tells the other windows", async a => {
@@ -128,11 +128,11 @@ export default function(t){
     const p = w.flow.confirm();
     a.eq(await w.flow.confirm(), false, "a second press while it runs does nothing");
     await p;
-    a.eq(w.log.join(" "), "paint:ask health paint:ask paint:ask:Saving your changes… flush saved paint:ask:Stopping Chartbook… post paint:stopped send",
+    a.eq(w.log.join(" "), "paint:ask health paint:ask paint:ask:Saving your changes… flush saved paint:ask:Stopping ChartBook… post paint:stopped send",
          "the save, then the stop, then the guidance at once, then the other windows");
     const v = w.flow.view();
     a.eq(v.state, "stopped"); a.eq(v.title, SERVER_DOWN.title);
-    a.eq(v.lines.join(), "You stopped it with Stop Chartbook. Your data is saved.", "the save went through");
+    a.eq(v.lines.join(), "You stopped it with Stop ChartBook. Your data is saved.", "the save went through");
     a.eq(v.how, startAgainHtml("windows", "owner"), "the stop's own answer (platform, edition) decides the words");
     a.eq(JSON.stringify(w.sent), JSON.stringify([{ type: "stopped", platform: "windows", edition: "owner" }]));
     a.eq(w.views.filter(x => x.busy).length, 2, "the buttons were off while saving and stopping");
@@ -149,7 +149,7 @@ export default function(t){
     a.ok(!w.log.includes("post"), "waits for the save first");
     w.fireWait();
     await p;
-    a.eq(w.flow.view().lines.join(), "You stopped it with Stop Chartbook. Changes this window could not save yet are kept in this browser and saved when Chartbook starts again.");
+    a.eq(w.flow.view().lines.join(), "You stopped it with Stop ChartBook. Changes this window could not save yet are kept in this browser and saved when ChartBook starts again.");
     const gone = world({ post: new TypeError("Failed to fetch") });
     await gone.flow.open(); await gone.flow.confirm();
     a.eq(gone.flow.state(), "stopped"); a.eq(gone.flow.view().lines.join(), "It is not answering. Your data is saved.");
@@ -157,7 +157,7 @@ export default function(t){
     const refused = world({ post: { status: 403, data: { error: "refused: only the Chartbook page may stop the server" } } });
     await refused.flow.open();
     a.eq(await refused.flow.confirm(), false);
-    a.eq(refused.flow.state(), "ask"); a.ok(refused.flow.view().error.startsWith("Chartbook did not stop (HTTP 403"), refused.flow.view().error);
+    a.eq(refused.flow.state(), "ask"); a.ok(refused.flow.view().error.startsWith("ChartBook did not stop (HTTP 403"), refused.flow.view().error);
     a.eq(refused.flow.view().busy, false, "the buttons back"); a.eq(refused.sent.length, 0);
     a.eq(refused.flow.cancel(), true, "Cancel still closes it"); a.eq(refused.flow.state(), "idle");
     const winding = world({ post: { status: 503, data: { error: "stopping" } } });
@@ -177,7 +177,7 @@ export default function(t){
     const v = other.flow.view();
     a.eq(v.title, SERVER_DOWN.title);
     a.eq(v.how, startAgainHtml("macos", "guest"), "the stopping server's platform and edition, not this Windows browser's guess");
-    a.eq(v.lines.join(), "It was stopped from another Chartbook window. Changes this window could not save yet are kept in this browser and saved when Chartbook starts again.");
+    a.eq(v.lines.join(), "It was stopped from another ChartBook window. Changes this window could not save yet are kept in this browser and saved when ChartBook starts again.");
     a.eq(other.flow.receive(here.sent[0]), false, "once");
     a.eq(other.log.filter(x => x === "post" || x === "health" || x === "flush").length, 0, "the other window asks nothing itself");
     a.eq(third.flow.receive({ type: "saved", etag: "x" }), false, "sync.js's messages are not this");

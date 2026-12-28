@@ -58,7 +58,7 @@ export function rfText(rf){
 const STATUS_NOTE = {
   idle: "",
   pending: "Loading the full daily history…",
-  failed: "Daily history unavailable right now. Chartbook tries again in a minute.",
+  failed: "Daily history unavailable right now. ChartBook tries again in a minute.",
   nodata: "Yahoo has no daily history for this symbol.",
 };
 

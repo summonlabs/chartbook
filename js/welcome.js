@@ -138,7 +138,7 @@ function quickStart(){
     el("button", {type:"button", class:"wel-route", onclick:() => { closeWelcome(); open(); }},
       el("span",{},el("strong",{},label),el("span",{},description)),
       el("span",{"aria-hidden":"true"},"→"));
-  return el("div",{class:"wel-routes",role:"group","aria-label":"Start using Chartbook"},
+  return el("div",{class:"wel-routes",role:"group","aria-label":"Start using ChartBook"},
     route("Find a symbol","Search by name, ticker or @ for a local match", () => runCommand("search.open")),
     route("Screen your watchlist","Filter symbols and compare them in a heatmap",openWatchTable),
     route("Explore data","Inspect chart values, saved history or a CSV file", () => runCommand("data.explore")));

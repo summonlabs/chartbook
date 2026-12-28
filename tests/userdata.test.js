@@ -267,7 +267,7 @@ export default function(t){
   t.test("checkBackup: validation errors, keys, summary", a => {
     a.ok(!checkBackup(null).ok); a.ok(!checkBackup([]).ok);
     a.ok(/no schema/.test(checkBackup({ watchlists: [] }).error));
-    a.ok(/newer Chartbook/.test(checkBackup({ schema: 3 }).error));
+    a.ok(/newer ChartBook/.test(checkBackup({ schema: 3 }).error));
     a.ok(!checkBackup({ schema: 1 }).ok); a.ok(!checkBackup({ schema: "2" }).ok);
     a.ok(/watchlists/.test(checkBackup({ schema: 2, watchlists: {} }).error));
     a.ok(/settings/.test(checkBackup({ schema: 2, settings: [] }).error));
