@@ -29,6 +29,7 @@
    syncOverlaySize), so the chart never shows a frame at a stale width. */
 import { $ } from "./dom.js";
 import { state, persist } from "./state.js";
+import { sidebarTabSlot, applyViewThemeAttrs } from "./theme.js";
 import { SIDEBAR, clampSidebarWidth, sidebarDragWidth, sidebarKeyWidth, orderTabs, railTabs, reorderTabs, dropIndex, pickTab } from "./layout-model.js";
 import { menuMove } from "./menu-nav.js";
 import { resizeAllNow, beginLiveResizeAll, endLiveResizeAll } from "./drawings.js";   // item 39: every chart and its overlay
@@ -130,6 +131,7 @@ function panelOf(t){
     t.panel = p;
   }
   if(!t.panel.id) t.panel.id = "sidePanel-" + t.id;
+  applyViewThemeAttrs(t.panel, sidebarTabSlot(t.id), state);
   return t.panel;
 }
 function makeTabButton(t){
@@ -220,9 +222,13 @@ function show(id){
   for(const t of tabs.values()){
     const p = t.panel; const sel = t.id === id;
     if(sel && !t.mounted){ t.mounted = true; try{ t.mount?.(panelOf(t)); }catch(e){ console.error(e); } }
-    if(p && p.hidden !== !sel) p.hidden = !sel;
+    if(p){
+      applyViewThemeAttrs(p, sidebarTabSlot(t.id), state);
+      if(p.hidden !== !sel) p.hidden = !sel;
+    }
     paintTab(t);
   }
+  applyViewThemeAttrs($("#sidePanel"), sidebarTabSlot(id), state);
   notify();
 }
 /** Tell what changed: the hooks follow the tab the user sees (onHide of the one that stops being

@@ -34,12 +34,13 @@ import { serverInfo } from "./api.js";
 import { isGuest } from "./welcome-model.js";           // item 52 fix round 1: Reset's defaults by edition
 import { desktopOffered, openDesktopDialog, desktopCopy, onDesktopWords } from "./desktop.js";
 import { createSettingsRegistry, optionsOf, healthRows } from "./settings-registry.js";
-import { THEMES, SCHEMES, normTheme, normScheme, systemTheme, DEFAULT_SCHEME } from "./theme.js";
+import { THEMES, SCHEMES, normTheme, normScheme, systemTheme, DEFAULT_SCHEME,
+         PAGE_THEME_SLOTS, INHERIT_THEME, normPageThemes, resolvePageTheme } from "./theme.js";
 import { DENSITIES, CHANGE_STYLES, normDensity, normChangeStyle } from "./watch-model.js";
 import { TZ_MODES, normTz, DEFAULT_TZ } from "./timezone.js";
 import { normPrefs, PREF_DEFAULTS, WATERMARKS, GRIDS, CROSSHAIRS, OPEN_WITH, POLL_MODES, LIMITS,
          intervalChoices, rangesFor } from "./prefs.js";
-import { setTheme, setScheme, setTimezone, setPref, setPrefs, setExtended, setTotalReturn, activeChartModel } from "./toolbar.js";
+import { setTheme, setScheme, setPageThemesOn, setPageTheme, setPageThemes, setTimezone, setPref, setPrefs, setExtended, setTotalReturn, activeChartModel } from "./toolbar.js";
 import { setDensity, setChangeStyle } from "./watchlist.js";
 import { refreshNow } from "./feed.js";
 import { draftCount, dropDrafts } from "./notes.js";       // item 34
@@ -321,6 +322,35 @@ function swatch(o){
     el("i", { class: "u" }), el("i", { class: "d" }));
   return null;
 }
+function renderPageThemes(ctl){
+  const grid = el("div", { class: "set-pt-grid" });
+  const items = PAGE_THEME_SLOTS.map(slot => {
+    const selId = "setPt-" + slot.id;
+    const sw = el("span", { class: "theme-sw", "data-theme": normTheme(state.theme), "data-scheme": normScheme(state.scheme), "aria-hidden": "true" });
+    const sel = el("select", { class: "set-sel", id: selId, "data-slot": slot.id },
+      el("option", { value: INHERIT_THEME }, "Inherit global"),
+      ...THEMES.map(t => el("option", { value: t.id }, t.label)));
+    sel.addEventListener("change", () => { setPageTheme(slot.id, sel.value); syncAll(); });
+    const lbl = el("label", { class: "set-pt-lbl", for: selId, "data-tip": slot.hint }, slot.label);
+    const row = el("div", { class: "set-pt-item", "data-slot": slot.id }, lbl, el("div", { class: "set-pt-pick" }, sw, sel));
+    grid.append(row);
+    return { slot: slot.id, row, sw, sel };
+  });
+  ctl.append(grid);
+  return items;
+}
+function syncPageThemesRow(items, en){
+  if(!Array.isArray(items)) return;
+  const map = normPageThemes(state.pageThemes), scheme = normScheme(state.scheme);
+  for(const it of items){
+    const raw = map[it.slot] || INHERIT_THEME;
+    it.sel.value = raw;
+    it.sel.disabled = !en;
+    it.row.classList.toggle("inheriting", raw === INHERIT_THEME);
+    it.sw.dataset.theme = resolvePageTheme(it.slot, state);
+    it.sw.dataset.scheme = scheme;
+  }
+}
 
 /* ---------------- the built-in sections ---------------- */
 const pref = k => normPrefs(state.prefs)[k];
@@ -336,6 +366,14 @@ export function registerBuiltIns(){
     defaultValue: () => systemTheme() });       // a first run's rule: the system's light or dark
   A("scheme", 20, { label: "Up / down colours", kind: "choice", hint: () => hintOf(SCHEMES, normScheme(state.scheme)),
     options: SCHEMES.map(s => ({ ...s, swatch: "scheme" })), get: () => normScheme(state.scheme), set: setScheme, defaultValue: DEFAULT_SCHEME });
+  A("pageThemesOn", 24, { label: "Use per-view themes", kind: "toggle",
+    hint: () => state.pageThemesOn ? "Views below can override the global theme" : "Every view follows the global theme above",
+    get: () => !!state.pageThemesOn, set: setPageThemesOn, defaultValue: false });
+  A("pageThemes", 26, { label: "Page themes", kind: "custom",
+    hint: "Inherit global follows the Theme above",
+    enabled: () => !!state.pageThemesOn,
+    get: () => normPageThemes(state.pageThemes), set: setPageThemes, defaultValue: () => ({}),
+    render: renderPageThemes, sync: syncPageThemesRow });
   A("density", 30, { label: "Watchlist rows", kind: "choice", hint: () => hintOf(DENSITIES, normDensity(state.density)),
     options: DENSITIES, get: () => normDensity(state.density), set: setDensity, defaultValue: "comfortable" });
   A("changeStyle", 40, { label: "Watchlist change", kind: "choice", options: CHANGE_STYLES,

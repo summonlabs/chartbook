@@ -316,7 +316,7 @@ static class ChartbookLauncher
         uint cachedGeomDpi;
         bool cachedZoomed;
         string lastTitle = "", prefix = "", accent = "", suffix = "";
-        string theme = "walnut", scheme = "green-red";
+        string theme = "ember-gold", scheme = "green-red";
         DateTime lastSettingsStamp = DateTime.MinValue, lastPrefsCheck = DateTime.MinValue;
         Color activeBg = Color.Black, inactiveBg = Color.Black;
         bool hasActiveBg = false, hasInactiveBg = false;
@@ -414,6 +414,15 @@ static class ChartbookLauncher
             if (IsHandleCreated) ShowWindow(Handle, 0 /*SW_HIDE*/);
         }
 
+        static string NormTheme(string t)
+        {
+            if (t == "walnut" || t == "gold") return "ember-gold";
+            if (t == "dark" || t == "midnight") return "midnight-blue";
+            if (t == "ember-gold" || t == "bone-ink" || t == "midnight-blue" || t == "amethyst-night" || t == "lantern-green" || t == "light")
+                return t;
+            return "ember-gold";
+        }
+
         void RefreshPrefs(string path)
         {
             if (string.IsNullOrEmpty(path)) return;
@@ -427,10 +436,18 @@ static class ChartbookLauncher
                 if (wt == lastSettingsStamp) return;
                 lastSettingsStamp = wt;
                 string json = File.ReadAllText(path, Encoding.UTF8);
-                var tm = Regex.Match(json, "\"theme\"\\s*:\\s*\"([a-z]+)\"");
-                if (tm.Success && tm.Groups[1].Value != theme)
+                string nextTheme = theme;
+                var tm = Regex.Match(json, "\"theme\"\\s*:\\s*\"([a-z\\-]+)\"");
+                if (tm.Success) nextTheme = tm.Groups[1].Value;
+                if (Regex.IsMatch(json, "\"pageThemesOn\"\\s*:\\s*true"))
                 {
-                    theme = tm.Groups[1].Value;
+                    var pm = Regex.Match(json, "\"pageThemes\"\\s*:\\s*\\{[^}]*\"chart\"\\s*:\\s*\"([a-z\\-]+)\"");
+                    if (pm.Success && pm.Groups[1].Value != "inherit") nextTheme = pm.Groups[1].Value;
+                }
+                nextTheme = NormTheme(nextTheme);
+                if (nextTheme != theme)
+                {
+                    theme = nextTheme;
                     hasActiveBg = false;
                     hasInactiveBg = false;
                 }
@@ -454,10 +471,26 @@ static class ChartbookLauncher
                 if (up) return darkBg ? Color.White : LightTextActive;
                 return darkBg ? Color.FromArgb(0x9D, 0xA1, 0xAC) : Color.FromArgb(0x55, 0x58, 0x5F);
             }
-            if (up) return darkBg ? (th == "walnut" ? Color.FromArgb(0x45, 0xC4, 0x8C) : th == "gold" ? Color.FromArgb(0x3F, 0xB2, 0x7F) : Color.FromArgb(0x2B, 0xBB, 0xAD))
-                                  : Color.FromArgb(0x00, 0x6B, 0x5E);
-            return darkBg ? (th == "walnut" ? Color.FromArgb(0xF5, 0x86, 0x7A) : th == "gold" ? Color.FromArgb(0xEF, 0x7A, 0x66) : Color.FromArgb(0xF8, 0x7C, 0x79))
-                          : Color.FromArgb(0xB7, 0x1C, 0x1C);
+            if (!darkBg) return up ? Color.FromArgb(0x00, 0x6B, 0x5E) : Color.FromArgb(0xB7, 0x1C, 0x1C);
+            if (up)
+            {
+                switch (th)
+                {
+                    case "bone-ink": return Color.FromArgb(0x4E, 0xC9, 0x92);
+                    case "midnight-blue": return Color.FromArgb(0x46, 0xCB, 0x9C);
+                    case "amethyst-night": return Color.FromArgb(0x50, 0xCC, 0x98);
+                    case "lantern-green": return Color.FromArgb(0x5B, 0xD1, 0x9C);
+                    default: return Color.FromArgb(0x45, 0xC4, 0x8C);
+                }
+            }
+            switch (th)
+            {
+                case "bone-ink": return Color.FromArgb(0xF6, 0x8B, 0x80);
+                case "midnight-blue": return Color.FromArgb(0xF9, 0x8A, 0x84);
+                case "amethyst-night": return Color.FromArgb(0xFA, 0x8E, 0x88);
+                case "lantern-green": return Color.FromArgb(0xFA, 0x90, 0x88);
+                default: return Color.FromArgb(0xF5, 0x86, 0x7A);
+            }
         }
 
         public void Sync(IntPtr target, string settingsPath)
@@ -562,8 +595,11 @@ static class ChartbookLauncher
             }
 
             Color fallback = theme == "light" ? Color.FromArgb(0xF8, 0xF8, 0xF6)
-                           : theme == "walnut" ? Color.FromArgb(0x14, 0x0D, 0x05)
-                           : Color.Black;
+                           : theme == "bone-ink" ? Color.FromArgb(0x16, 0x15, 0x11)
+                           : theme == "midnight-blue" ? Color.FromArgb(0x07, 0x12, 0x25)
+                           : theme == "amethyst-night" ? Color.FromArgb(0x0E, 0x09, 0x19)
+                           : theme == "lantern-green" ? Color.FromArgb(0x08, 0x13, 0x0D)
+                           : Color.FromArgb(0x14, 0x0D, 0x05);
             Color bg = active ? (hasActiveBg ? activeBg : fallback) : (hasInactiveBg ? inactiveBg : fallback);
             bool darkBg = (0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B) < 128.0;
             Color baseCol = darkBg ? (active ? DarkTextActive : DarkTextInactive)

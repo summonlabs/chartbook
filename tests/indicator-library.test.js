@@ -92,7 +92,7 @@ export default function(t){
          "defaults are not stored (every interval = none)");
     a.eq(instName(n), "SMA 10"); a.eq(instName({ kind: "bb", params: { n: 20, mult: 2 } }), "BB 20 2"); a.eq(instName({ kind: "vwap", params: {} }), "VWAP");
     a.eq(instName({ kind: "macd", params: { f: 12, s: 26, sig: 9 } }), "MACD 12 26 9"); a.eq(argsText({ kind: "rsi", params: { n: 14 } }), "14");
-    const p = pal("dark");
+    const p = pal("ember-gold");
     a.eq(plotColor(n, kindOf("sma").plots[0], p.ind), "#ff0000", "a picked colour");
     a.eq(plotColor({ ...n, colors: undefined }, kindOf("sma").plots[0], p.ind), p.ind.ema21, "else its tone's token");
     const bb = normInstance({ id: "b", kind: "bb", tone: "bb", colors: { mid: "#123456" } });
@@ -235,7 +235,7 @@ export default function(t){
     const list = [I("i1", "rsi", { n: 14 }), I("i2", "sma", { n: 10 }), I("i3", "vwap", {}), I("i4", "macd", { f: 12, s: 26, sig: 9 }), I("i5", "sma", { n: 5 }, { tf: ["min"] })];
     a.eq(overlayInstances(list, "1d", false).map(x => x.id).join(), "i2"); a.eq(overlayInstances(list, "5m", true).map(x => x.id).join(), "i2,i3,i5");
     a.eq(paneInstances(list, "1d", false).map(x => x.id).join(), "i1,i4");
-    const lw = fakeLwc().lwc, p = pal("dark");
+    const lw = fakeLwc().lwc, p = pal("ember-gold");
     const o = plotLineOptions(normInstance({ id: "x", kind: "sma", width: 2, style: "dashed", colors: { main: "#ff0000" } }), kindOf("sma").plots[0], p, lw);
     a.eq(json(o), json({ color: "#ff0000", lineWidth: 2, lineStyle: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }));
     const r = plotLineOptions(legacyInstance("rsi"), kindOf("rsi").plots[0], p, lw, true);
@@ -243,7 +243,7 @@ export default function(t){
   });
 
   t.test("local: labels on the price scale (TradingView's), line by line: a pane's lines by default, an overlay's when asked", a => {
-    const lw = fakeLwc().lwc, p = pal("dark"), names = inst => labelEntries(inst).map(e => `${e.key}=${e.name}`).join();
+    const lw = fakeLwc().lwc, p = pal("ember-gold"), names = inst => labelEntries(inst).map(e => `${e.key}=${e.name}`).join();
     const rsi = normInstance({ id: "r", kind: "rsitv" }), sma = normInstance({ id: "s", kind: "sma" });
     const [line, avg] = plotsOf(rsi), smaLine = kindOf("sma").plots[0];
     a.eq(names(rsi), "main=RSI,ma=RSI-based MA", "a box per line, named as its colour row");
@@ -384,7 +384,7 @@ export default function(t){
     m.indicators = [{ ...m.indicators[0], params: { n: 30 } }, ...list.slice(1)]; v.syncIndicators();
     a.ok(s0.data !== d0, "a new length: computed again"); a.near(s0.data.at(-1).value, smaOf(m.candles, 30).at(-1).value, 1e-9);
     const rsiPane = paneOf(live(f)[0], 1), rsiLine = rsiPane.series[0];             // item 41 part 2: the chart's pane 1
-    a.eq(rsiLine.options.color, pal("dark").ind.rsi);
+    a.eq(rsiLine.options.color, pal("ember-gold").ind.rsi);
     m.indicators = [m.indicators[0], { ...list[1], colors: { main: "#00ff00" } }, ...list.slice(2)]; v.syncIndicators();
     a.eq(rsiLine.options.color, "#00ff00", "a pane's line recoloured in place"); a.ok(!rsiLine.removed && rsiPane.series[0] === rsiLine);
     raf.flush();
@@ -422,7 +422,7 @@ export default function(t){
     m.indicators = [I("sma20", "sma", { n: 20 }, { tone: "sma20" })];
     m.candles = bars(300, { start: 5000 }).map(b => ({ ...b, volume: b.volume * 100 }));
     v.setData({ prec: 2, range: "fit", fresh: true }); raf.flush();
-    a.eq(line().options.color, pal("dark").ind.sma20, "the look applied");
+    a.eq(line().options.color, pal("ember-gold").ind.sma20, "the look applied");
     const want = smaOf(m.candles, 20).at(-1).value;
     a.near(v.values("sma20").at(-1), want, 1e-9, "the legend's values: the new bars'"); a.near(line().data.at(-1).value, want, 1e-9, "the line: the new bars'");
     a.eq(vol().data.at(-1).value, m.candles.at(-1).volume, "the volume: the new bars'");
@@ -929,7 +929,7 @@ export default function(t){
     // #41 fix round 1: beside it, the crosshair's mirror (createCrossMirror)
     a.eq(rp.series[0].primitives.filter(p => !p.crossMirror).length, 1, "the shading primitive on the RSI line");
     a.eq(rp.series[0].primitives.filter(p => p.crossMirror).length, 1, "and the crosshair's mirror");
-    const s = v.indicatorPrimitive(rsi.id).spec(), t = pal("dark");
+    const s = v.indicatorPrimitive(rsi.id).spec(), t = pal("ember-gold");
     a.eq(`${s.levels.hi}/${s.levels.lo}`, "70/30"); a.near(s.levels.at(299), v.values(rsi.id)[299], 1e-12);
     a.ok(s.levels.band.includes("0.07") && s.levels.over.includes("0.24") && s.levels.under.includes("0.24"), "the band faint, the extremes stronger");
     // the extremes: a series all over 70 fills only above 70
@@ -1053,7 +1053,7 @@ export default function(t){
     a.eq(PROFILE_DEBOUNCE_MS, 150);
     a.ok(profileLayer.active(inst), "a profile to paint");
     a.eq(json(viewWindow(inst.view)), json({ from: 200, to: 299, n: 300 }));
-    const c0 = profileStats.computes, T = target(), pal0 = pal("dark");
+    const c0 = profileStats.computes, T = target(), pal0 = pal("ember-gold");
     profileLayer.paint(T.ctx, { pal: pal0, chart: inst });
     a.eq(profileStats.computes, c0 + 1, "computed at once the first time");
     const p = profileOf(inst, x.id), want = volumeProfile(cs.slice(200, 300), 0, 99, 24, 70);
@@ -1590,7 +1590,7 @@ export default function(t){
         const P = { n: 3, factor: 1 }, UP = "#ff00ff", DN = "#00c8ff";
         const m = { timezone: "exchange", indHidden: {}, ...model({ indicators: [I("st", "supertrend", P, { colors: { up: UP, dn: DN } })],
           candles: zz.map(b => ({ ...b })), ind: { ...model().ind, vol: false, sma20: false, sma50: false, events: false } }) };
-        v = C.createChartView({ hosts: { main: mainHost, col: doc.querySelector("#col") }, model: m, handlers: {}, lwc: lw, palette: () => pal("dark") });
+        v = C.createChartView({ hosts: { main: mainHost, col: doc.querySelector("#col") }, model: m, handlers: {}, lwc: lw, palette: () => pal("ember-gold") });
         const n = m.candles.length, k = n - 3;
         v.setData({ prec: 2, range: { from: n - 30, to: n + 1 } });
         v.resizeNow();                                       // laid out now (a background tab has no frames)

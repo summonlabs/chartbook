@@ -8,9 +8,11 @@
                   in state.prefs: watermark, grid, candleWicks, candleBorders, thousands, openWith,
                   rightOffset, crosshair, scaleTop, scaleBottom, plus polling / defaultInterval /
                   defaultRange, see prefs.js)
-                  Item 42: theme "walnut" | "dark" | "light" | "midnight" | "gold", or null = never chosen
-                  (a first run: the operating system's light/dark preference is taken and saved);
-                  scheme "green-red" | "blue-orange" | "mono" (up/down colours).
+                  Item 42: theme "ember-gold" | "bone-ink" | "midnight-blue" | "amethyst-night" |
+                  "lantern-green" | "light" (legacy IDs migrated silently by normTheme), or null =
+                  never chosen (a first run: the operating system's light/dark preference is taken
+                  and saved); scheme "green-red" | "blue-orange" | "mono" (up/down colours);
+                  pageThemesOn boolean and pageThemes {slot: themeId} (per-view theme overrides).
      view        {symbol, interval, range, type, scaleLog, scalePct, scaleIdx, scaleInvert, scaleLock
                   (item 38: at most one of log / % / indexed; chart-types.js TYPE_IDS), totalReturn, prepost,
                   sidebarOpen, sidebarTab, sidebarWidth, paneHeights, legendCollapsed (item 43),
@@ -56,7 +58,7 @@
    is kept as a backup file, unless it is identical or just the defaults. */
 import { migrateDrawings, drawSeqOf } from "./drawing-store.js";
 import { DEFAULT_WATCH, INTERVALS, IV_DEFAULT_RANGE, DAILY_INTERVALS, viewOnScreen } from "./state.js";
-import { normTheme, normScheme, DEFAULT_SCHEME, DEFAULT_THEME } from "./theme.js";
+import { normTheme, normScheme, normPageThemes, DEFAULT_SCHEME, DEFAULT_THEME } from "./theme.js";
 import { normTz } from "./timezone.js";
 import { clampSidebarWidth, cleanPaneHeight, cleanTabOrder } from "./layout-model.js";
 import { normDensity, normChangeStyle } from "./watch-model.js";
@@ -188,7 +190,7 @@ export function defaultDoc({ guest = false } = {}){
   return {
     schema: SCHEMA,
     updatedAt: null,
-    settings: { theme: null, scheme: DEFAULT_SCHEME, timezone: "exchange", upColor: null, downColor: null, polling: "auto",
+    settings: { theme: null, scheme: DEFAULT_SCHEME, pageThemesOn: false, pageThemes: {}, timezone: "exchange", upColor: null, downColor: null, polling: "auto",
                 sound: true, defaultInterval: "1d", defaultRange: "1y", privacy: false, benchmark: "SPY",
                 density: "comfortable", changeStyle: "text",
                 // item 47 (prefs.js PREF_DEFAULTS; polling, defaultInterval and defaultRange above are item 10's)
@@ -312,6 +314,8 @@ export function normalizeDoc(raw){
   d.updatedAt = typeof src.updatedAt === "string" ? src.updatedAt : null;
   if(isObj(src.settings)){
     d.settings = { ...d.settings, ...clone(src.settings) };
+    if(typeof d.settings.pageThemesOn !== "boolean") d.settings.pageThemesOn = false;
+    if(!isObj(d.settings.pageThemes)) d.settings.pageThemes = {};
     // item 38: the watermark is on by default. A document from before it (none of its settings) holds item
     // 47's default, "off", which nobody had to choose: it takes the new one
     if(!("countdown" in src.settings) && src.settings.watermark === "off") d.settings.watermark = defaultDoc().settings.watermark;
@@ -422,6 +426,8 @@ export function stateFromDoc(doc, { prefers = DEFAULT_THEME } = {}){
     density: normDensity(s.density), changeStyle: normChangeStyle(s.changeStyle),
     theme: s.theme == null ? normTheme(prefers) : normTheme(s.theme),
     scheme: normScheme(s.scheme),
+    pageThemesOn: s.pageThemesOn === true,
+    pageThemes: normPageThemes(s.pageThemes),
     timezone: normTz(s.timezone),          // item 43: "exchange" | "local" | "utc"
     legendCollapsed: v.legendCollapsed === true,
     ind, indHidden, indicators,
@@ -497,8 +503,9 @@ export function writeStateToDoc(doc, st, parts){
       doc.view = v;
     } else if(part === "watchStyle"){     // item 44: the watchlist rows' density and change style
       doc.settings = { ...doc.settings, density: normDensity(st.density), changeStyle: normChangeStyle(st.changeStyle) };
-    } else if(part === "theme"){          // item 42: the theme and the up/down scheme
-      doc.settings = { ...doc.settings, theme: normTheme(st.theme), scheme: normScheme(st.scheme) };
+    } else if(part === "theme"){          // item 42: the theme, up/down scheme and per-view page themes
+      doc.settings = { ...doc.settings, theme: normTheme(st.theme), scheme: normScheme(st.scheme),
+                       pageThemesOn: !!st.pageThemesOn, pageThemes: normPageThemes(st.pageThemes) };
     } else if(part === "timezone"){       // item 43: the display time zone
       doc.settings = { ...doc.settings, timezone: normTz(st.timezone) };
     } else if(part === "prefs"){          // item 47: every key of prefs.js, each its own setting (merge unit)
@@ -588,7 +595,7 @@ export function migrateLocal(get){
   if(typeof get("scalePct") === "boolean") d.view.scalePct = get("scalePct") && !d.view.scaleLog;
   if(typeof get("watchOpen") === "boolean") d.view.sidebarOpen = get("watchOpen");
   // item 42: the old app was dark unless switched, so its data keeps that (never "not chosen")
-  d.settings.theme = get("theme") === "light" ? "light" : "dark";
+  d.settings.theme = get("theme") === "light" ? "light" : normTheme("dark");
   const ind = get("ind");
   if(isObj(ind)){
     for(const x of d.indicators) if(IND_IDS.includes(x.id) && typeof ind[x.id] === "boolean") x.visible = ind[x.id];

@@ -7,6 +7,8 @@
      Switch to Put/Call, Flip to Short/Long, Change Expiration, Exclude/Include, Remove
    - Empty-strike click opens compact quick-add bar right below the ruler */
 import { fmtDay, fmtPrice, fmtPct, DASH } from "./format.js";
+import { state } from "./state.js";
+import { applyViewThemeAttrs } from "./theme.js";
 import { dteLabel, legEntryPrice, contractAt, groupExpiriesByMonth, contractLiquidityNote } from "./optlab-model.js";
 
 const el = (tag, cls, text) => {
@@ -35,6 +37,7 @@ function showDragTip(text, x, y){
     dragTipEl = el("div", "olab-drag-tip");
     document.body.append(dragTipEl);
   }
+  applyViewThemeAttrs(dragTipEl, "optlab", state);
   dragTipEl.textContent = text;
   dragTipEl.style.left = `${Math.round(x + 12)}px`;
   dragTipEl.style.top = `${Math.round(y - 28)}px`;
@@ -227,6 +230,7 @@ function openLegPopover(anchorEl, leg, opts){
     })
   );
   pop.append(acts);
+  applyViewThemeAttrs(pop, "optlab", state);
   document.body.append(pop);
   legPopEl = pop;
 

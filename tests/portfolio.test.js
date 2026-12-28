@@ -394,9 +394,9 @@ export default function(t){
     v.setPosition("XYZ", avgCostLine(pos, 110, x => x.toFixed(2)));
     const line = main.lines.find(l => l.options.title?.startsWith("Avg cost"));
     a.ok(line, "a price line"); a.near(line.options.price, pos.avgCost, 1e-12); a.eq(line.options.title, "Avg cost 96.97 · +13.4%");
-    a.eq(line.options.lineStyle, 2, "dashed"); a.eq(line.options.color, pal("dark").posLine);
-    const po = posLineOptions({ price: 5, title: "t" }, pal("dark"), f.lwc);
-    a.eq(po.price, 5); a.eq(po.title, "t"); a.eq(po.axisLabelColor, pal("dark").posLine); a.eq(po.axisLabelVisible, true);
+    a.eq(line.options.lineStyle, 2, "dashed"); a.eq(line.options.color, pal("ember-gold").posLine);
+    const po = posLineOptions({ price: 5, title: "t" }, pal("ember-gold"), f.lwc);
+    a.eq(po.price, 5); a.eq(po.title, "t"); a.eq(po.axisLabelColor, pal("ember-gold").posLine); a.eq(po.axisLabelVisible, true);
     // the auto-scale takes it in by item 23's rule: near the bars it comes into view, far below them it does not
     const prov = main.options.autoscaleInfoProvider;
     a.near(prov(() => ({ priceRange: { minValue: 100, maxValue: 120 } })).priceRange.minValue, pos.avgCost, 1e-9, "a cost just under the bars");
@@ -414,8 +414,8 @@ export default function(t){
     v.setTrades("XYZ", items);
     const arrows = main.markers.filter(x => x.shape !== "circle");
     a.eq(arrows.length, 2);
-    a.eq(arrows[0].time, "2025-01-03"); a.eq(arrows[0].shape, "arrowUp"); a.eq(arrows[0].position, "belowBar"); a.eq(arrows[0].color, pal("dark").buyMark);
-    a.eq(arrows[1].time, "2025-02-10"); a.eq(arrows[1].shape, "arrowDown"); a.eq(arrows[1].position, "aboveBar"); a.eq(arrows[1].color, pal("dark").sellMark);
+    a.eq(arrows[0].time, "2025-01-03"); a.eq(arrows[0].shape, "arrowUp"); a.eq(arrows[0].position, "belowBar"); a.eq(arrows[0].color, pal("ember-gold").buyMark);
+    a.eq(arrows[1].time, "2025-02-10"); a.eq(arrows[1].shape, "arrowDown"); a.eq(arrows[1].position, "aboveBar"); a.eq(arrows[1].color, pal("ember-gold").sellMark);
     const bar = m.candles.find(b => b.time === "2025-02-10");
     const hit = v.eventHit({ time: bar.time, point: { x: 5, y: bar.high - 20 } });
     a.ok(hit && hit.lines[0].main === "Sold 1 @ 140 · 2025-02-10", "over the bar: the sell's tooltip");
@@ -425,11 +425,11 @@ export default function(t){
     a.eq(v.positionInfo().arrows.length, 0);
     // the value chart: an area and a line, made at the first data, fitted after two frames
     const raf2 = frames(), f2 = fakeLwc({ raf: raf2 });
-    const eq = createEquityChart({ id: "eq" }, { lwc: f2.lwc, raf: raf2, palette: () => pal("dark") });
+    const eq = createEquityChart({ id: "eq" }, { lwc: f2.lwc, raf: raf2, palette: () => pal("ember-gold") });
     eq.setData([]); a.eq(f2.charts.length, 0, "no chart before points");
     eq.setData([{ time: "2026-01-02", value: 100 }, { time: "2026-01-05", value: 110 }], [{ time: "2026-01-02", value: 100 }]);
     a.eq(f2.charts.length, 1); a.eq(f2.charts[0].series.map(s => s.kind).join(), "Area,Line");
-    a.eq(equitySeriesSpecs(pal("dark")).value.options.priceFormat.formatter(12345), "$12.3K");
+    a.eq(equitySeriesSpecs(pal("ember-gold")).value.options.priceFormat.formatter(12345), "$12.3K");
   });
 
   t.test("item 28 Holdings watchlist: made for the first position, kept equal, read-only in the model; prefs and defaults", a => {

@@ -263,7 +263,7 @@ export default function(t){
       const loader = new URL("./mark-frame.js", import.meta.url).href;
       const f = document.createElement("iframe");
       f.style.cssText = "position:absolute; left:-20000px; top:0; width:1000px; height:2100px; border:0";
-      f.srcdoc = `<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><title>A9 frame</title><style>${TOKENS_CSS}</style><style>${APP_CSS}</style>`
+      f.srcdoc = `<!doctype html><html lang="en" data-theme="ember-gold"><head><meta charset="utf-8"><title>A9 frame</title><style>${TOKENS_CSS}</style><style>${APP_CSS}</style>`
         + `<script src="${vendor}"></script><script type="module" src="${loader}"></script></head><body style="margin:0">`
         + `<div class="cell" id="cA" style="width:900px; height:600px"><div class="pane" data-h="paneMain"></div><div class="pane-split"></div><div class="pane sub" data-pane="rsi" hidden style="--pane-h:150px"></div></div>`
         + `<div class="cell" id="cB" style="width:900px; height:300px"><div class="pane" data-h="paneMain"></div></div>`

@@ -424,7 +424,7 @@ const GLOBALS = ["window", "document", "location", "fetch", "requestAnimationFra
                  "BroadcastChannel", "setTimeout", "clearTimeout", "Node"];
 /** `x instanceof Node` for the fake page's elements and text (js/settings.js el()). */
 const FAKE_NODE = { [Symbol.hasInstance]: x => !!x && (x.nodeType === 1 || x.nodeType === 3) };
-const STATE_KEYS = ["symbol", "interval", "range", "type", "ind", "theme", "scheme", "watch", "scaleLog", "scalePct", "scaleIdx", "scaleInvert", "scaleLock", "totalReturn", "prepost", "candles", "meta", "loadSeq", "loadedSeq",
+const STATE_KEYS = ["symbol", "interval", "range", "type", "ind", "theme", "scheme", "pageThemesOn", "pageThemes", "watch", "scaleLog", "scalePct", "scaleIdx", "scaleInvert", "scaleLock", "totalReturn", "prepost", "candles", "meta", "loadSeq", "loadedSeq",
                     "shownView",       // item 45
 
                     // item 44
@@ -459,7 +459,7 @@ function fakeTimers(){
 async function withPage({ timers = false } = {}, fn){
   const saved = {}; for(const k of GLOBALS) saved[k] = Object.getOwnPropertyDescriptor(globalThis, k);
   const snap = {}; for(const k of STATE_KEYS) snap[k] = state[k];
-  snap.ind = { ...state.ind }; snap.watch = [...state.watch];
+  snap.ind = { ...state.ind }; snap.watch = [...state.watch]; snap.pageThemes = { ...(state.pageThemes || {}) };
   // item 36: the cases written before the instance list drive the chart through the old booleans (state.ind.sma20 ...:
   // a model without an instance list reads them as the instances of those ids, indicator-model.js instancesOf), from
   // the old defaults (SMA 20 and SMA 50 on); a case of item 36 sets state.indicators itself
@@ -2946,14 +2946,14 @@ export default function(t){
           a.eq(JSON.stringify(S.getDoc().settings), saved, "nothing saved");
 
           // Reset (full: the document is replaced; sync.js now holds one with no theme). Only the
-          // settings differ, so nothing loads. The system is light, the page shows dark: recoloured and saved.
+          // settings differ, so nothing loads. The system is light, the page shows midnight-blue: recoloured and saved.
           sys = "light";
           const prev = JSON.parse(JSON.stringify(S.getDoc()));
-          prev.settings = { ...prev.settings, theme: "dark", scheme: "mono" };
+          prev.settings = { ...prev.settings, theme: "midnight-blue", scheme: "mono" };
           const next = { ...JSON.parse(JSON.stringify(prev)), settings: { ...defaultDoc().settings } };
           a.eq(next.settings.theme, null, "fixture: Reset's document has no theme");
           Object.assign(state, stateFromDoc(prev), { candles: [], meta: null });
-          a.eq(state.theme, "dark"); a.eq(state.scheme, "mono");
+          a.eq(state.theme, "midnight-blue"); a.eq(state.scheme, "mono");
           S.getDoc().settings = { ...next.settings };
           const seq = state.loadSeq;
           M.applyRemote(prev, next, { full: true });
@@ -2984,7 +2984,7 @@ export default function(t){
       const kept = { ...S.getDoc().settings };              // a choice is saved into the shared document: put it back
       const { btn, menu } = addThemeUi(env);
       const T = await fresh("toolbar.js");
-      Object.assign(state, { theme: "gold", scheme: "green-red" });
+      Object.assign(state, { theme: "lantern-green", scheme: "green-red", pageThemesOn: false, pageThemes: {} });
       try{
       // main.js's type-to-search opens the symbol search for these keys when they reach the document
       const searched = [];
@@ -2998,29 +2998,31 @@ export default function(t){
         a.ok(ev.defaultPrevented, "ArrowDown on the button is taken");
         a.ok(T.isThemeMenuOpen() && menu.classList.contains("open"), "ArrowDown opens the menu");
         a.eq(btn.getAttribute("aria-expanded"), "true");
-        a.eq(menu.querySelectorAll('[role="menuitemradio"]').length, 8, "5 themes and 3 up/down schemes");
-        a.eq(label(focused()), "Gold", "focus on the checked theme");
+        a.eq(menu.querySelectorAll('[role="menuitemradio"]').length, 9, "6 themes and 3 up/down schemes");
+        a.eq(label(focused()), "Lantern Green", "focus on the checked theme");
         a.eq(focused().getAttribute("aria-checked"), "true");
-        keydown(env, focused(), "ArrowDown"); a.eq(label(focused()), "Green / red", "ArrowDown: on into the second group");
+        keydown(env, focused(), "ArrowDown"); a.eq(label(focused()), "Light", "ArrowDown: on to Light");
         keydown(env, focused(), "End"); a.eq(label(focused()), "Monochrome", "End");
-        keydown(env, focused(), "ArrowDown"); a.eq(label(focused()), "Walnut", "wraps to the first");
+        keydown(env, focused(), "ArrowDown"); a.eq(label(focused()), "Ember Gold", "wraps to the first");
         keydown(env, focused(), "ArrowUp"); a.eq(label(focused()), "Monochrome", "and back");
-        keydown(env, focused(), "Home"); a.eq(label(focused()), "Walnut", "Home");
+        keydown(env, focused(), "Home"); a.eq(label(focused()), "Ember Gold", "Home");
         // type-ahead
         ev = keydown(env, focused(), "m");
-        a.eq(label(focused()), "Midnight", "m: the next item whose label starts with it");
+        a.eq(label(focused()), "Midnight Blue", "m: the next item whose label starts with it");
         a.ok(ev.defaultPrevented && ev.stopped, "the letter stops at the menu");
         keydown(env, focused(), "M"); a.eq(label(focused()), "Monochrome", "M again (either case): the next one");
-        keydown(env, focused(), "m"); a.eq(label(focused()), "Midnight", "and round");
-        keydown(env, focused(), "b"); a.eq(label(focused()), "Blue / orange", "a label with a hint");
-        keydown(env, focused(), "x"); a.eq(label(focused()), "Blue / orange", "no label starts with x: focus stays");
+        keydown(env, focused(), "m"); a.eq(label(focused()), "Midnight Blue", "and round");
+        keydown(env, focused(), "b"); a.eq(label(focused()), "Blue / orange", "b: wraps to Blue / orange after Midnight Blue");
+        keydown(env, focused(), "b"); a.eq(label(focused()), "Bone & Ink", "b again: Bone & Ink");
+        keydown(env, focused(), "l"); a.eq(label(focused()), "Lantern Green", "l: Lantern Green");
+        keydown(env, focused(), "l"); a.eq(label(focused()), "Light", "l again: Light");
+        keydown(env, focused(), "x"); a.eq(label(focused()), "Light", "no label starts with x: focus stays");
         keydown(env, focused(), "5"); keydown(env, focused(), "=");
         a.eq(searched.join(), "", "no letter, digit or sign reached the page (it would open the symbol search over the menu)");
         a.ok(T.isThemeMenuOpen(), "the menu is still open");
         ev = keydown(env, focused(), "c", { ctrlKey: true });
-        a.ok(!ev.stopped && label(focused()) === "Blue / orange", "Ctrl+C is not type-ahead");
+        a.ok(!ev.stopped && label(focused()) === "Light", "Ctrl+C is not type-ahead");
         // choose: Enter and Space reach a button as its click; the choice applies at once, the menu stays open
-        keydown(env, focused(), "l"); a.eq(label(focused()), "Light");
         click(focused());
         a.eq(state.theme, "light", "chosen"); a.eq(env.dom.doc.documentElement.dataset.theme, "light", "applied to the page");
         a.ok(T.isThemeMenuOpen() && label(focused()) === "Light", "the menu stays open, on the item");
@@ -3045,6 +3047,84 @@ export default function(t){
         a.ok(!T.isThemeMenuOpen() && btn.getAttribute("aria-expanded") === "false", "a second click closes it");
       });
       }finally{ S.getDoc().settings = kept; }
+    });
+  });
+
+  t.test("page themes: per-view switch, 5 slots, T() palette resolution, remote sync, and Appearance restore defaults", async a => {
+    await withPage({}, async env => {
+      const S = await startSync();
+      const kept = JSON.parse(JSON.stringify(S.getDoc().settings));
+      const { doc } = env.dom;
+      addThemeUi(env);
+      const addEl = (tag, id, cls = "", parent = doc.body) => {
+        const e = doc.createElement(tag); if(id) e.id = id; if(cls) e.className = cls; parent.appendChild(e); return e;
+      };
+      const setWrap = addEl("div", "setWrap"); setWrap.hidden = true;
+      const sidePanel = addEl("div", "sidePanel");
+      const watchTab = env.$("#watch"); watchTab.className = "side-tab"; sidePanel.appendChild(watchTab);
+      const optTab = addEl("section", "sidePanel-optlab", "side-tab", sidePanel); optTab.hidden = true;
+      const newsTab = addEl("section", "sidePanel-news", "side-tab", sidePanel); newsTab.hidden = true;
+      const drawer = addEl("section", "drawer", "drawer"); drawer.dataset.drawer = "research";
+      const optlabFs = addEl("section", "optlabFs"); optlabFs.hidden = true;
+      Object.defineProperty(globalThis, "location", { configurable: true, writable: true, value: { ...LOCATION, protocol: "file:" } });
+      const M = await fresh("main.js");
+      Object.defineProperty(globalThis, "location", { configurable: true, writable: true, value: LOCATION });
+      const TB = await fresh("toolbar.js");
+      const CH = await fresh("chart.js");
+      const ST = await fresh("settings.js");
+      ST.registerBuiltIns();
+      try{
+        Object.assign(state, { theme: "ember-gold", scheme: "mono", pageThemesOn: false, pageThemes: {}, sidebarTab: "watch" });
+        TB.applyTheme();
+        a.eq(doc.documentElement.dataset.theme, "ember-gold");
+        a.eq(doc.documentElement.dataset.scheme, "mono");
+        a.ok(!("theme" in setWrap.dataset) && !("theme" in drawer.dataset) && !("theme" in optlabFs.dataset), "off: scoped views inherit root");
+        a.ok(CH.T("chart") === pal("ember-gold", "mono") && CH.T("sidebar") === pal("ember-gold", "mono"));
+
+        TB.setPageThemesOn(true);
+        TB.setPageTheme("chart", "midnight-blue");
+        TB.setPageTheme("optlab", "lantern-green");
+        TB.setPageTheme("research", "amethyst-night");
+        TB.setPageTheme("sidebar", "bone-ink");
+        TB.setPageTheme("settings", "light");
+
+        a.eq(doc.documentElement.dataset.theme, "midnight-blue", "root follows chart slot");
+        a.eq(doc.documentElement.dataset.scheme, "mono", "scheme stays synced on root");
+        a.eq(setWrap.dataset.theme + "/" + setWrap.dataset.scheme, "light/mono", "settings slot");
+        a.eq(drawer.dataset.theme + "/" + drawer.dataset.scheme, "amethyst-night/mono", "research drawer slot");
+        a.eq(optlabFs.dataset.theme + "/" + optlabFs.dataset.scheme, "lantern-green/mono", "optlab fullscreen slot");
+        a.eq(optTab.dataset.theme + "/" + optTab.dataset.scheme, "lantern-green/mono", "optlab sidebar tab");
+        a.eq(newsTab.dataset.theme + "/" + newsTab.dataset.scheme, "bone-ink/mono", "other sidebar tab");
+        a.eq(watchTab.dataset.theme + "/" + watchTab.dataset.scheme, "midnight-blue/mono", "active watch tab uses chart theme");
+        a.eq(sidePanel.dataset.theme + "/" + sidePanel.dataset.scheme, "midnight-blue/mono", "side panel follows active watch tab");
+        a.ok(CH.T("chart") === pal("midnight-blue", "mono"), "chart palette uses chart slot");
+        a.ok(CH.T("sidebar") === pal("bone-ink", "mono"), "sidebar chart palette uses sidebar slot");
+        a.eq(S.getDoc().settings.pageThemesOn, true, "saved switch");
+        a.eq(JSON.stringify(S.getDoc().settings.pageThemes),
+          '{"chart":"midnight-blue","optlab":"lantern-green","research":"amethyst-night","sidebar":"bone-ink","settings":"light"}', "saved map");
+
+        // overriding only chart lets other views still inherit the true global theme
+        TB.setPageThemes({ chart: "midnight-blue" });
+        a.eq(doc.documentElement.dataset.theme, "midnight-blue");
+        a.eq(setWrap.dataset.theme, "ember-gold", "settings inherits global ember-gold, not chart override");
+        a.eq(newsTab.dataset.theme, "ember-gold", "other sidebar inherits global ember-gold");
+        a.ok(CH.T("sidebar") === pal("ember-gold", "mono"));
+
+        // remote sync applies pageThemes change live
+        const prev = JSON.parse(JSON.stringify(S.getDoc()));
+        const next = JSON.parse(JSON.stringify(prev));
+        next.settings.pageThemes = { chart: "midnight-blue", research: "lantern-green" };
+        M.applyRemote(prev, next, { full: false });
+        a.eq(drawer.dataset.theme, "lantern-green", "applyRemote updates research drawer");
+
+        // Appearance Restore defaults clears pageThemesOn and pageThemes
+        ST.settingsRegistry.restore("appearance");
+        a.eq(state.pageThemesOn, false);
+        a.eq(JSON.stringify(state.pageThemes), "{}");
+        a.ok(!("theme" in drawer.dataset) && !("theme" in setWrap.dataset), "restored views inherit root again");
+      }finally{
+        S.getDoc().settings = kept;
+      }
     });
   });
 
@@ -4416,12 +4496,12 @@ export default function(t){
       try{
         state.prefs = {};
         showBars(bars(120));
-        state.theme = "walnut";
+        state.theme = "ember-gold";
         const M = await fresh("settings.js");
         M.registerBuiltIns();
         const R = M.settingsRegistry;
         a.eq(R.sections().map(s => s.id).join(), "appearance,chart,data,backup,keys,about", "the sections in order");
-        a.eq(R.rowsOf("appearance").map(r => r.id).join(), "theme,scheme,density,changeStyle,watermark,grid,candleWicks,candleBorders,thousands");
+        a.eq(R.rowsOf("appearance").map(r => r.id).join(), "theme,scheme,pageThemesOn,pageThemes,density,changeStyle,watermark,grid,candleWicks,candleBorders,thousands");
         a.eq(R.rowsOf("chart").map(r => r.id).join(), "openWith,defaultInterval,defaultRange,timezone,rightOffset,crosshair,scaleTop,scaleBottom");
         // item 27: the history cache's size and its Clear button come last; final audit A3: the PC's clock after Refresh now (shown only while it is off)
         a.eq(R.rowsOf("data").map(r => r.id).join(), "polling,refresh,pcClock,prepost,totalReturn,cacheSize,cacheClear");
@@ -4499,7 +4579,7 @@ export default function(t){
       try{
         // the next start: "open the default interval" W 5Y, the last symbol, no separators
         const d = JSON.parse(JSON.stringify(S.getDoc()));
-        d.settings = { ...d.settings, theme: "dark", openWith: "default", defaultInterval: "1wk", defaultRange: "5y", thousands: false };
+        d.settings = { ...d.settings, theme: "midnight-blue", openWith: "default", defaultInterval: "1wk", defaultRange: "5y", thousands: false };
         d.view = { ...d.view, symbol: "AAPL", interval: "5m", range: "5d" };
         M.adoptDoc(d);
         a.eq(state.symbol, "AAPL"); a.eq(state.interval, "1wk"); a.eq(state.range, "5y");
@@ -4510,8 +4590,8 @@ export default function(t){
         // another tab changes the grid, the crosshair and the polling: applied here without a reload
         showBars(bars(120));
         const prev = JSON.parse(JSON.stringify(S.getDoc()));
-        prev.settings = { ...prev.settings, theme: "dark" };
-        Object.assign(state, { theme: "dark", scheme: normSchemeOf(prev) });
+        prev.settings = { ...prev.settings, theme: "midnight-blue" };
+        Object.assign(state, { theme: "midnight-blue", scheme: normSchemeOf(prev) });
         state.prefs = stateFromDoc(prev).prefs;
         const next = JSON.parse(JSON.stringify(prev));
         next.settings = { ...next.settings, grid: "none", crosshair: "magnet", polling: "slow" };
@@ -12377,7 +12457,7 @@ function item35(t){
         const CMD2 = await fresh("commands.js"); CMD2.initCommands();
         a.eq(["watch", "markets", "details", "financials", "news"].map(i => reg.get("tab." + i).keys.join()).join(), "Alt+1,Alt+2,Alt+3,Alt+4,Alt+5", "in rail order"); a.eq(reg.problems().join(), "");
         const items = SH.paletteItems(), has = id => items.find(x => x.id === id);
-        for(const id of ["ind.add.rsi", "ind.add.sma", "ind.set.sma20", "ind.rm.sma20", "ind.rs", "tpl.trend", "type.hollow", "theme.gold", "scheme.mono", "tz.utc", "range.1y.1d", "line.prev", "note.new", "note.journal", "risk.open", "alert.new", "scale.fit", "scale.pct", "interval.60m", "refresh", "help.open"]) a.ok(has(id), id);
+        for(const id of ["ind.add.rsi", "ind.add.sma", "ind.set.sma20", "ind.rm.sma20", "ind.rs", "tpl.trend", "type.hollow", "theme.lantern-green", "scheme.mono", "tz.utc", "range.1y.1d", "line.prev", "note.new", "note.journal", "risk.open", "alert.new", "scale.fit", "scale.pct", "interval.60m", "refresh", "help.open"]) a.ok(has(id), id);
         a.ok(items.some(x => x.group === "Watchlists"), "the watchlists"); a.eq(new Set(items.map(x => x.id)).size, items.length, "each once"); a.ok(!has("palette.open"), "not itself");
         a.eq(has("ind.rs").checked, !!state.ind.rs);       // item 36: a toggle is checked; an instance has its settings and its removal
         // a ticker typed fast names no command: Enter waits for the symbol search (palette-model.js)
@@ -13269,7 +13349,7 @@ function item25(t){
       const five = pts("ff"); a.eq(btn("5y").getAttribute("aria-pressed"), "true"); click(btn("1y")); await clock.advance(10); a.ok(pts("ff") < five); a.eq(btn("1y").getAttribute("aria-pressed"), "true"); a.eq(btn("5y").getAttribute("aria-pressed"), "false");
       a.eq(S.getDoc().settings.macroRange, "1y", "saved"); a.eq(asked.length, 12); click(btn("max")); await clock.advance(10); a.ok(pts("ff") >= five); a.eq(text("cpi", "mc-val"), "3.9%", "the figures stay");
       // the theme
-      const ch = MC.macroInfo().charts.get("ff"), n = MC.macroStats.charts; state.theme = "light"; T.applyTheme(); a.eq(ch.series.options.color, pal("light").line); a.eq(MC.macroInfo().curve.series.m1.options.color, pal("light").cmp[3]); a.eq(MC.macroStats.charts, n, "no new data"); state.theme = "dark"; T.applyTheme();
+      const ch = MC.macroInfo().charts.get("ff"), n = MC.macroStats.charts; state.theme = "light"; T.applyTheme(); a.eq(ch.series.options.color, pal("light").line); a.eq(MC.macroInfo().curve.series.m1.options.color, pal("light").cmp[3]); a.eq(MC.macroStats.charts, n, "no new data"); state.theme = "ember-gold"; T.applyTheme();
       // another tab's choice
       state.prefs = { ...state.prefs, macroRange: "10y" }; T.applyPrefs(["macroRange"]); await clock.advance(10); a.eq(btn("10y").getAttribute("aria-pressed"), "true");
       // a series' button: the chart, from what is held

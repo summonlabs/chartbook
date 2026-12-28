@@ -15,16 +15,18 @@
 <style>
   /* Item 42: a copy of the css/tokens.css values this page uses (it cannot load that file: the
      server is down when it shows). tests/tokens.test.js checks the copy against tokens.css. */
-  :root, [data-theme="walnut"]{ color-scheme:dark; --bg:#0e0903; --surface-1:#140d05; --border:#2e2318; --text:#e8ded4; --text-2:#bba78f;
+  :root, [data-theme="ember-gold"]{ color-scheme:dark; --bg:#0e0903; --surface-1:#140d05; --border:#2e2318; --text:#e8ded4; --text-2:#bba78f;
     --accent:#e5aa46; --accent-hover:#f5c762; --accent-contrast:#120b03; --focus:#f5c762 }
-  [data-theme="dark"]{ color-scheme:dark; --bg:#131722; --surface-1:#1e222d; --border:#2a2e39; --text:#d1d4dc; --text-2:#9da1ac;
-    --accent:#2962ff; --accent-hover:#1e4bd8; --accent-contrast:#ffffff; --focus:#7ba1ff }
+  [data-theme="bone-ink"]{ color-scheme:dark; --bg:#11100c; --surface-1:#161511; --border:#312e27; --text:#dfd9ce; --text-2:#b6aea0;
+    --accent:#b8a890; --accent-hover:#cec0aa; --accent-contrast:#11100c; --focus:#cec0aa }
+  [data-theme="midnight-blue"]{ color-scheme:dark; --bg:#040b1b; --surface-1:#071225; --border:#1d2f4a; --text:#dce4f0; --text-2:#a5b6cf;
+    --accent:#6b9ed0; --accent-hover:#85b4e2; --accent-contrast:#040b1b; --focus:#8fc0f0 }
+  [data-theme="amethyst-night"]{ color-scheme:dark; --bg:#080510; --surface-1:#0e0919; --border:#282038; --text:#e1daec; --text-2:#b6a8c8;
+    --accent:#9b7ecd; --accent-hover:#b398e0; --accent-contrast:#080510; --focus:#c4b0ea }
+  [data-theme="lantern-green"]{ color-scheme:dark; --bg:#040a06; --surface-1:#08130d; --border:#1d3326; --text:#e7e5d8; --text-2:#b4c0b6;
+    --accent:#8ebd9b; --accent-hover:#a7d0b3; --accent-contrast:#040a06; --focus:#a7d0b3 }
   [data-theme="light"]{ color-scheme:light; --bg:#ffffff; --surface-1:#f8f8f6; --border:#e1e0db; --text:#17181c; --text-2:#55585f;
     --accent:#2962ff; --accent-hover:#1e53e5; --accent-contrast:#ffffff; --focus:#2962ff }
-  [data-theme="midnight"]{ color-scheme:dark; --bg:#000000; --surface-1:#0a0b0d; --border:#1c1e23; --text:#e1e3e8; --text-2:#a1a5ae;
-    --accent:#2962ff; --accent-hover:#1e4bd8; --accent-contrast:#ffffff; --focus:#7ba1ff }
-  [data-theme="gold"]{ color-scheme:dark; --bg:#0c0d10; --surface-1:#15171c; --border:#23262d; --text:#e9e6dc; --text-2:#9aa0ab;
-    --accent:#f6b21a; --accent-hover:#ffcf45; --accent-contrast:#241a00; --focus:#ffcf45 }
   :root, [data-theme]{ --radius-1:4px; --radius-2:6px; --radius-4:12px; --focus-width:2px; --focus-offset:2px }
   *{box-sizing:border-box}
   html,body{height:100%; margin:0}
@@ -64,14 +66,20 @@
 (function(){
   var EVERY = 5000, timer = null, busy = false;
   var state = document.getElementById("state"), retry = document.getElementById("retry");
-  // the saved theme (item 42: five of them, Walnut the default); none saved yet: the system's light/dark, as the app's first run
-  var theme = null;
+  // the saved theme (item 42: six of them, Ember Gold the default; legacy IDs migrated); none saved yet: the system's light/dark, as the app's first run
+  var theme = null, legacy = { walnut: "ember-gold", gold: "ember-gold", dark: "midnight-blue", midnight: "midnight-blue" };
   try{
     var d = JSON.parse(localStorage.getItem("cd.userdata") || "null");
-    if(d && d.settings) theme = d.settings.theme;
+    if(d && d.settings){
+      theme = d.settings.theme;
+      if(d.settings.pageThemesOn && d.settings.pageThemes && d.settings.pageThemes.chart && d.settings.pageThemes.chart !== "inherit"){
+        theme = d.settings.pageThemes.chart;
+      }
+    }
   }catch(e){}
+  if(theme && legacy[theme]) theme = legacy[theme];
   if(theme == null && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) theme = "light";
-  if(/^(dark|light|midnight|gold)$/.test(theme || "")) document.documentElement.setAttribute("data-theme", theme);
+  if(/^(ember-gold|bone-ink|midnight-blue|amethyst-night|lantern-green|light)$/.test(theme || "")) document.documentElement.setAttribute("data-theme", theme);
   var ua = navigator.userAgent || "";
   if(/Mac OS X|Macintosh/.test(ua) || /Linux|X11|CrOS/.test(ua) && !/Windows/.test(ua)){
     document.getElementById("how").innerHTML = "Open Chartbook from its <b>desktop shortcut</b> (on a Mac, <b>Chartbook</b> in Applications), or start it from the Chartbook folder: on a Mac, in Terminal, type <code>sh </code> and drag <code>Start Chartbook (Mac).command</code> into the window; on Linux, run <code>sh start.sh</code> there.";

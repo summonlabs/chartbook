@@ -64,8 +64,10 @@ export const chartDefaults = () => ({
 export const state = {
   indTemplates: [],    // item 36: the user's indicator templates (settings.indTemplates; indicator-model.js normTemplates)
   indFavs: [],         // item 36: kinds pinned at the top of the Indicators dialog (settings.indFavs)
-  theme:    "walnut",      // item 42: "walnut" | "dark" | "light" | "midnight" | "gold" (theme.js THEMES)
+  theme:    "ember-gold",  // item 42: "ember-gold" | "bone-ink" | "midnight-blue" | "amethyst-night" | "lantern-green" | "light" (theme.js THEMES)
   scheme:   "green-red",   // item 42: up/down colours "green-red" | "blue-orange" | "mono"; saved with the theme
+  pageThemesOn: false,     // local: optional per-view theme overrides (settings.pageThemesOn)
+  pageThemes: {},          // local: {chart, optlab, research, sidebar, settings} -> themeId (absent = inherit global)
   watch:    [...DEFAULT_WATCH],
   timezone: "exchange", // item 43: display zone of the time axis, crosshair, legend, "as of" and clock: "exchange" | "local" | "utc" (settings.timezone)
   watchOpen: true,     // the sidebar's panel shown (item 44: false leaves only its icon rail; saved in view.sidebarOpen)

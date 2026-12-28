@@ -26,7 +26,7 @@
    press on one of its controls acts on that chart. */
 import { persist, persistView, setIndicatorOn, removeInstance, viewOnScreen, ivLabel } from "./state.js";
 import { instancesOf } from "./indicator-model.js";                  // item 36
-import { chartPalette } from "./theme.js";
+import { chartPalette, resolvePageTheme } from "./theme.js";
 import { readableOn } from "./color.js";
 import { charts, forEachChart } from "./chart-instance.js";
 import { wantsCross, redrawDrawings, requestRedraw } from "./drawings.js";
@@ -159,7 +159,7 @@ function paintInd(el, tone, color, bg){
   if(color){ el.style.setProperty("--ind", color); el.style.setProperty("--ind-text", readableOn(color, bg, 4.5)); }
   else el.dataset.ind = tone;
 }
-const chartBg = inst => chartPalette(inst.model.theme, inst.model.scheme).bg;
+const chartBg = inst => chartPalette(resolvePageTheme("chart", inst.model), inst.model.scheme).bg;
 function buildRows(inst, layout, sig){
   const host = inst.host("indLegend"); host.textContent = "";
   const list = [], notes = [], bg = chartBg(inst);

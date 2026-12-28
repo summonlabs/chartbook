@@ -13,7 +13,8 @@ import { parsedTokens, OFFLINE_HTML, pal, useCssTokens } from "./css-tokens.js";
 import { parseTokenCss, tokensFor, contrastRows, contrastReport, evalColor, PAIRS } from "../tools/contrast.mjs";
 import { parseColor, formatColor, normColor, withAlpha, mixColors, composite, contrast, luminance, libLabelText } from "../js/color.js";
 import { THEME_IDS, SCHEME_IDS, normTheme, normScheme, systemTheme, chartPalette, setTokenSource, domTokenSource,
-         paletteFromTokens, PALETTE_TOKENS, IND_TOKENS } from "../js/theme.js";
+         paletteFromTokens, PALETTE_TOKENS, IND_TOKENS, PAGE_THEME_IDS, INHERIT_THEME, normPageThemes, resolvePageTheme,
+         sidebarTabSlot, drawerSlot, applyViewThemeAttrs } from "../js/theme.js";
 import { menuMove, menuTypeahead, isTypeaheadKey } from "../js/menu-nav.js";
 import { IND_DEFS } from "../js/chart.js";
 
@@ -25,11 +26,13 @@ export default function(t){
     a.eq(rows.length, THEME_IDS.length * SCHEME_IDS.length * PAIRS.length, "every pair checked for every theme and scheme");
     const bad = rows.filter(r => !r.ok).map(r => `${r.theme}/${r.scheme} ${r.fg} on ${r.bg}: ${r2(r.ratio)} < ${r.target}`);
     a.eq(bad.join("; "), "", "pairs below target");
-    // the plan's measured failures are fixed (dark dim text, faint text, selected button; light faint, up/down)
+    // the plan's measured failures are fixed across all 5 dark themes and light
     const at = (th, fg, bg, sc = "green-red") => rows.find(r => r.theme === th && r.scheme === sc && r.fg === fg && r.bg === bg).ratio;
-    a.ok(at("dark", "--text-2", "--surface-1") >= 4.5, "dark secondary text on panels (was 3.76)");
-    a.ok(at("dark", "--text-3", "--bg") >= 3, "dark tertiary text (was 2.34)");
-    a.ok(at("dark", "--accent-text", "--selected") >= 4.5, "dark selected-button label (was 2.53)");
+    for(const th of THEME_IDS.filter(x => x !== "light")){
+      a.ok(at(th, "--text-2", "--surface-1") >= 4.5, `${th} secondary text on panels`);
+      a.ok(at(th, "--text-3", "--bg") >= 3, `${th} tertiary text`);
+      a.ok(at(th, "--accent-text", "--selected") >= 4.5, `${th} selected-button label`);
+    }
     a.ok(at("light", "--text-3", "--bg") >= 3, "light tertiary text (was 1.95)");
     a.ok(at("light", "--up-text", "--bg") >= 4.5 && at("light", "--down-text", "--bg") >= 4.5, "light up/down text (was 3.00 / 3.49)");
     // fix round 1: sparklines are checked on every watchlist row background, the hovered and the active row too
@@ -82,7 +85,7 @@ export default function(t){
 
   t.test("tokens: the hidden probe sees what <html> shows; every theme defines every token", a => {
     const names = th => Object.keys(tokensFor(parsedTokens, { theme: th, scheme: "green-red", root: true })).sort().join();
-    for(const th of THEME_IDS) a.eq(names(th), names("dark"), `${th} defines the same tokens as dark`);
+    for(const th of THEME_IDS) a.eq(names(th), names("ember-gold"), `${th} defines the same tokens as ember-gold`);
     for(const th of THEME_IDS) for(const sc of SCHEME_IDS){
       const root = tokensFor(parsedTokens, { theme: th, scheme: sc, root: true });
       const probe = tokensFor(parsedTokens, { theme: th, scheme: sc, root: false });
@@ -90,7 +93,7 @@ export default function(t){
     }
     // a plain <html> with no attributes is the default theme
     const bare = tokensFor(parsedTokens, { theme: null, scheme: null, root: true });
-    a.eq(bare["--bg"], tokensFor(parsedTokens, { theme: "walnut", scheme: "green-red", root: true })["--bg"], "no data-theme = walnut");
+    a.eq(bare["--bg"], tokensFor(parsedTokens, { theme: "ember-gold", scheme: "green-red", root: true })["--bg"], "no data-theme = ember-gold");
     // chart-read tokens are plain colours (or numbers), never color-mix: the library could not parse them
     const colorNames = PALETTE_TOKENS.filter(n => !n.includes("-alpha"));
     for(const th of THEME_IDS) for(const sc of SCHEME_IDS){
@@ -117,26 +120,31 @@ export default function(t){
       a.eq(p.candleUpBody === "rgba(0, 0, 0, 0)", sc === "mono", `${th}/${sc}: hollow up candles only in monochrome`);
       a.eq(p.candleDownBody, p.down, "down candles filled");
     }
-    a.ok(pal("dark").bg !== pal("light").bg && pal("midnight").bg === "rgb(0, 0, 0)", "Midnight is true black");
-    a.eq(pal("gold").line, normColor("#f6b21a"), "Gold's line series in its gold");
-    a.ok(pal("dark", "green-red").up !== pal("dark", "blue-orange").up, "the scheme changes up");
+    a.eq(pal("ember-gold").bg, normColor("#0e0903"), "Ember Gold background");
+    a.eq(pal("ember-gold").line, normColor("#e5aa46"), "Ember Gold accent line");
+    a.eq(pal("bone-ink").bg, normColor("#11100c"), "Bone & Ink background");
+    a.eq(pal("midnight-blue").bg, normColor("#040b1b"), "Midnight Blue background");
+    a.eq(pal("amethyst-night").bg, normColor("#080510"), "Amethyst Night background");
+    a.eq(pal("lantern-green").bg, normColor("#040a06"), "Lantern Green background");
+    a.eq(pal("light").bg, normColor("#ffffff"), "Light background");
+    a.ok(pal("ember-gold", "green-red").up !== pal("ember-gold", "blue-orange").up, "the scheme changes up");
     a.eq(pal("light", "blue-orange").up, normColor("#1565c0"), "light has its own blue/orange");
-    a.eq(pal("dark").bg, pal("dark", "mono").bg, "a scheme changes only the up/down colours");
+    a.eq(pal("ember-gold").bg, pal("ember-gold", "mono").bg, "a scheme changes only the up/down colours");
     // every line indicator has a token
     for(const d of IND_DEFS.filter(d => d.kind === "line" || d.kind === "bb")) a.ok(IND_TOKENS[d.key], d.key + " has a colour token");
     // unknown names fall back to the defaults
-    a.ok(chartPalette("nope", "nope") === pal("walnut", "green-red"), "unknown theme/scheme = walnut / green-red");
+    a.ok(chartPalette("nope", "nope") === pal("ember-gold", "green-red"), "unknown theme/scheme = ember-gold / green-red");
   });
 
   t.test("palette: token source, cache, missing tokens, and no DOM under Node", a => {
     let reads = 0;
     setTokenSource((th, sc) => { reads++; return n => n === "--chart-bg" ? (th === "light" ? "#ffffff" : "#000000") : n.includes("-alpha") ? ".5" : "#123456"; });
     try{
-      const p1 = chartPalette("dark", "mono"), p2 = chartPalette("dark", "mono");
+      const p1 = chartPalette("ember-gold", "mono"), p2 = chartPalette("ember-gold", "mono");
       a.ok(p1 === p2 && reads === 1, "read once per theme + scheme");
       a.eq(p1.bg, "rgb(0, 0, 0)"); a.eq(chartPalette("light").bg, "rgb(255, 255, 255)");
       setTokenSource(() => n => n === "--up" ? "" : "#123456");
-      const p3 = chartPalette("dark"), p4 = chartPalette("dark");
+      const p3 = chartPalette("ember-gold"), p4 = chartPalette("ember-gold");
       a.ok(p3.missing.includes("--up") && p3.up === "rgb(128, 128, 128)", "a missing token is listed, drawn grey");
       a.ok(p3 !== p4, "an incomplete palette is not cached (read again once the stylesheet is there)");
       // item 44 added --spark-fill-alpha (the watchlist sparkline's soft area fill), item 47
@@ -144,13 +152,13 @@ export default function(t){
       // item 36 part 2: an indicator's band, Ichimoku's cloud, a pane's shaded levels (two), the volume profile's rows (two): 19
       a.eq(paletteFromTokens(() => "#ffffff").missing.filter(n => n.includes("-alpha")).length, 19, "alphas must be numbers (item 24: the band's two)");
     }finally{ useCssTokens(); }
-    if(typeof document === "undefined") a.eq(domTokenSource("dark", "green-red"), null, "no document: no DOM source");
+    if(typeof document === "undefined") a.eq(domTokenSource("ember-gold", "green-red"), null, "no document: no DOM source");
   });
 
   t.test("offline.html carries the same token values as tokens.css", a => {
     const style = /<style>([\s\S]*?)<\/style>/.exec(OFFLINE_HTML)[1];
     const off = parseTokenCss(style, { strict: false });
-    a.ok(off.rules.length >= 5, "its token blocks are read");
+    a.ok(off.rules.length >= 6, "its token blocks are read");
     const norm = v => normColor(v) ?? String(v).trim();
     let n = 0;
     for(const th of THEME_IDS){
@@ -159,20 +167,46 @@ export default function(t){
       a.ok(Object.keys(mine).length >= 12, `${th}: offline.html defines its tokens`);
       for(const [k, v] of Object.entries(mine)){ a.eq(norm(v), norm(real[k]), `offline.html ${th} ${k}`); n++; }
     }
-    a.ok(n >= 48, "every copied value compared");
-    // its script picks the saved theme, or the system's light/dark when none was ever saved
-    a.ok(/\(dark\|light\|midnight\|gold\)/.test(OFFLINE_HTML) && OFFLINE_HTML.includes("prefers-color-scheme: light"), "five themes + first-run preference");
+    a.ok(n >= 72, "every copied value compared");
+    // its script picks the saved theme (migrating legacy IDs), or the system's light/dark when none was ever saved
+    a.ok(/\(ember-gold\|bone-ink\|midnight-blue\|amethyst-night\|lantern-green\|light\)/.test(OFFLINE_HTML)
+      && OFFLINE_HTML.includes("prefers-color-scheme: light")
+      && OFFLINE_HTML.includes('walnut: "ember-gold"')
+      && OFFLINE_HTML.includes('dark: "midnight-blue"'), "six themes + legacy migration + first-run preference");
   });
 
-  t.test("theme names, first-run preference, menu keys", a => {
-    a.eq(THEME_IDS.join(), "walnut,dark,light,midnight,gold"); a.eq(SCHEME_IDS.join(), "green-red,blue-orange,mono");
-    a.eq(normTheme("gold"), "gold"); a.eq(normTheme("sepia"), "walnut"); a.eq(normTheme(undefined), "walnut");
+  t.test("theme names, legacy migration, first-run preference, page themes, menu keys", a => {
+    a.eq(THEME_IDS.join(), "ember-gold,bone-ink,midnight-blue,amethyst-night,lantern-green,light"); a.eq(SCHEME_IDS.join(), "green-red,blue-orange,mono");
+    a.eq(normTheme("lantern-green"), "lantern-green");
+    a.eq(normTheme("walnut"), "ember-gold"); a.eq(normTheme("gold"), "ember-gold");
+    a.eq(normTheme("dark"), "midnight-blue"); a.eq(normTheme("midnight"), "midnight-blue");
+    a.eq(normTheme("sepia"), "ember-gold"); a.eq(normTheme(undefined), "ember-gold");
     a.eq(normTheme("x", null), null, "a caller can ask for null instead of the default");
+    a.eq(normTheme("walnut", null), "ember-gold", "legacy ID migrates even with null fallback");
     a.eq(normScheme("mono"), "mono"); a.eq(normScheme(null), "green-red");
     a.eq(systemTheme({ matchMedia: q => ({ matches: q === "(prefers-color-scheme: light)" }) }), "light");
-    a.eq(systemTheme({ matchMedia: () => ({ matches: false }) }), "walnut");
-    a.eq(systemTheme({}), "walnut", "no matchMedia: the default");
-    a.eq(systemTheme({ matchMedia(){ throw new Error("x"); } }), "walnut");
+    a.eq(systemTheme({ matchMedia: () => ({ matches: false }) }), "ember-gold");
+    a.eq(systemTheme({}), "ember-gold", "no matchMedia: the default");
+    a.eq(systemTheme({ matchMedia(){ throw new Error("x"); } }), "ember-gold");
+    // Page Themes pure helpers
+    a.eq(PAGE_THEME_IDS.join(), "chart,optlab,research,sidebar,settings");
+    a.eq(JSON.stringify(normPageThemes({ chart: "walnut", optlab: INHERIT_THEME, research: "dark", bad: "light", settings: "sepia", sidebar: "lantern-green" })),
+      '{"chart":"ember-gold","research":"midnight-blue","sidebar":"lantern-green"}');
+    const offSt = { theme: "bone-ink", scheme: "mono", pageThemesOn: false, pageThemes: { research: "amethyst-night" } };
+    a.eq(resolvePageTheme("research", offSt), "bone-ink", "off: inherits global");
+    const onSt = { ...offSt, pageThemesOn: true, pageThemes: { chart: "midnight-blue", research: "amethyst-night" } };
+    a.eq(resolvePageTheme("chart", onSt), "midnight-blue");
+    a.eq(resolvePageTheme("research", onSt), "amethyst-night");
+    a.eq(resolvePageTheme("settings", onSt), "bone-ink", "unset slot inherits global");
+    a.eq(sidebarTabSlot("watch"), "chart"); a.eq(sidebarTabSlot("optlab"), "optlab"); a.eq(sidebarTabSlot("news"), "sidebar");
+    a.eq(drawerSlot("optlab"), "optlab"); a.eq(drawerSlot("research"), "research"); a.eq(drawerSlot("planning"), "sidebar"); a.eq(drawerSlot("wltable"), "chart");
+    const elRoot = { dataset: {} }, elSame = { dataset: { theme: "light", scheme: "green-red" } }, elDiff = { dataset: {} };
+    applyViewThemeAttrs(elRoot, "chart", onSt);
+    a.eq(elRoot.dataset.theme + "/" + elRoot.dataset.scheme, "midnight-blue/mono");
+    applyViewThemeAttrs(elSame, "optlab", { theme: "midnight-blue", scheme: "mono", pageThemesOn: true, pageThemes: { optlab: "midnight-blue" } });
+    a.ok(!("theme" in elSame.dataset) && !("scheme" in elSame.dataset), "same as root: attrs cleared");
+    applyViewThemeAttrs(elDiff, "research", onSt);
+    a.eq(elDiff.dataset.theme + "/" + elDiff.dataset.scheme, "amethyst-night/mono", "different slot stamps both theme and scheme");
     // ArrowDown / ArrowUp wrap, Home / End, nothing focused yet, other keys
     a.eq(menuMove(0, 7, "ArrowDown"), 1); a.eq(menuMove(6, 7, "ArrowDown"), 0, "wraps to the first");
     a.eq(menuMove(0, 7, "ArrowUp"), 6, "wraps to the last"); a.eq(menuMove(3, 7, "Home"), 0); a.eq(menuMove(3, 7, "End"), 6);

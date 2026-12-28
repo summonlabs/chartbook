@@ -69,9 +69,9 @@ Turn on **Remote access** in Settings and scan the QR code on the same Wi-Fi. Ea
 - Alerts for new filings of the companies you follow.
 - Target weights, stress tests and net worth beside the portfolio.
 
-### Walnut
+### Themes
 
-The default theme: deep espresso-walnut with warm amber highlights. Dark, Light, Midnight and Gold are still there. Every theme meets WCAG AA contrast.
+Six built-in themes: Ember Gold (default), Bone & Ink, Midnight Blue, Amethyst Night, Lantern Green and Light. Turn on **Use per-view themes** in Settings > Appearance to pick separate themes for Chart / Rail / Watchlist, Options Lab, Research, Other Sidebar Tabs and Settings. Every theme meets WCAG AA contrast across all three up/down colour schemes.
 
 ## What it already had
 

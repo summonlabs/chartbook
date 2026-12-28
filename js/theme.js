@@ -12,11 +12,12 @@
 import { normColor, withAlpha } from "./color.js";
 
 export const THEMES = [
-  { id: "walnut",   label: "Walnut",   hint: "Deep espresso-walnut and warm amber" },
-  { id: "dark",     label: "Dark" },
-  { id: "light",    label: "Light" },
-  { id: "midnight", label: "Midnight", hint: "True black, for OLED screens" },
-  { id: "gold",     label: "Gold",     hint: "Gold on dark" },
+  { id: "ember-gold",     label: "Ember Gold",     hint: "Deep espresso and warm amber" },
+  { id: "bone-ink",       label: "Bone & Ink",     hint: "Charcoal ink and warm parchment" },
+  { id: "midnight-blue",  label: "Midnight Blue",  hint: "Deep navy and steel blue" },
+  { id: "amethyst-night", label: "Amethyst Night", hint: "Obsidian plum and soft violet" },
+  { id: "lantern-green",  label: "Lantern Green",  hint: "Deep forest and sage glow" },
+  { id: "light",          label: "Light" },
 ];
 export const SCHEMES = [
   { id: "green-red",   label: "Green / red" },
@@ -25,9 +26,71 @@ export const SCHEMES = [
 ];
 export const THEME_IDS = THEMES.map(t => t.id);
 export const SCHEME_IDS = SCHEMES.map(s => s.id);
-export const DEFAULT_THEME = "walnut", DEFAULT_SCHEME = "green-red";
-export const normTheme = (v, fallback = DEFAULT_THEME) => THEME_IDS.includes(v) ? v : fallback;
+export const DEFAULT_THEME = "ember-gold", DEFAULT_SCHEME = "green-red";
+export const LEGACY_THEMES = Object.freeze({
+  walnut: "ember-gold",
+  gold: "ember-gold",
+  dark: "midnight-blue",
+  midnight: "midnight-blue",
+});
+export const normTheme = (v, fallback = DEFAULT_THEME) => {
+  const m = typeof v === "string" && Object.prototype.hasOwnProperty.call(LEGACY_THEMES, v) ? LEGACY_THEMES[v] : v;
+  return THEME_IDS.includes(m) ? m : fallback;
+};
 export const normScheme = v => SCHEME_IDS.includes(v) ? v : DEFAULT_SCHEME;
+
+export const PAGE_THEME_SLOTS = [
+  { id: "chart",    label: "Chart / Rail / Watchlist", hint: "Chart panes, top bar, drawing rail, right icon rail and Watchlist" },
+  { id: "optlab",   label: "Options Lab",              hint: "Options Lab tab, drawer and Fullscreen Studio" },
+  { id: "research", label: "Research",                 hint: "Research drawer (Statements, Compare, Valuation, Filings, Screener)" },
+  { id: "sidebar",  label: "Other Sidebar Tabs",       hint: "Details, Performance, Financials, News, Markets, Portfolio, Alerts, Calendar, Notes, Macro and Drawings" },
+  { id: "settings", label: "Settings",                 hint: "The Settings dialog" },
+];
+export const PAGE_THEME_IDS = PAGE_THEME_SLOTS.map(s => s.id);
+export const INHERIT_THEME = "inherit";
+
+/** Normalise a per-view themes map ({slot: themeId}): only valid slots with valid (or migrated
+    legacy) themes are kept; absent / null / "inherit" means inherit the global theme. */
+export function normPageThemes(raw){
+  const out = {};
+  if(!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for(const id of PAGE_THEME_IDS){
+    const v = raw[id];
+    if(v == null || v === "" || v === INHERIT_THEME) continue;
+    const t = normTheme(v, null);
+    if(t) out[id] = t;
+  }
+  return out;
+}
+
+/** Effective theme id for `slot`: the global theme when per-view themes are off or the slot
+    inherits, else the slot's override. */
+export function resolvePageTheme(slot, { theme = DEFAULT_THEME, pageThemesOn = false, pageThemes = null } = {}){
+  const global = normTheme(theme);
+  if(!pageThemesOn || !PAGE_THEME_IDS.includes(slot)) return global;
+  const map = normPageThemes(pageThemes);
+  return map[slot] || global;
+}
+
+export const sidebarTabSlot = id => id === "watch" ? "chart" : id === "optlab" ? "optlab" : "sidebar";
+export const drawerSlot = id => id === "optlab" ? "optlab" : id === "research" ? "research"
+  : (id === "planning" || id === "pftable") ? "sidebar" : "chart";
+
+/** Stamp data-theme + data-scheme on scoped view container `el`, or clear them when the slot
+    resolves to the same theme as the document root ("chart") so it inherits cleanly. */
+export function applyViewThemeAttrs(el, slot, st){
+  if(!el || !el.dataset) return;
+  const rootTheme = resolvePageTheme("chart", st);
+  const myTheme = resolvePageTheme(slot, st);
+  const scheme = normScheme(st?.scheme);
+  if(slot !== "chart" && myTheme === rootTheme){
+    delete el.dataset.theme;
+    delete el.dataset.scheme;
+  } else {
+    el.dataset.theme = myTheme;
+    el.dataset.scheme = scheme;
+  }
+}
 
 /** The operating system's light/dark preference ("light", else the default theme); used for the theme on the
     first run only (userdata.js: a document whose settings.theme was never set). */

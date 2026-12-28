@@ -285,7 +285,7 @@ export default function(t){
     a.eq(m.theme, state.theme, "the page's theme");
     a.ok(!Object.keys(m).includes("theme"), "not one of its own fields");
     const was = state.theme;
-    try{ m.theme = "gold"; a.eq(state.theme, "gold", "written through"); }finally{ state.theme = was; }
+    try{ m.theme = "lantern-green"; a.eq(state.theme, "lantern-green", "written through"); }finally{ state.theme = was; }
     setChartFocus(() => m);
     try{
       a.ok(focusModel() === m);

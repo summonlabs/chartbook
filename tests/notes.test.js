@@ -268,7 +268,7 @@ export default function(t){
     a.eq(J(v.markInfo().notes), J([{ time: day(10), n: 1 }, { time: day(40), n: 2 }])); a.eq(v.markInfo().notesSym, "AAPL");
     // the primitive: the fake places bar l at l * 10 px and a price at its own number
     const tg = target(900, 400); prim.renderer().draw(tg);
-    a.eq(tg.calls.paths.length, 2); a.eq(tg.calls.paths[0].color, pal("dark").noteMark); a.eq(tg.calls.saved, 0, "the context is given back as it was");
+    a.eq(tg.calls.paths.length, 2); a.eq(tg.calls.paths[0].color, pal("ember-gold").noteMark); a.eq(tg.calls.saved, 0, "the context is given back as it was");
     const B = prim.boxes(), hi = D[10].high;
     a.eq(J(B[0]), J({ i: 10, x: 100 - 8, y: Math.round(hi) - 4 - 4 - 12, w: 17, h: 16 }), "over its bar's high, its tail pointing at it"); a.eq(NOTE_BUBBLE.w + NOTE_BUBBLE.h + NOTE_BUBBLE.tail + NOTE_BUBBLE.gap, 17 + 12 + 4 + 4);
     a.ok(tg.calls.paths[0].pts.some(p => p[0] === 100 && p[1] === B[0].y + 16), "the tail's tip over the bar"); a.eq(tg.calls.rects.length, 2, "two lines of text in the first"); a.eq(tg.calls.text.join(), "2", "the count in the second");

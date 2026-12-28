@@ -102,7 +102,7 @@ export default function(t){
     a.eq(s.symbol, "AAPL"); a.eq(s.watchOpen, false); a.eq(s.indicators.map(x => x.id).join(), "sma20,rsi,macd"); a.eq(s.theme, "light");
     // bad values fall back; a range without an interval follows the interval's default
     const bad = migrateLocal(readLegacy(memStore({ "cd.symbol": '"a b"', "cd.interval": '"5m"', "cd.range": '"forever"', "cd.type": '"heikin"', "cd.theme": '"blue"' })).get);
-    a.eq(bad.view.symbol, "SPY"); a.eq(bad.view.interval, "5m"); a.eq(bad.view.range, "5d"); a.eq(bad.view.type, "candles"); a.eq(bad.settings.theme, "dark");
+    a.eq(bad.view.symbol, "SPY"); a.eq(bad.view.interval, "5m"); a.eq(bad.view.range, "5d"); a.eq(bad.view.type, "candles"); a.eq(bad.settings.theme, "midnight-blue");
     a.ok(!readLegacy(memStore({ "cd.proxyIdx": "2", "cd.carryDone": '"x"', "cd.userdata": "{}", "cd.someLaterKey": "1" })).present,
       "proxyIdx alone, device keys and unknown keys are not legacy data");
   });
@@ -137,31 +137,45 @@ export default function(t){
     a.eq(d.settings.theme, null, "a new document has no theme chosen yet");
     a.eq(d.settings.scheme, "green-red");
     // first run: the system's light/dark; the caller (main.js) saves it, so it is no longer a first run
-    a.eq(stateFromDoc(d, { prefers: "light" }).theme, "light"); a.eq(stateFromDoc(d, { prefers: "dark" }).theme, "dark");
-    a.eq(stateFromDoc(d).theme, "walnut", "no preference given: the default");
+    a.eq(stateFromDoc(d, { prefers: "light" }).theme, "light"); a.eq(stateFromDoc(d, { prefers: "ember-gold" }).theme, "ember-gold");
+    a.eq(stateFromDoc(d, { prefers: "dark" }).theme, "midnight-blue");
+    a.eq(stateFromDoc(d).theme, "ember-gold", "no preference given: the default");
     const st = { ...stateFromDoc(d, { prefers: "light" }) };
     writeStateToDoc(d, st, ["theme"]);
     a.eq(d.settings.theme, "light", "saved");
-    a.eq(stateFromDoc(d, { prefers: "dark" }).theme, "light", "the saved choice wins over a later system change");
+    a.eq(stateFromDoc(d, { prefers: "ember-gold" }).theme, "light", "the saved choice wins over a later system change");
     // every theme and scheme round-trips; unknown values fall back
-    for(const theme of ["dark", "light", "midnight", "gold"]) for(const scheme of ["green-red", "blue-orange", "mono"]){
+    for(const theme of ["ember-gold", "bone-ink", "midnight-blue", "amethyst-night", "lantern-green", "light"]) for(const scheme of ["green-red", "blue-orange", "mono"]){
       const x = defaultDoc();
       writeStateToDoc(x, { ...stateFromDoc(x), theme, scheme }, ["theme"]);
       const back = stateFromDoc(normalizeDoc(JSON.parse(JSON.stringify(x))), { prefers: "light" });
       a.eq(back.theme + "/" + back.scheme, theme + "/" + scheme, "round trip");
     }
     const odd = normalizeDoc({ schema: 2, settings: { theme: "sepia", scheme: "rainbow" } });
-    a.eq(stateFromDoc(odd, { prefers: "light" }).theme, "walnut", "an unknown saved theme is the default, not the system's");
+    a.eq(stateFromDoc(odd, { prefers: "light" }).theme, "ember-gold", "an unknown saved theme is the default, not the system's");
     a.eq(stateFromDoc(odd).scheme, "green-red");
     a.eq(odd.settings.theme, "sepia", "the document itself keeps what it holds");
-    // a document saved before item 42 (theme always set, no scheme) keeps its theme
-    const old = normalizeDoc({ schema: 2, settings: { theme: "dark" } });
-    a.eq(stateFromDoc(old, { prefers: "light" }).theme, "dark"); a.eq(old.settings.scheme, "green-red");
-    // old per-key data was dark unless switched: never a first run
-    a.eq(migrateLocal(readLegacy(memStore({ "cd.symbol": '"AAPL"' })).get).settings.theme, "dark");
-    // the scheme is its own unit for the three-way merge (settings are merged per key)
+    // legacy theme IDs migrate silently in stateFromDoc while keeping raw document field until written
+    for(const [legacy, want] of [["walnut", "ember-gold"], ["gold", "ember-gold"], ["dark", "midnight-blue"], ["midnight", "midnight-blue"]]){
+      const old = normalizeDoc({ schema: 2, settings: { theme: legacy } });
+      a.eq(stateFromDoc(old, { prefers: "light" }).theme, want, `${legacy} -> ${want}`);
+      a.eq(old.settings.theme, legacy, "document keeps raw value until saved");
+      a.eq(old.settings.scheme, "green-red");
+    }
+    // old per-key data was dark unless switched: never a first run (migrates to midnight-blue)
+    a.eq(migrateLocal(readLegacy(memStore({ "cd.symbol": '"AAPL"' })).get).settings.theme, "midnight-blue");
+    // pageThemes round-trip, legacy migration, and per-key merge units
+    const pt = defaultDoc();
+    a.eq(pt.settings.pageThemesOn, false);
+    a.eq(JSON.stringify(pt.settings.pageThemes), "{}");
+    writeStateToDoc(pt, { ...stateFromDoc(pt), pageThemesOn: true, pageThemes: { chart: "walnut", optlab: "lantern-green", research: "dark", settings: "inherit" } }, ["theme"]);
+    a.eq(pt.settings.pageThemesOn, true);
+    a.eq(JSON.stringify(pt.settings.pageThemes), '{"chart":"ember-gold","optlab":"lantern-green","research":"midnight-blue"}');
+    const ptBack = stateFromDoc(normalizeDoc(JSON.parse(JSON.stringify(pt))));
+    a.eq(ptBack.pageThemesOn, true);
+    a.eq(JSON.stringify(ptBack.pageThemes), '{"chart":"ember-gold","optlab":"lantern-green","research":"midnight-blue"}');
     const u = unitsOf(d);
-    a.ok("settings\nscheme" in u && "settings\ntheme" in u);
+    a.ok("settings\nscheme" in u && "settings\ntheme" in u && "settings\npageThemesOn" in u && "settings\npageThemes" in u);
   });
   t.test("contentHash ignores updatedAt and key order; unitsOf splits map sections per key", a => {
     const x = defaultDoc(), y = clone(x);

@@ -303,7 +303,7 @@ export default function(t){
     v.setEarnings("aapl", earningsModel(AAPL_SUMMARY, NEXT));
     const es = main.markers.filter(x => x.text === "E");
     a.eq(es.map(x => x.time).join(), "2026-01-26,2026-04-27,2026-07-27,2026-11-02", "the four reports, in their weeks");
-    const P = pal("dark");
+    const P = pal("ember-gold");
     a.ok(es.every(x => x.color === P.earnUp), "all four beat: green (the text-safe up colour)");
     a.ok(main.markers.every((x, i) => i === 0 || main.markers[i - 1].time <= x.time), "markers in time order (the library needs it)");
     a.ok(main.markers.filter(x => x.text === "D").every(x => x.color === P.divMark));
@@ -397,7 +397,7 @@ export default function(t){
     v.setEarnings("AAPL", { past: [{ kind: "earn", ts: Date.UTC(2026, 10, 12, 21, 30) / 1000, eps: 1, est: 1.1, surprise: -9.1, fiscal: null }], next: null, divRate: 1.08 });
     const mk = f.charts[0].series[0].markers;
     a.eq(mk.map(x => x.text + " " + hhmm(x.time)).join(), "D 09:30,E 15:55", "the dividend at the open, the report after the close on the day's last bar");
-    a.eq(mk[1].color, pal("dark").earnDown, "a miss: red");
+    a.eq(mk[1].color, pal("ember-gold").earnDown, "a miss: red");
     const hit = v.eventHit({ time: mk[0].time, point: { x: 1, y: 200 } });
     a.eq(hit.lines[0].main, "Dividend $0.27 · ex-date 2026-11-12 · yield at the time 1.1%", "a lone dividend on a 2-day chart: the annual rate over the bar's close");
     a.eq(v.eventHit({ time: mk[1].time, point: { x: 1, y: 200 } }).lines[0].sub, "Earnings 2026-11-12 after the close", "the meta's session");

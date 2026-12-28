@@ -19,6 +19,7 @@ import { pal } from "./css-tokens.js";
 import { EMPTY_STATES } from "../js/empty-state.js";
 import { contrast } from "../js/color.js";
 import { PREF_DEFAULTS } from "../js/prefs.js";
+import { THEME_IDS } from "../js/theme.js";
 
 const clone = v => JSON.parse(JSON.stringify(v));
 const MIN = 60000;
@@ -410,7 +411,7 @@ export default function(t){
     a.eq(PREF_DEFAULTS.sound, true); a.eq(PREF_DEFAULTS.alertVolume, 60); a.eq(PREF_DEFAULTS.alertNotify, true); a.eq(PREF_DEFAULTS.alertFlash, true);
     a.eq(defaultDoc().settings.sound, true, "item 10's key"); a.eq(defaultDoc().settings.alertVolume, 60);
     const lw = { LineStyle: { Solid: 0, Dotted: 1, Dashed: 2, LargeDashed: 3 } };
-    for(const th of ["dark", "light", "midnight", "gold"]){
+    for(const th of THEME_IDS){
       const p = pal(th);
       const o = alertLineOptions({ price: 100, title: `${BELL} above` }, p, lw);
       a.eq(o.lineStyle, 2, "dashed"); a.eq(o.color, p.alertLine); a.eq(o.axisLabelColor, p.alertLine); a.eq(o.title, `${BELL} above`);

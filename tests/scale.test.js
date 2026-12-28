@@ -519,7 +519,7 @@ export default function(t){
     const t2 = mk("2025-10-28", 380, 420, 300, 410), t3 = mk("2025-10-29", 410, 411, 300, 305); m.candles.push(t2, t3); v.tickBars([t2, t3]);
     const full = haBars(m.candles); a.eq(full.length, 302);
     for(let i = 296; i < 302; i++){ a.near(v.drawnBar(i).open, full[i].open, 1e-9, "open " + i); a.near(v.drawnBar(i).close, full[i].close, 1e-9, "close " + i); a.near(v.drawnBar(i).low, full[i].low, 1e-9, "low " + i); a.near(ms().data[i].close, full[i].close, 1e-9, "drawn " + i); }
-    a.eq(line()[0].options.price, 305, "the line follows the real close"); a.eq(line().length, 1); a.eq(line()[0].options.color, pal("dark").down);
+    a.eq(line()[0].options.price, 305, "the line follows the real close"); a.eq(line().length, 1); a.eq(line()[0].options.color, pal("ember-gold").down);
     // the same tick again moves nothing
     const n = ms().lines.length; v.tickBars([t3]); a.eq(ms().lines.length, n);
     // total return: Heikin-Ashi of the bars as drawn
@@ -540,7 +540,7 @@ export default function(t){
 
   t.test("item 38 view: colours by the previous close and by volume: set in place, the range kept, recoloured with the theme, live bars too; the default look draws plain points as before", a => {
     const { v, m, raf, main, ms } = setup();
-    a.ok(!("color" in ms().data[3]), "the default: the series colours the bars"); const D = pal("dark");
+    a.ok(!("color" in ms().data[3]), "the default: the series colours the bars"); const D = pal("ember-gold");
     main.userRange({ from: 50, to: 90 }); raf.flush();
     m.prefs = { watermark: "off", candleBasis: "prev" }; a.eq(v.applyLook().join(), "candleBasis"); raf.flush();
     const want = i => m.candles[i].close >= m.candles[i - 1].close ? D.up : D.down;
@@ -633,7 +633,7 @@ export default function(t){
     const { v, m, raf, main, ms } = setup({ symbol: "AAPL", meta: { symbol: "AAPL", chartPreviousClose: 99 } });
     const list = [{ key: "prev", set: "prev", price: 349, title: "Prev close" }, { key: "bid", set: "bidask", price: 350, title: "Bid" }];
     a.eq(v.setRefLines("AAPL", list), true); a.eq(v.setRefLines("aapl", list.map(x => ({ ...x }))), false, "the same list: nothing done");
-    a.eq(v.refInfo().map(l => `${l.key}@${l.price}/${l.style}`).join(), "prev@349/1,bid@350/1"); const D = pal("dark"); a.eq(v.refInfo().map(l => l.color).join("|"), [D.refLine, D.bidLine].join("|"));
+    a.eq(v.refInfo().map(l => `${l.key}@${l.price}/${l.style}`).join(), "prev@349/1,bid@350/1"); const D = pal("ember-gold"); a.eq(v.refInfo().map(l => l.color).join("|"), [D.refLine, D.bidLine].join("|"));
     const prov = ms().options.autoscaleInfoProvider; a.eq(prov(() => ({ priceRange: { minValue: 300, maxValue: 340 } })).priceRange.maxValue, 350, "near the bars: in view"); a.eq(prov(() => ({ priceRange: { minValue: 339, maxValue: 340 } })).priceRange.maxValue, 340, "far from an intraday's: off screen");
     const pls = ms().lines.slice(); v.setRefLines("AAPL", [{ ...list[0] }, { ...list[1], price: 351 }]); a.ok(ms().lines.every((l, i) => l === pls[i]), "moved, not made again"); a.eq(v.refInfo()[1].price, 351);
     v.setPriceLines([5]); a.eq(ms().lines.length, 2, "item 37: the user's line is the drawing overlay's"); a.eq(v.linePriceInfo().length, 1); v.setPriceLines([]); a.eq(v.refInfo().length, 2, "apart from the user's lines");
@@ -644,7 +644,7 @@ export default function(t){
 
   t.test("item 38 view: the labels on the price axis: every line's, and the countdown under the last price, in view only; a second costs no layout; nothing of the user's is dropped", a => {
     const { v, m, raf, main, ms, vol } = setup({ symbol: "AAPL", meta: { symbol: "AAPL", chartPreviousClose: 99 }, candles: bars(100, { start: 200 }) }, { plot: { width: 900, height: 600 } });
-    const D = pal("dark"), prim = v.axisPrimitive(), last = m.candles[99].close;          // the fake's y is the price
+    const D = pal("ember-gold"), prim = v.axisPrimitive(), last = m.candles[99].close;          // the fake's y is the price
     const top = () => main.series[main.series.length - 1], rides = () => main.series.filter(s => s.primitives.includes(prim)).length === 1 && top().primitives.includes(prim);
     a.ok(rides()); a.eq(v.axisInfo().list.length, 0); a.eq(v.axisInfo().countdown, null); a.eq(prim.priceAxisViews().length, 0);
     const upd0 = top().primitiveUpdates; a.eq(v.setCountdown("04:59"), true, "the last bar is in view"); a.eq(top().primitiveUpdates, upd0 + 1, "it appears: laid out");

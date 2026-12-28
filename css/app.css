@@ -1599,6 +1599,11 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
 .res .rexch{font-size:10.5px; color:var(--text-2); min-width:52px; text-align:right}
 #resEmpty{color:var(--text-2); display:none}
 
+/* Per-view page theme scopes: re-bind text colour to each scope's own --text token */
+#sidePanel[data-theme], .side-tab[data-theme], .drawer[data-theme], #optlabFs[data-theme],
+#setWrap[data-theme], .olab-leg-pop[data-theme], .olab-drag-tip[data-theme]{color:var(--text)}
+.side-tab[data-theme]{background:var(--surface-1)}
+
 /* ---------- settings dialog (item 10; item 47: sections on the left, the chosen one on the right) ---------- */
 #setWrap{position:fixed; inset:0; z-index:110; display:flex; align-items:flex-start; justify-content:center;
   background:var(--scrim); padding:6vh 16px 16px; overflow:auto}
@@ -1646,6 +1651,14 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
 .set-num{width:72px; font-variant-numeric:tabular-nums}
 .set-text{width:150px}
 .set-sel:disabled, .set-num:disabled, .set-text:disabled{opacity:.45}
+.set-row[data-row="pageThemes"] .set-ctl{flex-basis:100%}
+.set-pt-grid{display:grid; gap:6px; width:100%; margin-top:2px}
+.set-pt-item{display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap}
+.set-pt-lbl{font-size:12.5px; color:var(--text); min-width:0}
+.set-pt-pick{display:inline-flex; align-items:center; gap:7px}
+.set-pt-pick .set-sel{min-width:154px}
+.set-pt-item.inheriting .theme-sw{opacity:.65}
+.set-row.dis .set-pt-pick .theme-sw{opacity:.45}
 .set-unit{color:var(--text-2); font-size:12px}
 /* item 27: Settings > Data > Cached history (its size) */
 .set-readout{color:var(--text-2); font-size:12.5px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere}

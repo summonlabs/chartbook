@@ -28,4 +28,4 @@ export const cssTokenSource = tokenSourceFrom(parsedTokens);
 export function useCssTokens(){ setTokenSource(cssTokenSource); }
 useCssTokens();
 /** The app's palette of a theme + scheme, from css/tokens.css. */
-export const pal = (theme = "dark", scheme = "green-red") => chartPalette(theme, scheme);
+export const pal = (theme = "ember-gold", scheme = "green-red") => chartPalette(theme, scheme);

@@ -6,6 +6,8 @@
      bar, live ticker search overlay, Split-view draggable vertical divider, and full-height canvas
    - Unified Build / Optimizer / Flow / Saved views with live chart sync (optlabTick) */
 import { toast } from "./dom.js";
+import { state } from "./state.js";
+import { applyViewThemeAttrs } from "./theme.js";
 import { getDoc, commit, onRemoteChange } from "./sync.js";
 import { openDrawer, closeDrawer, drawerOpen } from "./drawer.js";
 import { registerSidebarTab } from "./sidebar.js";
@@ -470,6 +472,7 @@ export function openOptLabFullscreen(p = null, opts = {}){
     fsEl.setAttribute("aria-label", "Options Lab Fullscreen Studio");
     document.body.append(fsEl);
   }
+  applyViewThemeAttrs(fsEl, "optlab", state);
   fsEl.hidden = false;
   mountView(fsEl, { isFs: true });
   paintView();

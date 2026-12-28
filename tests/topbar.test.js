@@ -207,7 +207,7 @@ export default function(t){
     a.ok(rows.length >= 4 * 3 * 3 * 16, "every legend pair over the chart, an up and a down candle body");
     a.eq(rows.filter(r => !r.ok).map(r => `${r.theme}/${r.scheme} ${r.fg} on ${r.bg} ${r.ratio.toFixed(2)}`).join("; "), "");
     // the indicator series colours themselves would not do as text on the dark themes (why the tokens exist)
-    const dark = contrastRows(parsedTokens).find(r => r.theme === "dark" && r.fg === "--ind-rsi-text" && r.bg === "--legend-bg over --chart-bg");
+    const dark = contrastRows(parsedTokens).find(r => r.theme === "ember-gold" && r.fg === "--ind-rsi-text" && r.bg === "--legend-bg over --chart-bg");
     a.ok(dark.ratio >= 4.5, "RSI value text on the dark chart: " + dark.ratio.toFixed(2));
   });
 

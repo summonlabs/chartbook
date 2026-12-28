@@ -117,7 +117,7 @@ import { refUnit, refInterval, refServes, refReach, refBasis, PER_RANK } from ".
 import { timeIndex } from "./candles.js";
 import { trApplies, trBar, trBars, trFactor, hasAdjustment, alignLiveFactors } from "./total-return.js";
 import { extBands, updateBands, sameBands, bandRects } from "./extended.js";
-import { chartPalette } from "./theme.js";
+import { chartPalette, resolvePageTheme } from "./theme.js";
 import { withAlpha } from "./color.js";
 import { convertsBars, wallAt, instantOf, crossLabel, tickLabel, dayTimeTick, sameWallDay, formatTickAxis } from "./timezone.js";
 import { normLook, gridLines, watermarkText, scaleMargins, candleLook } from "./prefs.js";
@@ -141,7 +141,7 @@ import { projectAnchor, tradeDateRule, isUsMarketHoliday } from "./time.js";  //
    (monochrome: a transparent up body = hollow), volUp/volDn (and *Ext at half opacity, item 19),
    extPre / extPost (item 19's bands), line / area / areaLo, baseUpStrong / baseUpWeak /
    baseDnStrong / baseDnWeak (Baseline fills), histUp / histDn, draw (drawings), divMark / splitMark (event markers), sparkBase, ind[key]. */
-export const T = () => chartPalette(state.theme, state.scheme);
+export const T = (slot = "chart") => chartPalette(resolvePageTheme(slot, state), state.scheme);
 
 /* ---------------- indicator definitions ----------------
    Item 36: the computed indicators are INSTANCES (js/indicator-model.js: model.indicators, any number, several of
@@ -1290,7 +1290,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
   if(!model || typeof model !== "object") throw new Error("createChartView: a model is required (item 39: no page-wide default)");
   const lib = () => lwc || globalThis.LightweightCharts;
   const frame = fn => (raf || globalThis.requestAnimationFrame)(fn);
-  const palette = () => paletteOf(model.theme, model.scheme);
+  const palette = () => paletteOf(model.pageThemesOn ? resolvePageTheme("chart", model) : model.theme, model.scheme);
   const nowMs = () => (clock || Date.now)();
 
   // {chart, el (the .cd-stack the chart lives in), host (hosts.main: the main pane's box), key, subs} — created by the
@@ -4458,7 +4458,7 @@ export function drawdownSeriesSpec(t){
 /** Make the drawdown chart in `host`. Returns {setData(points), applyTheme(), dispose(), chart}
     (points: [{time: "YYYY-MM-DD", value: percent}]). The chart is made at the first setData with
     points; the view is fitted two frames later (autoSize: never synchronously, pitfall 1). */
-export function createDrawdownChart(host, { palette: paletteOf = () => T(), lwc = null, raf = null } = {}){
+export function createDrawdownChart(host, { palette: paletteOf = () => T("sidebar"), lwc = null, raf = null } = {}){
   const lib = () => lwc || globalThis.LightweightCharts;
   const frame = fn => (raf || globalThis.requestAnimationFrame)(fn);
   let chart = null, series = null, pal = null, gen = 0;
@@ -4510,7 +4510,7 @@ export function equitySeriesSpecs(t){
 /** Make the portfolio's value chart in `host` (drawdownOptions' frame: no pan / zoom, no library logo).
     setData(points, benchPoints | null) with [{time: "YYYY-MM-DD", value}]; the view is fitted two
     frames later (pitfall 1). Every library call stays in this module (item 41). */
-export function createEquityChart(host, { palette: paletteOf = () => T(), lwc = null, raf = null } = {}){
+export function createEquityChart(host, { palette: paletteOf = () => T("sidebar"), lwc = null, raf = null } = {}){
   const lib = () => lwc || globalThis.LightweightCharts;
   const frame = fn => (raf || globalThis.requestAnimationFrame)(fn);
   let chart = null, value = null, bench = null, pal = null, gen = 0;
@@ -4583,7 +4583,7 @@ const dotOptions = (color, r) => ({ color, lineVisible: false, pointMarkersVisib
 /** Make a chart of one series over time in `host` (kind as above; `fmt(v)` the axis' figures; `day(d)` a date in
     words). {setData(points), applyTheme(), fit(), dispose(), chart, series}. Made at the first points; fitted two
     frames later (pitfall 1). */
-export function createMacroChart(host, { kind = "line", fmt = v => v.toFixed(2), day = null, palette: paletteOf = () => T(), lwc = null, raf = null } = {}){
+export function createMacroChart(host, { kind = "line", fmt = v => v.toFixed(2), day = null, palette: paletteOf = () => T("sidebar"), lwc = null, raf = null } = {}){
   const lib = () => lwc || globalThis.LightweightCharts;
   const frame = fn => (raf || globalThis.requestAnimationFrame)(fn);
   let chart = null, series = null, dots = null, pal = null, gen = 0;
@@ -4632,7 +4632,7 @@ const curveDay = i => `2001-01-${String(8 + i).padStart(2, "0")}`;
 const curveAt = d => Number(String(typeof d === "string" ? d : d && d.day != null ? d.day : 0).slice(-2)) - 8;
 /** Make the curve's chart in `host`: evenly spaced maturities, not time. setData(labels, {now, m1, y1}): the labels of
     the axis and each line's values in their order (null: a gap). */
-export function createCurveChart(host, { palette: paletteOf = () => T(), lwc = null, raf = null } = {}){
+export function createCurveChart(host, { palette: paletteOf = () => T("sidebar"), lwc = null, raf = null } = {}){
   const lib = () => lwc || globalThis.LightweightCharts;
   const frame = fn => (raf || globalThis.requestAnimationFrame)(fn);
   let chart = null, series = {}, dots = {}, pal = null, gen = 0, names = [];

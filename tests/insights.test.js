@@ -208,7 +208,7 @@ export default function(t){
     v.setLevels("AAPL", list);                              // before the chart exists: kept for it
     v.setData({ prec: 2 }); raf.flush();
     const main = () => f.charts[0].series.find(s => !s.removed && s.kind === "Candlestick");
-    const D = pal("dark");
+    const D = pal("ember-gold");
     a.eq(v.levelInfo().map(l => `${l.title}@${l.price}`).join("|"),
          "Support@255.65|Resistance@342.89|Stop loss@318.072225|Target low@250|Target mean@345.6313|Target high@425");
     a.eq(main().lines.length, 6);

@@ -394,7 +394,7 @@ export function bars(n, { start = 100, intraday = false } = {}){
   return out;
 }
 export function model(over = {}){
-  return { candles: bars(300), meta: { chartPreviousClose: 99 }, interval: "1d", type: "candles", theme: "dark",
+  return { candles: bars(300), meta: { chartPreviousClose: 99 }, interval: "1d", type: "candles", theme: "ember-gold",
            scaleLog: false, scalePct: false,
            ind: { vol: true, sma20: true, sma50: true, sma200: false, ema9: false, ema21: false, bb: false,
                   vwap: false, rsi: false, macd: false, events: true }, ...over };
@@ -447,14 +447,14 @@ export default function(t){
   });
 
   t.test("pure: mainSeriesSpec / pointFor / overlayKeys / volumeData", assert => {
-    const d = pal("dark"), l = pal("light");
+    const d = pal("ember-gold"), l = pal("light");
     assert.eq(mainSeriesSpec("candles", d).kind, "Candlestick");
     assert.eq(mainSeriesSpec("bars", d).kind, "Bar");
     assert.eq(mainSeriesSpec("line", d).kind, "Line");
     assert.eq(mainSeriesSpec("area", l).options.topColor, l.area, "area colour follows the theme");
     assert.eq(mainSeriesSpec("baseline", d, 123.5).options.baseValue.price, 123.5);
     // item 42: candles take the scheme; monochrome is hollow up (transparent body, coloured border and wick), filled down
-    const mono = pal("dark", "mono"), cm = mainSeriesSpec("candles", mono).options, cg = mainSeriesSpec("candles", d).options;
+    const mono = pal("ember-gold", "mono"), cm = mainSeriesSpec("candles", mono).options, cg = mainSeriesSpec("candles", d).options;
     assert.eq(cg.upColor, d.up, "green/red: filled up candles"); assert.eq(cg.downColor, d.down);
     assert.eq(cm.upColor, "rgba(0, 0, 0, 0)", "monochrome: hollow up body");
     assert.ok(cm.borderUpColor === mono.up && cm.wickUpColor === mono.up && cm.borderUpColor !== "rgba(0, 0, 0, 0)", "the outline carries the colour");
@@ -539,14 +539,14 @@ export default function(t){
     const c = mainOf(f);
     assert.eq(c.panes().length, 3, "main + RSI + MACD panes");
     const range = JSON.stringify(c.timeScale().getVisibleLogicalRange()), seriesBefore = c.series.slice(), dataBefore = c.series.map(s => s.data);
-    // dark -> midnight: other surfaces, the same up/down colours (item 42 tokens)
-    assert.eq(pal("midnight").volUp, pal("dark").volUp, "fixture: Midnight keeps Dark's up/down");
-    m.theme = "midnight"; v.applyTheme();
+    // ember-gold -> bone-ink: other surfaces, the same up/down colours (item 42 tokens)
+    assert.eq(pal("bone-ink").volUp, pal("ember-gold").volUp, "fixture: Bone & Ink keeps Ember Gold's up/down");
+    m.theme = "bone-ink"; v.applyTheme();
     assert.eq(c.queued(), null, "no range change queued");
     raf.flush();
     assert.eq(f.charts.length, 1, "no chart created");
     assert.eq(c.panes().length, 3, "no pane made or removed");
-    const M = pal("midnight");
+    const M = pal("bone-ink");
     assert.eq(JSON.stringify(c.timeScale().getVisibleLogicalRange()), range, "range unchanged");
     assert.ok(c.series.length === seriesBefore.length && c.series.every((s, j) => s === seriesBefore[j]), "same series");
     assert.ok(c.series.every((s, j) => s.data === dataBefore[j]), "no setData (volume and histogram colours equal)");
@@ -558,19 +558,19 @@ export default function(t){
     assert.eq(paneSeries(c, 0)[0].options.topColor, M.area, "area fill recoloured");
     const rsi = paneSeries(c, 1), macd = paneSeries(c, 2);
     assert.ok(rsi[0].lines.length === 3 && rsi[0].lines.every(l => l.options.color === M.cross), "RSI 70/50/30 guides recoloured (item 36 part 2: 50)");
-    // -> gold with blue/orange: every colour follows, the bars that carry their own colour are re-set
+    // -> lantern-green with blue/orange: every colour follows, the bars that carry their own colour are re-set
     const main = paneSeries(c, 0), volBefore = main[1].data, mainData = main[0].data, histBefore = macd[0].data;
-    m.theme = "gold"; m.scheme = "blue-orange"; v.applyTheme(); raf.flush();
-    const G = pal("gold", "blue-orange");
+    m.theme = "lantern-green"; m.scheme = "blue-orange"; v.applyTheme(); raf.flush();
+    const G = pal("lantern-green", "blue-orange");
     assert.ok(main[1].data !== volBefore && main[1].data.every(p => p.color === G.volUp || p.color === G.volDn), "volume bars re-coloured (the up/down colours differ)");
     assert.ok(main[0].data === mainData, "the main series keeps its data");
-    assert.ok(main[0].options.lineColor === G.line && main[0].options.topColor === G.area, "area line and fill in Gold's");
+    assert.ok(main[0].options.lineColor === G.line && main[0].options.topColor === G.area, "area line and fill in Lantern Green's");
     assert.eq(main.find(s => s.kind === "Line").options.color, G.ind.sma20, "overlay recoloured (SMA 20)");
     assert.eq(rsi[0].options.color, G.ind.rsi, "RSI line recoloured");
     assert.ok(macd[1].options.color === G.ind.macd && macd[2].options.color === G.ind.macdSignal, "MACD lines recoloured");
     assert.ok(macd[0].data !== histBefore && macd[0].data.filter(p => p.value != null).every(p => p.color === (p.value >= 0 ? G.histUp : G.histDn)),
       "MACD histogram re-coloured by sign");
-    assert.eq(c.options.layout.background.color, G.bg, "the chart on Gold's background");
+    assert.eq(c.options.layout.background.color, G.bg, "the chart on Lantern Green's background");
     // again the same: nothing per bar is re-set
     const volNow = main[1].data, histNow = macd[0].data;
     v.applyTheme();
@@ -579,18 +579,18 @@ export default function(t){
   });
 
   t.test("theme change: indicator lines, price lines, markers and new overlays follow the palette", assert => {
-    // the tokens give every theme the same indicator colours, so this view's palette gives Gold its
+    // the tokens give every theme the same indicator colours, so this view's palette gives Lantern Green its
     // own (opts.palette, one object per theme + scheme as chartPalette does): a missed recolour shows
     const raf = frames(), f = fakeLwc({ raf }), m = model({ ind: { ...model().ind, rsi: true, macd: true } });
     const cache = new Map();
     const P = (th, sc) => { const k = th + "|" + sc;
       if(!cache.has(k)){ const p = pal(th, sc);
-        cache.set(k, th === "gold" ? { ...p, ind: Object.fromEntries(Object.keys(p.ind).map((key, i) => [key, `rgb(${i + 1}, 2, 3)`])) } : p); }
+        cache.set(k, th === "lantern-green" ? { ...p, ind: Object.fromEntries(Object.keys(p.ind).map((key, i) => [key, `rgb(${i + 1}, 2, 3)`])) } : p); }
       return cache.get(k); };
     const v = createChartView({ hosts: hosts(), model: m, lwc: f.lwc, raf, palette: P });
     v.setEvents(DIVIDEND, UTC_META); v.setPriceLines([150]);
     v.setData({ prec: 2, range: "fit" }); raf.flush();
-    const main = mainOf(f), rsi = paneOf(main, 1), macd = paneOf(main, 2), D = P("dark");     // item 41 part 2: panes of one chart
+    const main = mainOf(f), rsi = paneOf(main, 1), macd = paneOf(main, 2), D = P("ember-gold");     // item 41 part 2: panes of one chart
     const lineOf = key => paneSeries(main, 0).filter(s => s.kind === "Line").map(s => s.options.color);
     // item 37: a drawn price line is the drawing overlay's (js/drawings.js); the view writes its price on the axis
     main.plot = { width: 500, height: 400 };
@@ -599,9 +599,9 @@ export default function(t){
     assert.eq(lab()?.back, D.draw, "its axis label in the theme's drawing colour");
     assert.ok(main.series[0].markers.length && main.series[0].markers.every(x => x.color === D.divMark), "dividend markers in --info");
     assert.eq(lineOf().join(), [D.ind.sma20, D.ind.sma50].join(), "overlays in their tokens");
-    m.theme = "gold"; v.applyTheme();
-    const G = P("gold");
-    assert.ok(G.draw !== D.draw && G.divMark !== D.divMark && G.ind.sma20 !== D.ind.sma20, "fixture: Gold differs");
+    m.theme = "lantern-green"; v.applyTheme();
+    const G = P("lantern-green");
+    assert.ok(G.draw !== D.draw && G.divMark !== D.divMark && G.ind.sma20 !== D.ind.sma20, "fixture: Lantern Green differs");
     assert.eq(lab()?.back, G.draw, "its label recoloured");
     assert.ok(main.series[0].markers.every(x => x.color === G.divMark), "markers recoloured");
     assert.eq(lineOf().join(), [G.ind.sma20, G.ind.sma50].join(), "overlays recoloured in place");
@@ -610,7 +610,7 @@ export default function(t){
     m.ind = { ...m.ind, ema9: true }; v.syncIndicators();
     assert.ok(main.series.some(s => s.kind === "Line" && s.options.color === G.ind.ema9), "an overlay added later takes the current theme");
     m.scheme = "mono"; v.applyTheme();
-    const mono = P("gold", "mono");
+    const mono = P("lantern-green", "mono");
     assert.eq(main.series[0].options.upColor, "rgba(0, 0, 0, 0)", "monochrome: hollow up candles");
     assert.eq(main.series[0].options.borderUpColor, mono.up);
     assert.ok(lab()?.back === G.draw, "a scheme leaves the drawing colour");
@@ -637,7 +637,7 @@ export default function(t){
     // the view: setData, live ticks that turn the last bar, a scheme and a theme change, type swaps
     const { f, raf, m, v } = setup({ scheme: "mono" });
     v.setData({ prec: 2, range: "fit" }); raf.flush();
-    const c = mainOf(f), cs = m.candles, M = pal("dark", "mono"), G = pal("dark", "green-red");
+    const c = mainOf(f), cs = m.candles, M = pal("ember-gold", "mono"), G = pal("ember-gold", "green-red");
     const lastBar = () => cs[cs.length - 1], plc = () => c.series[0].options.priceLineColor;
     assert.ok(lastBar().open <= lastBar().close, "fixture: the last bar is up");
     assert.eq(c.series[0].options.upColor, "rgba(0, 0, 0, 0)", "fixture: hollow up body");
@@ -915,7 +915,7 @@ export default function(t){
     assert.eq(lens(macdSeries), macdBefore, "MACD pane still computed from them");
     assert.ok(macdSeries.every(s => s.paneIndex === 1), "MACD is pane 1 now");
     const macdHist = macdSeries[0].data;
-    assert.ok(pal("light").volUp !== pal("dark").volUp, "fixture: Light's volume colours differ (item 42 tokens)");
+    assert.ok(pal("light").volUp !== pal("ember-gold").volUp, "fixture: Light's volume colours differ (item 42 tokens)");
     m.theme = "light"; v.applyTheme();
     assert.eq(lens(paneSeries(c, 0)), mainBefore, "theme with new volume colours: volume re-set from the bars on screen");
     assert.ok(macdSeries[0].data !== macdHist && lens(macdSeries) === macdBefore, "MACD histogram re-coloured from the bars on screen");
@@ -1045,7 +1045,7 @@ export default function(t){
     v.tickBars(mergeLive(cs, [next]));
     const mk2 = c.series[0].markers;
     assert.ok(mk2 !== mk && mk2.map(x => x.text).join() === "D,E", "a new bar: re-placed, its earnings date drawn on it");
-    assert.eq(mk2[1].time, "2025-10-28"); assert.eq(mk2[1].color, pal("dark").earnMark, "no results yet: neutral");
+    assert.eq(mk2[1].time, "2025-10-28"); assert.eq(mk2[1].color, pal("ember-gold").earnMark, "no results yet: neutral");
     v.tickBars(mergeLive(cs, [{ ...next, time: "2025-10-29", ts: next.ts + 86400 }]));
     assert.ok(c.series[0].markers === mk2, "another new bar that changes no marker: setMarkers not called");
   });
@@ -1677,7 +1677,7 @@ export default function(t){
         const col = q("#col"), mainHost = q("#main"), rsiHost = q("#rsi"), macdHost = q("#macd");
         const m = { timezone: "exchange", indHidden: {}, ...model({ ind: { ...model().ind, rsi: true, macd: true } }) };
         let told = 0;
-        v = C.createChartView({ hosts: { main: mainHost, rsi: rsiHost, macd: macdHost, col }, model: m, handlers: { panesChanged(){ told++; } }, lwc: L, palette: () => pal("dark") });
+        v = C.createChartView({ hosts: { main: mainHost, rsi: rsiHost, macd: macdHost, col }, model: m, handlers: { panesChanged(){ told++; } }, lwc: L, palette: () => pal("ember-gold") });
         v.setData({ prec: 2, range: "fit" });
         const frame = () => new Promise(r => { let done = false; w.requestAnimationFrame(() => { done = true; r(true); }); setTimeout(() => { if(!done) r(false); }, 600); });
         const frames = async n => { let ok = true; for(let i = 0; i < n; i++) ok = (await frame()) && ok; return ok; };
@@ -1750,7 +1750,7 @@ export default function(t){
       const f = document.createElement("iframe");
       f.style.cssText = "position:absolute; left:-20000px; top:0; width:1000px; height:700px; border:0";
       const rowsHtml = Array.from({ length: 30 }, (_, i) => `<div class="row">legend row ${i} with a name long enough to be wide</div>`).join("");
-      f.srcdoc = `<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><title>covers frame</title><style>${TOKENS_CSS}</style><style>${APP_CSS}</style>`
+      f.srcdoc = `<!doctype html><html lang="en" data-theme="ember-gold"><head><meta charset="utf-8"><title>covers frame</title><style>${TOKENS_CSS}</style><style>${APP_CSS}</style>`
         + `<script src="${vendor}"></script><script type="module" src="${loader}"></script></head><body style="margin:0">`
         + `<div class="cell" id="cA" style="width:900px; height:600px"><div class="pane" data-h="paneMain"><div data-h="legend"><div data-h="indLegend">${rowsHtml}</div></div></div>`
         + `<div class="pane-split"></div><div class="pane sub" data-pane="rsi" hidden><div class="pane-label">RSI</div></div>`
@@ -1766,7 +1766,7 @@ export default function(t){
         const C = w.markFrame.chart, L = w.LightweightCharts, q = s => doc.querySelector(s);
         const col = q("#cA"), mainH = q('[data-h="paneMain"]'), rsiH = q('[data-pane="rsi"]'), macdH = q('[data-pane="macd"]');
         const m = { timezone: "exchange", indHidden: {}, ...model({ ind: { ...model().ind, rsi: true, macd: true } }) };
-        v = C.createChartView({ hosts: { main: mainH, rsi: rsiH, macd: macdH, col }, model: m, handlers: {}, lwc: L, palette: () => pal("dark") });
+        v = C.createChartView({ hosts: { main: mainH, rsi: rsiH, macd: macdH, col }, model: m, handlers: {}, lwc: L, palette: () => pal("ember-gold") });
         v.setData({ prec: 2, range: "fit" });
         v.resizeNow();                                       // laid out and painted now (no frame needed: a background tab has none)
         const axis = v.paneLayout().axis, room = 600 - 2 - axis;

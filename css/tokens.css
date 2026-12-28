@@ -1,7 +1,7 @@
 /* Chartbook design tokens (item 42): the ONE place colours are defined.
-   - Every colour is a custom property, defined per theme: Walnut (default), Dark, Light, Midnight (true
-     black for OLED) and Gold (gold on dark). The up/down colours are overridden per scheme
-     (green/red is each theme's own; blue/orange; monochrome = hollow up, filled down).
+   - Every colour is a custom property, defined per theme: Ember Gold (default), Bone & Ink,
+     Midnight Blue, Amethyst Night, Lantern Green, and Light. The up/down colours are overridden
+     per scheme (green/red is each theme's own; blue/orange; monochrome = hollow up, filled down).
    - The page shows <html data-theme data-scheme> (js/toolbar.js applyTheme). The chart library
      gets the same values: js/theme.js reads them with getComputedStyle from a hidden element that
      carries a theme + scheme, so EVERY theme block must define EVERY theme token (an element with
@@ -26,8 +26,9 @@
   --ind-sma20:#2962ff; --ind-sma50:#ff9800; --ind-sma200:#e91e63; --ind-ema9:#00bcd4; --ind-ema21:#9c27b0;
   --ind-bb:#787b86; --ind-vwap:#ab47bc; --ind-rsi:#7e57c2; --ind-macd:#2962ff; --ind-macd-signal:#ff6d00;
   /* item 43: the indicator colours as TEXT (legend values, pane labels): the series colours lightened
-     until they read 4.5:1 on the legend backing over any candle body in the dark themes (Dark,
-     Midnight, Gold); Light has its own darker set below. tools/contrast.mjs checks them. */
+     until they read 4.5:1 on the legend backing over any candle body in the dark themes (Ember
+     Gold, Bone & Ink, Midnight Blue, Amethyst Night, Lantern Green); Light has its own darker set
+     below. tools/contrast.mjs checks them. */
   --ind-sma20-text:#6d94ff; --ind-sma50-text:#ff9800; --ind-sma200-text:#f16d9a; --ind-ema9-text:#00bcd4;
   --ind-ema21-text:#c580d0; --ind-bb-text:#9799a2; --ind-vwap-text:#c580d1; --ind-rsi-text:#a78dd6;
   --ind-macd-text:#6d94ff; --ind-macd-signal-text:#ff7a1a;
@@ -38,7 +39,7 @@
      support): the scheme's own, so blue / orange and monochrome follow; their text is the up / down text colour */
   --ind-up:var(--up); --ind-down:var(--down); --ind-up-text:var(--up-text); --ind-down-text:var(--down-text);
   /* fix round 1: green, magenta, sky blue, then orange: the first compares (vs SPY, vs QQQ) stay
-     clear of the main line (--chart-line = --accent: blue, Gold's gold) and of the default SMA 20
+     clear of the main line (--chart-line = --accent: blue, Ember Gold's amber) and of the default SMA 20
      (blue) / SMA 50 (orange) colours */
   --cmp-1:#7cb342; --cmp-2:#e040fb; --cmp-3:#29b6f6; --cmp-4:#f7a600;
   --cmp-1-text:#8bc34a; --cmp-2-text:#ea80fc; --cmp-3-text:#29b6f6; --cmp-4-text:#f7a600;
@@ -115,8 +116,8 @@
   --mark-alpha:.75;
 }
 
-/* ---- Walnut (the default): deep espresso-walnut and warm amber ---- */
-:root, [data-theme="walnut"]{
+/* ---- Ember Gold (the default): deep espresso and warm amber ---- */
+:root, [data-theme="ember-gold"]{
   color-scheme:dark;
   --bg:#0e0903; --surface-1:#140d05; --surface-2:#22180c; --hover:#2b1e10; --selected:#342414;
   --border:#2e2318; --border-strong:#4d3b28;
@@ -131,25 +132,78 @@
   --ext-pre:rgba(238,180,81,.07); --ext-post:rgba(104,174,242,.07);
   --spark-base:rgba(187,167,143,.45);
 }
-[data-theme="walnut"]{
+[data-theme="ember-gold"]{
   --cmp-4:#f06292; --cmp-4-text:#f48fb1;
 }
 
-/* ---- Dark (the original palette, contrast corrected) ---- */
-[data-theme="dark"]{
+/* ---- Bone & Ink: charcoal ink and warm parchment ---- */
+[data-theme="bone-ink"]{
   color-scheme:dark;
-  --bg:#131722; --surface-1:#1e222d; --surface-2:#2a2e39; --hover:#2a2e39; --selected:#2f3443;
-  --border:#2a2e39; --border-strong:#434651;
-  --text:#d1d4dc; --text-2:#9da1ac; --text-3:#7a7e8a;
-  --accent:#2962ff; --accent-hover:#1e4bd8; --accent-contrast:#ffffff; --accent-text:#7ba1ff;
-  --up:#26a69a; --down:#ef5350; --up-text:#2bbbad; --down-text:#f87c79;
-  --warn:#f89f1b; --info:#5b9cf6; --ok:#2bbbad; --danger:#f87c79; --danger-contrast:#131722;
-  --focus:#7ba1ff;
-  --scrim:rgba(0,0,0,.55);
-  --shadow-1:0 4px 16px rgba(0,0,0,.45); --shadow-2:0 12px 40px rgba(0,0,0,.6);
-  --chart-grid:#1e222d; --chart-cross:#758696; --chart-cross-label:#363a45;
-  --ext-pre:rgba(255,152,0,.06); --ext-post:rgba(41,98,255,.08);
-  --spark-base:rgba(120,123,134,.5);
+  --bg:#11100c; --surface-1:#161511; --surface-2:#22201a; --hover:#29261f; --selected:#302d24;
+  --border:#312e27; --border-strong:#4e493c;
+  --text:#dfd9ce; --text-2:#b6aea0; --text-3:#8d877a;
+  --accent:#b8a890; --accent-hover:#cec0aa; --accent-contrast:#11100c; --accent-text:#d0c2ab;
+  --up:#3fb27f; --down:#eb6054; --up-text:#4ec992; --down-text:#f68b80;
+  --warn:#d6b46f; --info:#6eaef0; --ok:#4ec992; --danger:#f68b80; --danger-contrast:#11100c;
+  --focus:#cec0aa;
+  --scrim:rgba(0,0,0,.62);
+  --shadow-1:0 4px 16px rgba(0,0,0,.55); --shadow-2:0 12px 40px rgba(0,0,0,.72);
+  --chart-grid:#1c1a15; --chart-cross:#8d877a; --chart-cross-label:#302d24;
+  --ext-pre:rgba(214,180,111,.07); --ext-post:rgba(110,174,240,.07);
+  --spark-base:rgba(182,174,160,.45);
+}
+
+/* ---- Midnight Blue: deep navy and steel blue ---- */
+[data-theme="midnight-blue"]{
+  color-scheme:dark;
+  --bg:#040b1b; --surface-1:#071225; --surface-2:#0f1f38; --hover:#142747; --selected:#182e52;
+  --border:#1d2f4a; --border-strong:#354e73;
+  --text:#dce4f0; --text-2:#a5b6cf; --text-3:#7a8faa;
+  --accent:#6b9ed0; --accent-hover:#85b4e2; --accent-contrast:#040b1b; --accent-text:#8fc0f0;
+  --up:#38b58a; --down:#ef605a; --up-text:#46cb9c; --down-text:#f98a84;
+  --warn:#ddb96d; --info:#7cb4ed; --ok:#46cb9c; --danger:#f98a84; --danger-contrast:#040b1b;
+  --focus:#8fc0f0;
+  --scrim:rgba(0,0,0,.65);
+  --shadow-1:0 4px 16px rgba(0,0,0,.6); --shadow-2:0 12px 40px rgba(0,0,0,.78);
+  --chart-grid:#0c182d; --chart-cross:#7a8faa; --chart-cross-label:#182e52;
+  --ext-pre:rgba(221,185,109,.07); --ext-post:rgba(107,158,208,.09);
+  --spark-base:rgba(165,182,207,.45);
+}
+
+/* ---- Amethyst Night: obsidian plum and soft violet ---- */
+[data-theme="amethyst-night"]{
+  color-scheme:dark;
+  --bg:#080510; --surface-1:#0e0919; --surface-2:#1b1129; --hover:#261937; --selected:#312344;
+  --border:#282038; --border-strong:#4c3c68;
+  --text:#e1daec; --text-2:#b6a8c8; --text-3:#8b7ea0;
+  --accent:#9b7ecd; --accent-hover:#b398e0; --accent-contrast:#080510; --accent-text:#c4b0ea;
+  --up:#3eb584; --down:#ef5f5a; --up-text:#50cc98; --down-text:#fa8e88;
+  --warn:#dcb86e; --info:#7ab5f2; --ok:#50cc98; --danger:#fa8e88; --danger-contrast:#080510;
+  --focus:#c4b0ea;
+  --scrim:rgba(0,0,0,.66);
+  --shadow-1:0 4px 16px rgba(0,0,0,.62); --shadow-2:0 12px 40px rgba(0,0,0,.8);
+  --chart-grid:#150e23; --chart-cross:#8b7ea0; --chart-cross-label:#312344;
+  --ext-pre:rgba(220,184,110,.07); --ext-post:rgba(155,126,205,.09);
+  --spark-base:rgba(182,168,200,.45);
+  --flag-purple:#ce82db;
+}
+
+/* ---- Lantern Green: deep forest and sage glow ---- */
+[data-theme="lantern-green"]{
+  color-scheme:dark;
+  --bg:#040a06; --surface-1:#08130d; --surface-2:#12281b; --hover:#173322; --selected:#1c3c29;
+  --border:#1d3326; --border-strong:#355743;
+  --text:#e7e5d8; --text-2:#b4c0b6; --text-3:#83978a;
+  --accent:#8ebd9b; --accent-hover:#a7d0b3; --accent-contrast:#040a06; --accent-text:#a4d3b1;
+  --up:#45bd88; --down:#ee6158; --up-text:#5bd19c; --down-text:#fa9088;
+  --warn:#dab970; --info:#73b5f0; --ok:#5bd19c; --danger:#fa9088; --danger-contrast:#040a06;
+  --focus:#a7d0b3;
+  --scrim:rgba(0,0,0,.66);
+  --shadow-1:0 4px 16px rgba(0,0,0,.6); --shadow-2:0 12px 40px rgba(0,0,0,.78);
+  --chart-grid:#0d1c13; --chart-cross:#83978a; --chart-cross-label:#1c3c29;
+  --ext-pre:rgba(218,185,112,.07); --ext-post:rgba(115,181,240,.08);
+  --spark-base:rgba(180,192,182,.45);
+  --flag-green:#64c768;
 }
 
 /* ---- Light: darker up/down text, slightly warmer greys. The up colour is TradingView's #089981
@@ -183,43 +237,6 @@
   --alert-label-text:#ffffff;            /* item 30 fix round 1: on the purple above */
 }
 
-/* ---- Midnight: true black for OLED screens ---- */
-[data-theme="midnight"]{
-  color-scheme:dark;
-  --bg:#000000; --surface-1:#0a0b0d; --surface-2:#15171b; --hover:#15171b; --selected:#1c1f26;
-  --border:#1c1e23; --border-strong:#33363e;
-  --text:#e1e3e8; --text-2:#a1a5ae; --text-3:#757983;
-  --accent:#2962ff; --accent-hover:#1e4bd8; --accent-contrast:#ffffff; --accent-text:#7ba1ff;
-  --up:#26a69a; --down:#ef5350; --up-text:#2bbbad; --down-text:#f87c79;
-  --warn:#f89f1b; --info:#5b9cf6; --ok:#2bbbad; --danger:#f87c79; --danger-contrast:#000000;
-  --focus:#7ba1ff;
-  --scrim:rgba(0,0,0,.7);
-  --shadow-1:0 4px 16px rgba(0,0,0,.8); --shadow-2:0 12px 40px rgba(0,0,0,.9);
-  --chart-grid:#0f1013; --chart-cross:#6b7480; --chart-cross-label:#262930;
-  --ext-pre:rgba(255,152,0,.07); --ext-post:rgba(41,98,255,.09);
-  --spark-base:rgba(120,123,134,.5);
-}
-
-/* ---- Gold: gold on near-black. The red as TEXT (--down-text, --danger) is lighter than the
-   red candles (#e0533d), which reads 3.9:1 on --selected and 4.3:1 on --surface-2 as text ---- */
-[data-theme="gold"]{
-  color-scheme:dark;
-  --bg:#0c0d10; --surface-1:#15171c; --surface-2:#1b1e24; --hover:#1b1e24; --selected:#23262d;
-  --border:#23262d; --border-strong:#2a2e37;
-  --text:#e9e6dc; --text-2:#9aa0ab; --text-3:#6b7280;
-  --accent:#f6b21a; --accent-hover:#ffcf45; --accent-contrast:#241a00; --accent-text:#f6b21a;
-  --up:#3fb27f; --down:#e0533d; --up-text:#3fb27f; --down-text:#ef7a66;
-  --warn:#e07a1c; --info:#5aa9e6; --ok:#3fb27f; --danger:#ef7a66; --danger-contrast:#0c0d10;
-  --focus:#ffcf45;
-  --scrim:rgba(0,0,0,.6);
-  --shadow-1:0 4px 16px rgba(0,0,0,.55); --shadow-2:0 12px 40px rgba(0,0,0,.7);
-  --chart-grid:#17191e; --chart-cross:#6b7280; --chart-cross-label:#2a2e37;
-  --ext-pre:rgba(224,122,28,.07); --ext-post:rgba(90,169,230,.07);
-  --spark-base:rgba(154,160,171,.45);
-  /* item 20 fix round 1: the fourth compare is pink here, not orange beside the gold main line */
-  --cmp-4:#f06292; --cmp-4-text:#f48fb1;
-}
-
 /* ---- up/down schemes (green/red is each theme's own, above) ---- */
 /* blue / orange, colour-blind safe: dark themes */
 [data-scheme="blue-orange"]{
@@ -227,9 +244,6 @@
 }
 [data-theme="light"][data-scheme="blue-orange"]{
   --up:#1565c0; --down:#e65100; --up-text:#0f56a8; --down-text:#a84300;
-}
-[data-theme="gold"][data-scheme="blue-orange"]{
-  --up:#5aa9e6; --down:#e07a1c; --up-text:#5aa9e6; --down-text:#e07a1c;
 }
 /* monochrome: up hollow, down filled, in the theme's own greys */
 [data-scheme="mono"]{

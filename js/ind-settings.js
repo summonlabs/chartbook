@@ -22,7 +22,7 @@ import { setTip } from "./tooltip.js";
 import { renderLegend, setIndicatorSettings, toggleMaxPane, toggleFoldPane } from "./legend.js";
 import { isToolArmed, redrawDrawings } from "./drawings.js";
 import { onPriceAxis } from "./scale.js";
-import { chartPalette } from "./theme.js";
+import { chartPalette, resolvePageTheme } from "./theme.js";
 import { normColor } from "./color.js";
 
 let wrap = null, dlg = null, titleEl = null, form = null, opener = null;
@@ -164,7 +164,7 @@ function render(){
     g.append(grid); form.append(g);
   }
   // ---- style ----
-  const t = chartPalette(cur.inst.model.theme, cur.inst.model.scheme);
+  const t = chartPalette(resolvePageTheme("chart", cur.inst.model), cur.inst.model.scheme);
   const g2 = group("Style");
   for(const s of k.slots){
     const row = el("div", "is-colors"), lab = el("span", "pfo-lab", s.label); lab.id = "is-c-" + s.id;

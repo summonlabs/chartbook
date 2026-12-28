@@ -495,7 +495,7 @@ export default function(t){
     a.eq(k.series.now.data.length, 8, "a place for every maturity"); a.eq(k.series.now.data[1].value, undefined); a.eq(k.series.now.data[0].color, "rgba(0,0,0,0)", "the line stops at the gap"); a.eq(k.dots.now.data.length, 7); a.eq(k.dots.y1.data.length, 0);
     const days = k.series.now.data.map(x => x.time); a.eq(json(days), json([...days].sort())); a.eq(new Set(days.map(d => d.slice(0, 7))).size, 1, "days of one month: ticks of one weight");
     const tick = given[1].timeScale.tickMarkFormatter; a.eq(days.map(d => tick(d)).join(), labels.join()); a.eq(tick({ year: 2001, month: 1, day: 14 }), "10Y", "4.2 hands the day over as an object"); a.eq(given[1].localization.timeFormatter(days[7]), "30Y"); a.eq(tick("2001-01-30"), "");
-    p = pal("gold", "mono"); k.applyTheme(); a.eq(k.series.now.options.color, p.line); a.eq(k.dots.y1.options.color, p.level); k.dispose(); a.eq(k.chart, null);
+    p = pal("lantern-green", "mono"); k.applyTheme(); a.eq(k.series.now.options.color, p.line); a.eq(k.dots.y1.options.color, p.level); k.dispose(); a.eq(k.chart, null);
   });
 
   t.test("item 25 the page: the swatches repeat the lines' colours and dashes, hidden means hidden, every series button is 24 px (40 under a finger)", a => {

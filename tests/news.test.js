@@ -456,7 +456,7 @@ export default function(t){
     m.ind = { ...m.ind, news: true }; v.syncIndicators();
     const ns = main.markers.filter(x => x.text === "N");
     a.eq(ns.length, 1, "three Saturday headlines: one N on Friday's bar"); a.eq(ns[0].time, "2026-11-20");
-    a.eq(ns[0].position, "aboveBar"); a.eq(ns[0].color, pal("dark").newsMark); a.eq(ns[0].id, "ev:news:2026-11-20");
+    a.eq(ns[0].position, "aboveBar"); a.eq(ns[0].color, pal("ember-gold").newsMark); a.eq(ns[0].id, "ev:news:2026-11-20");
     a.ok(main.markers.filter(x => x.text !== "N").every(x => x.position === "belowBar"), "the others stay under the bar");
     a.ok(main.markers.every((x, i) => i === 0 || main.markers[i - 1].time <= x.time), "time order");
     a.eq(v.markInfo().news, 1); a.eq(v.markInfo().newsItems, 3); a.eq(v.markInfo().newsSym, "AAPL");

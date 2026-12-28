@@ -231,7 +231,7 @@ export default function(t){
     a.ok(prim.paneViews() === prim.paneViews(), "one stable view list (the library caches it by reference)");
     a.eq(json(v.extBands()), json(extBands(cs))); a.eq(v.extBands().length, 6);
     a.eq(json(v.extInfo()), json({ shown: true, bands: 6 }));
-    const T = pal("dark");
+    const T = pal("ember-gold");
     for(const i of [0, 19, 20, 79, 80, 99, 150]){
       const want = cs[i].ext ? (cs[i].close >= cs[i].open ? T.volUpExt : T.volDnExt) : (cs[i].close >= cs[i].open ? T.volUp : T.volDn);
       a.eq(vol.data[i].color, want, `bar ${i} volume colour`);

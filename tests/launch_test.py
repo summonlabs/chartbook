@@ -1510,7 +1510,7 @@ class AppManifest(unittest.TestCase):
         # item 42: the colours are tokens in css/tokens.css; the dark theme's block is the default
         with open(os.path.join(ROOT, "css", "tokens.css"), encoding="utf-8") as f:
             css = f.read()
-        head = ':root, [data-theme="walnut"]{'
+        head = ':root, [data-theme="ember-gold"]{'
         dark = css[css.index(head):css.index("}", css.index(head))]
         self.assertIn(f"--bg:{m['background_color']};", dark)
         self.assertIn(f"--surface-1:{m['theme_color']};", dark)

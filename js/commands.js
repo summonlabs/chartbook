@@ -204,7 +204,7 @@ function registerKeys(){
       when: e => cellsShown() > 1 && tabOnChart(e), run: () => { stepCell(-1); } });
   /* View */
   C({ id: "sidebar.toggle", label: "Show or hide the sidebar", group: "View", keys: ["Alt+Shift+W"], keywords: "panel watchlist", run: toggleSide });
-  C({ id: "theme.next", label: "Next theme", group: "View", keys: ["T"], keywords: "dark light midnight gold colours", run: () => { say(`Theme: ${nextTheme().label}.`); } });
+  C({ id: "theme.next", label: "Next theme", group: "View", keys: ["T"], keywords: "ember gold bone ink midnight blue amethyst night lantern green light colours", run: () => { say(`Theme: ${nextTheme().label}.`); } });
   C({ id: "fullscreen", label: "Fullscreen", group: "View", keys: ["Shift+F", "F"], run: () => { $("#fsBtn")?.click?.(); } });
   /* what components take while they have the focus, and gestures */
   const I = (id, group, label, spec) => C({ id, group, label, ...spec });

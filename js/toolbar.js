@@ -48,7 +48,8 @@ import { sizingPrefsChanged } from "./sizing.js";                               
 import { riskPrefsChanged } from "./risk.js";                                                              // item 35
 import { DENSITIES, CHANGE_STYLES, normDensity, normChangeStyle } from "./watch-model.js";
 import { TR_INTRADAY_TIP, TR_INTRADAY_TOAST } from "./total-return.js";
-import { THEMES, SCHEMES, normTheme, normScheme } from "./theme.js";
+import { THEMES, SCHEMES, normTheme, normScheme, resolvePageTheme, normPageThemes, sidebarTabSlot, drawerSlot,
+         applyViewThemeAttrs, PAGE_THEME_IDS } from "./theme.js";
 import { menuMove, menuTypeahead, isTypeaheadKey } from "./menu-nav.js";
 import { setTip } from "./tooltip.js";
 import { MENU_TIPS } from "./events.js";             // item 16: the marker toggles' tooltips
@@ -766,10 +767,32 @@ export function followThemeColor(){
   sync();
   new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-scheme"] });
 }
-/** Item 42: put state.theme / state.scheme on <html> (the tokens of css/tokens.css follow). */
+/** Apply per-view data-theme / data-scheme attributes onto scoped UI containers. */
+export function syncPageThemes(){
+  const doc = globalThis.document;
+  if(!doc?.querySelector) return;
+  applyViewThemeAttrs($("#setWrap"), "settings", state);
+  applyViewThemeAttrs($("#optlabFs"), "optlab", state);
+  for(const sel of [".olab-leg-pop", ".olab-drag-tip"])
+    for(const node of doc.querySelectorAll?.(sel) || []) applyViewThemeAttrs(node, "optlab", state);
+  const dr = $("#drawer");
+  if(dr) applyViewThemeAttrs(dr, drawerSlot(dr.dataset?.drawer), state);
+  const tabs = [...(doc.querySelectorAll?.(".side-tab") || [])];
+  let activeSlot = sidebarTabSlot(state.sidebarTab);
+  for(const p of tabs){
+    const tabId = p.id === "watch" ? "watch" : p.id?.startsWith("sidePanel-") ? p.id.slice(10) : "";
+    const slot = sidebarTabSlot(tabId);
+    applyViewThemeAttrs(p, slot, state);
+    if(!p.hidden && tabId) activeSlot = slot;
+  }
+  applyViewThemeAttrs($("#sidePanel"), activeSlot, state);
+}
+/** Item 42: put the chart view's theme + state.scheme on <html> and sync per-view scopes. */
 export function setThemeAttrs(el = document.documentElement){
-  el.dataset.theme = normTheme(state.theme);
+  if(!el?.dataset) return;
+  el.dataset.theme = resolvePageTheme("chart", state);
   el.dataset.scheme = normScheme(state.scheme);
+  if(el === globalThis.document?.documentElement) syncPageThemes();
 }
 /** Item 48: the new palette is applied in place (applyOptions on every chart and series), then
     the watchlist sparklines and the drawing overlay are repainted. No fetch, no rebuild, and the
@@ -787,12 +810,12 @@ export function applyTheme(){
   // item 36: a colour the user picked for an indicator is made readable as text on the new theme's background
   // (its legend row and pane label are built again; the tones' rows follow the CSS tokens with no write)
   forEachChart(c => { const cs = c.model.candles; if(cs && cs.length && c.view.hasSeries()) renderLegend(c, cs[cs.length - 1]); });
-  if(openMenu === $("#themeMenu")) syncThemeMenu();
+  if(openMenu && openMenu === $("#themeMenu")) syncThemeMenu();
 }
 
 /* ---------------- item 42: the theme menu ----------------
    A menu button (#themeBtn, aria-haspopup="menu") over a menu of two radio groups: the theme
-   (Dark, Light, Midnight, Gold) and the up/down colours (Green / red, Blue / orange, Monochrome).
+   presets and the up/down colours (Green / red, Blue / orange, Monochrome).
    A choice applies at once and the menu stays open (like the Indicators menu), so the next one
    can be tried. Keyboard: Enter, Space (a click) or ArrowDown on the button opens it on the checked theme;
    ArrowDown / ArrowUp move (wrapping), Home / End go to the first / last item, a letter goes to the
@@ -816,6 +839,29 @@ export function setScheme(id){
   const s = normScheme(id);
   if(s === state.scheme) return;
   state.scheme = s; applyTheme();
+}
+/** Enable or disable per-view theme overrides (no-op when unchanged). */
+export function setPageThemesOn(on){
+  const v = !!on;
+  if(v === !!state.pageThemesOn) return;
+  state.pageThemesOn = v;
+  applyTheme();
+}
+/** Set (or set to "inherit") one view slot's theme override (no-op when unchanged). */
+export function setPageTheme(slot, id){
+  if(!PAGE_THEME_IDS.includes(slot)) return;
+  const prev = normPageThemes(state.pageThemes);
+  const next = normPageThemes({ ...prev, [slot]: id });
+  if(JSON.stringify(prev) === JSON.stringify(next)) return;
+  state.pageThemes = next;
+  applyTheme();
+}
+/** Replace the per-view themes map (no-op when unchanged). */
+export function setPageThemes(map){
+  const prev = normPageThemes(state.pageThemes), next = normPageThemes(map);
+  if(JSON.stringify(prev) === JSON.stringify(next)) return;
+  state.pageThemes = next;
+  applyTheme();
 }
 const themeItems = () => [...$("#themeMenu").querySelectorAll('[role="menuitemradio"]')];
 function buildThemeMenu(){

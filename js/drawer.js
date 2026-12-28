@@ -25,6 +25,7 @@
      when it closes. */
 import { $ } from "./dom.js";
 import { state, persist } from "./state.js";
+import { drawerSlot, applyViewThemeAttrs } from "./theme.js";
 import { clampDrawerHeight, separatorStep, DRAWER } from "./layout-model.js";
 import { setTip } from "./tooltip.js";
 
@@ -182,6 +183,7 @@ export function openDrawer({ id, title = "", mount = null, onClose = null } = {}
   cur = rec;
   api.setTitle(title);
   el.dataset.drawer = id || "";
+  applyViewThemeAttrs(el, drawerSlot(id), state);
   measureHeight(state.drawerHeight);
   el.hidden = false;
   // fix round 1: a transition needs a style to start from, and an element just out of display:none

@@ -139,8 +139,9 @@ export function applyRemote(prev, next, { full }){
     markActiveRow(state.symbol);
     if(dataChanged) resetLastShownPrice();
   }
-  // item 42: the theme and the up/down scheme recolour together (applyTheme)
-  const themeChanged = s.theme !== state.theme || s.scheme !== state.scheme;
+  // item 42: the theme, up/down scheme and per-view page themes recolour together (applyTheme)
+  const themeChanged = s.theme !== state.theme || s.scheme !== state.scheme
+    || s.pageThemesOn !== state.pageThemesOn || !sameJSON(s.pageThemes, state.pageThemes);
   // item 36: the instance list too (another tab added, removed or changed one)
   const indChanged = !sameJSON(s.ind, pm.ind) || !sameJSON(s.indicators, pm.indicators);
   const prevRs = pm.ind.rs;                                  // item 20: the RS pane wants its benchmark's bars
@@ -152,6 +153,8 @@ export function applyRemote(prev, next, { full }){
   const orderChanged = !sameJSON(s.sidebarOrder, state.sidebarOrder);
   state.theme = s.theme;
   state.scheme = s.scheme;
+  state.pageThemesOn = s.pageThemesOn;
+  state.pageThemes = s.pageThemes;
   pm.ind = s.ind;
   pm.indicators = s.indicators;                              // item 36
   state.indTemplates = s.indTemplates; state.indFavs = s.indFavs;
@@ -268,7 +271,7 @@ async function boot(){
   // symbol" opens the search
   $("#retryBtn").addEventListener("click", paneRetry);
   $("#errSearch").addEventListener("click", ()=>openSearch("set"));
-  initThemeMenu();                      // item 42: theme (Dark, Light, Midnight, Gold) and up/down colours
+  initThemeMenu();                      // item 42: theme presets and up/down colours
   initIntervalMenu();                   // item 43: the intervals behind "…"
   initTzMenu();                         // item 43: Exchange / Local / UTC (status bar)
   initLegend();                         // item 43: the legend's and pane labels' controls
