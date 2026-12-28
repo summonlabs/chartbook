@@ -47,6 +47,18 @@ export const STREAM_NAME = "Coinbase stream";
 export const TICK_MIN_MS = 250;
 export const SUBMIN_TICK_MS = 100;
 export const MAX_SUBMIN_BARS = 3000;
+/** Past MAX_SUBMIN_BARS the oldest go this many below it at once: the chart is set again from the bars left (every series
+    and indicator: loader.js trimSubmin), which every new bar would otherwise cost. */
+export const SUBMIN_TRIM = 300;
+/** How many of `n` 1s or tick bars to drop from the front now (0: none). */
+export const subminExcess = n => n > MAX_SUBMIN_BARS ? n - (MAX_SUBMIN_BARS - SUBMIN_TRIM) : 0;
+/** The visible logical range `r` over the bars once `drop` went from the front: the same bars in view; a view of bars that
+    are gone keeps its width at the oldest left. null without one. */
+export function rangeAfterTrim(r, drop){
+  if(!r || !fin(r.from) || !fin(r.to)) return null;
+  const by = Math.min(drop, Math.max(0, r.from));
+  return { from: r.from - by, to: r.to - by };
+}
 /** No message at all (a heartbeat comes every second) for this long: the socket is taken for dead. */
 export const STALL_MS = 10000;
 /** The connection and Coinbase's `subscriptions` answer must come within this. */
@@ -128,6 +140,10 @@ export function parseMessage(data){
     default: return { kind: "other", type: String(m.type ?? "") };
   }
 }
+
+/** What of tick message `m` (parseMessage), come at `now` (ms), is buffered for the bars: whichever cell's pair it is, with
+    its size and its trade id (a 1s chart adds the volume, a tick chart draws each trade once). */
+export const gateTick = (m, now) => ({ price: m.price, size: m.size || 0, tid: m.tid ?? null, ts: m.ts, at: now });
 
 /** Is tick `seq` older than the last one taken (`last`)? Coinbase's sequence rises per product; a lower or equal one
     is out of order (or repeated) and is dropped. A tick without a sequence is always taken. */
@@ -252,13 +268,30 @@ export function settleClosed(cs, fresh, yahooTs, interval){
   return out;
 }
 
-/** Aggregate incoming trades [{price, size?, ts}] into 1-second OHLCV bars onto `last` ({time, ts, volume}).
-    -> {bars, last: newest trade placed | null}. */
-export function foldTrades1s(lastBar, trades, meta = null, offAt = offsetFnFor(meta)){
+/** The ids of the trades a 1s or tick chart holds already: those its answer was made of (its meta's `tickTids`,
+    server/hyperliquid.py) and those of its bars `bars` (a tick bar's `tid`). A feed sends its latest trades again when it is
+    subscribed to: with this as foldTrades1s' / foldTradesTick's `seen` they are not added a second time. */
+export function seedTids(bars, meta){
+  const out = new Set();
+  for(const id of Array.isArray(meta?.tickTids) ? meta.tickTids : []) if(id != null) out.add(id);
+  for(const b of bars || []) if(b?.tid != null) out.add(b.tid);
+  return out;
+}
+const MAX_SEEN = 2 * MAX_SUBMIN_BARS;
+const isSeen = (seen, t) => !!seen && t.tid != null && seen.has(t.tid);
+function noteSeen(seen, t){
+  if(!seen || t.tid == null) return;
+  seen.add(t.tid);
+  if(seen.size > MAX_SEEN) seen.delete(seen.values().next().value);      // (the oldest)
+}
+
+/** Aggregate incoming trades [{price, size?, ts, tid?}] into 1-second OHLCV bars onto `last` ({time, ts, volume}). A trade
+    whose id is in `seen` (seedTids) is left out; those placed go into it. -> {bars, last: newest trade placed | null}. */
+export function foldTrades1s(lastBar, trades, meta = null, offAt = offsetFnFor(meta), seen = null){
   const bars = [];
   let cur = lastBar ? { ...lastBar } : null, newest = null;
   for(const t of trades || []){
-    if(!t || !fin(t.price) || !(t.price > 0) || !fin(t.ts)) continue;
+    if(!t || !fin(t.price) || !(t.price > 0) || !fin(t.ts) || isSeen(seen, t)) continue;
     const sec = Math.floor(t.ts);
     const sz = fin(t.size) && t.size > 0 ? t.size : 0;
     if(cur && fin(cur.ts) && sec < Math.floor(cur.ts)) continue;
@@ -271,24 +304,29 @@ export function foldTrades1s(lastBar, trades, meta = null, offAt = offsetFnFor(m
       cur = { time, ts: sec, open: t.price, high: t.price, low: t.price, close: t.price, volume: sz, live: true };
       bars.push(cur);
     } else continue;
+    noteSeen(seen, t);
     newest = { ...t };
   }
   return { bars, last: newest };
 }
 
 /** Append one bar per trade with strictly increasing integer `time` indices (avoids collisions inside the same second).
-    Exact millisecond epoch seconds stay in `bar.ts`. -> {bars, last: newest trade placed | null}. */
-export function foldTradesTick(lastBar, trades){
+    Exact millisecond epoch seconds stay in `bar.ts`, the trade's id in `bar.tid`. A trade whose id is in `seen` (seedTids)
+    is left out; those placed go into it. -> {bars, last: newest trade placed | null}. */
+export function foldTradesTick(lastBar, trades, seen = null){
   const bars = [];
   let nextIdx = lastBar && fin(lastBar.time) ? Math.floor(lastBar.time) + 1 : 1;
   let lastTs = lastBar && fin(lastBar.ts) ? lastBar.ts : -Infinity;
   let newest = null;
   for(const t of trades || []){
-    if(!t || !fin(t.price) || !(t.price > 0) || !fin(t.ts)) continue;
+    if(!t || !fin(t.price) || !(t.price > 0) || !fin(t.ts) || isSeen(seen, t)) continue;
     if(t.ts < lastTs - 0.001) continue;
     lastTs = Math.max(lastTs, t.ts);
+    noteSeen(seen, t);
     const sz = fin(t.size) && t.size > 0 ? t.size : 0;
-    bars.push({ time: nextIdx++, ts: t.ts, open: t.price, high: t.price, low: t.price, close: t.price, volume: sz, live: true });
+    const b = { time: nextIdx++, ts: t.ts, open: t.price, high: t.price, low: t.price, close: t.price, volume: sz, live: true };
+    if(t.tid != null) b.tid = t.tid;
+    bars.push(b);
     newest = { ...t };
   }
   return { bars, last: newest };

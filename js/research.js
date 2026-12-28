@@ -22,7 +22,7 @@ import { fmtBig, fmtPct, fmtNum, fmtPrice, fmtInt, DASH } from "./format.js";
 import { el, btn, segment, check, table, rowHead, cell, groupRow, note } from "./research-ui.js";
 import { paintScreener, SCREEN_DEFAULT } from "./research-screen.js";
 import { STATEMENTS, statementTable, companyFigures, compareTable, ASSUMPTIONS, METHODS, defaultAssumptions, cleanAssumption, fairValues, defaultUse, blended, impliedGrowth, sensitivity,
-         FILING_GROUPS, formWords, itemWords, insiderTrades, insiderMarks, SCREEN_SECTORS, cleanFilters } from "./research-model.js";
+         FILING_GROUPS, formWords, itemWords, insiderTrades, insiderMarks, SCREEN_SECTORS, cleanFilters, keepFocus } from "./research-model.js";
 import { setTip } from "./tooltip.js";
 
 const ID = "research", K = s => String(s || "").toUpperCase(), own = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null;
@@ -133,15 +133,15 @@ function mountSidebar(panel){
   panel.classList.add("rs-side-panel");
   paintSidebar();
 }
-function paintSidebar(){
-  if(!sideEl) return;
+function paintSidebar(){ if(sideEl) keepFocus(sideEl, fillSidebar); }
+function fillSidebar(){
   const sym = chartSymbol(), p = prefs(), open = isResearchOpen(), curPage = open ? page : null;
   const fv = own(getDoc()?.valuations, sym)?.value;
   sideEl.textContent = "";
 
-  const head = el("div", "dt-head");
-  head.append(el("span", "t", "Research"),
-    btn("rs-side-toggle", open ? "Close drawer" : "Open drawer", () => toggleResearch()));
+  const head = el("div", "dt-head"), toggle = btn("rs-side-toggle", open ? "Close drawer" : "Open drawer", () => toggleResearch());
+  toggle.dataset.f = "toggle";
+  head.append(el("span", "t", "Research"), toggle);
   sideEl.append(head);
 
   const body = el("div", "dt-scroll rs-side-body");
@@ -155,7 +155,7 @@ function paintSidebar(){
   nav.setAttribute("role", "group"); nav.setAttribute("aria-label", "Research pages");
   for(const [id, label] of PAGES){
     const b = btn("rs-side-item", "", () => openResearch(id));
-    b.dataset.page = id;
+    b.dataset.page = id; b.dataset.f = "page:" + id;
     b.setAttribute("aria-pressed", String(curPage === id));
     const top = el("div", "rs-side-row");
     top.append(el("span", "rs-side-title", label));
@@ -205,8 +205,9 @@ function paint(){
   clearTimeout(retry);                                        // a failure is asked again
   if([...held.values()].some(e => e.error && !e.busy)) retry = setTimeout(paintSoon, RETRY_MS + 1000);
 }
-const show = (...nodes) => { dom.host.textContent = ""; dom.host.append(...nodes); };
-const tools = (...nodes) => { dom.tools.textContent = ""; dom.tools.append(...nodes); };
+const fill = (host, nodes) => keepFocus(host, () => { host.textContent = ""; host.append(...nodes); });
+const show = (...nodes) => fill(dom.host, nodes);
+const tools = (...nodes) => fill(dom.tools, nodes);
 
 /* ---------------- statements ---------------- */
 const figure = (kind, v) => v == null ? DASH : kind === "pct" ? fmtPct(v, { digits: 1 }) : kind === "times" || kind === "share" ? fmtNum(v, 2) : fmtBig(v);

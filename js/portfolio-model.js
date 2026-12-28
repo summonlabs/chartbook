@@ -5,7 +5,7 @@
      buy / sell   qty shares at `price` each; `fees` added to the cost of a buy, taken from the
                   proceeds of a sell
      dividend     cash received: qty × price when qty > 0 (shares × per share), else `price` is the
-                  amount; `fees` = tax withheld (taken off)
+                  amount; `fees` = tax withheld (taken off). A price below 0 is a dividend taken back
      split        qty = new shares per old share (4 for 4:1, 0.5 for 1:2); every open lot of the
                   symbol in that account gets qty × ratio, its cost unchanged
      deposit /    `price` is the amount (qty 0), `fees` taken off
@@ -15,14 +15,18 @@
      out by share, so each lot's gain is its share of the proceeds less its cost (fees included).
      A gain is long-term when the sale is after the lot's one-year anniversary (a one-year holding
      period; TAX_NOTE: informational, not tax advice). A sell of more than was held is matched as
-     far as it goes and flagged (no short positions).
+     far as it goes and flagged (no short positions); only the matched shares bring in cash.
    - Cash per account: deposits, sells and dividends add to it, buys, withdrawals and fees take from
-     it. A buy for more than the cash recorded counts the shortfall as money paid in on that day
-     (an "implicit deposit"), so an account kept as buys and sells only never shows negative cash,
-     and its cash flows (for the time-weighted and money-weighted returns and the benchmark) are
-     the money that went in.
+     it. A day's buys for more than the cash recorded and what that day's deposits, sells and
+     dividends bring in count the shortfall as money paid in on that day (an "implicit deposit":
+     one per account and day), so an account kept as buys and sells only never shows negative cash,
+     selling one share to buy another pays nothing in, and its cash flows (for the time-weighted
+     and money-weighted returns and the benchmark) are the money that went in.
    - Within one day: splits first (the ex-date's open), then deposits, buys, sells, dividends,
      withdrawals, each in the order entered.
+   - Currencies: a transaction's price and fees are in its symbol's own. Totals are in one currency
+     (portfolioView's `baseCurrency`): what is in another is converted at today's rate, the cost
+     too, or left out while its rate is not known; never added 1:1.
    - The day change of a position is shares × the day change of one share (the v7 quote's change,
      or the price less the price over 1 + its percent); the portfolio's is their sum.
    - Yahoo's daily closes are split-adjusted (checked 2026-11-22: AAPL closed 124.81 on 2020-08-28 in
@@ -47,6 +51,8 @@ export const MAPPINGS_MAX = 10;
 /** The server's /api symbol rule (= userdata.js SYMBOL_RE; a test checks). */
 export const TX_SYMBOL_RE = /^[A-Za-z0-9^.=&\-]{1,20}$/;
 const EPS = 1e-9;
+/** Below this a share count is float noise, next to a count of `scale` (3 billion coins carry 1e-7 of it). */
+const dust = scale => Math.max(EPS, scale * 1e-11);
 const fin = v => typeof v === "number" && Number.isFinite(v);
 const K = s => String(s ?? "").trim().toUpperCase();
 const num = v => fin(v) ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
@@ -88,7 +94,7 @@ export function txErrors(raw, { today = null, accounts = null } = {}){
       break;
     case "dividend":
       if(t.qty < 0) bad("qty", "Not below 0");
-      if(!(t.price > 0)) bad("price", t.qty > 0 ? "More than 0 per share" : "More than 0");
+      if(!t.price) bad("price", t.qty > 0 ? "An amount per share (below 0: taken back)" : "An amount (below 0: taken back)");
       break;
     case "split":
       if(!(t.qty > 0)) bad("qty", "A ratio such as 4 (for 4:1) or 0.5 (for 1:2)");
@@ -146,10 +152,15 @@ export function isLongTerm(bought, day){
 
 /* ---------------- the ledger: applying transactions in order ---------------- */
 /** A ledger that applies sorted transactions one by one (buildBook runs it over all of them, the
-    equity curve day by day, so both follow exactly the same rules). */
+    equity curve day by day, so both follow exactly the same rules). settle() ends a day: call it
+    after the last transaction, before the cash or the flows are read (the next day's first
+    transaction does it for the day before). */
 export function createLedger(){
   const lots = new Map();        // "account|SYM" -> [{date, qty, cost, txId}]
+  const peak = new Map();        // "account|SYM" -> the most shares held since it was last empty (dust)
   const cash = new Map();        // account -> amount
+  const bought = new Map();      // account -> {cost, txId}: the day's buys, not yet set against the day's cash
+  let today = null;              // that day
   const realized = [];           // {txId, date, sym, account, qty, proceeds, cost, gain, st, lt}
   const dividends = [];          // {txId, date, sym, account, amount}
   const flows = [];              // {date, amount, account, implicit, txId}: money paid in (+) or taken out (-)
@@ -163,40 +174,55 @@ export function createLedger(){
   const key = (a, s) => a + "|" + s;
   const notePrice = (a, s, p) => { if(p > 0) lastPrice.set(key(a, s), { price: p, seq: ++seq }); };
   const addCash = (a, v) => cash.set(a, (cash.get(a) || 0) + v);
+  /** The day's buys of account `a` against its cash without them (what it had and what the day brought in): what
+      they cost beyond it was paid in. The same as if the day's sells had come a day earlier. */
+  function settleOf(a){
+    const b = bought.get(a);
+    if(!b) return;
+    bought.delete(a);
+    const have = Math.max(0, cash.get(a) + b.cost);
+    if(b.cost > have + EPS){
+      const paid = b.cost - have;
+      flows.push({ date: today, amount: paid, account: a, implicit: true, txId: b.txId });
+      addCash(a, paid);
+    }
+    if(Math.abs(cash.get(a)) < EPS) cash.set(a, 0);
+  }
+  function settle(){ for(const a of [...bought.keys()]) settleOf(a); }
   function apply(tx){
     const t = normTx(tx), a = t.account || "", s = t.symbol;
+    if(t.date !== today){ settle(); today = t.date; }
     switch(t.type){
       case "deposit": { const v = cashOf(t); addCash(a, v); flows.push({ date: t.date, amount: v, account: a, implicit: false, txId: t.id }); break; }
-      case "withdrawal": { const v = cashOf(t); addCash(a, v); flows.push({ date: t.date, amount: v, account: a, implicit: false, txId: t.id }); break; }
+      case "withdrawal": { settleOf(a); const v = cashOf(t); addCash(a, v); flows.push({ date: t.date, amount: v, account: a, implicit: false, txId: t.id }); break; }
       case "buy": {
-        const cost = t.qty * t.price + t.fees, have = Math.max(0, cash.get(a) || 0);
-        if(cost > have + EPS){
-          const paid = cost - have;
-          flows.push({ date: t.date, amount: paid, account: a, implicit: true, txId: t.id });
-          addCash(a, paid);
-        }
+        const cost = t.qty * t.price + t.fees;
         addCash(a, -cost);
-        if(Math.abs(cash.get(a)) < EPS) cash.set(a, 0);
+        const b = bought.get(a);
+        if(b) b.cost += cost; else bought.set(a, { cost, txId: t.id });
         const k = key(a, s); if(!lots.has(k)) lots.set(k, []);
         lots.get(k).push({ date: t.date, qty: t.qty, cost, txId: t.id });
+        peak.set(k, Math.max(peak.get(k) || 0, lots.get(k).reduce((n, l) => n + l.qty, 0)));
         notePrice(a, s, t.price);
         break;
       }
       case "sell": {
-        const proceeds = t.qty * t.price - t.fees;
-        addCash(a, proceeds);
-        const list = lots.get(key(a, s)) || [];
+        const proceeds = t.qty * t.price - t.fees, k = key(a, s), noise = dust(Math.max(t.qty, peak.get(k) || 0));
+        const list = lots.get(k) || [];
         let left = t.qty, cost = 0, gain = 0, st = 0, lt = 0, matched = 0;
-        while(left > EPS && list.length){
+        while(left > dust(t.qty) && list.length){
           const lot = list[0], take = Math.min(lot.qty, left);
           const c = lot.cost * (take / lot.qty), p = proceeds * (take / t.qty), g = p - c;
           cost += c; gain += g; matched += take;
           if(isLongTerm(lot.date, t.date)) lt += g; else st += g;
           lot.cost -= c; lot.qty -= take; left -= take;
-          if(lot.qty <= EPS) list.shift();
+          if(lot.qty <= noise) list.shift();
         }
-        if(left > EPS) issues.set(t.id, `Sells ${trimNum(left)} more ${s} than the account held on ${t.date}; only ${trimNum(matched)} counted`);
-        realized.push({ txId: t.id, date: t.date, sym: s, account: a, qty: matched, proceeds: proceeds * (matched / t.qty), cost, gain, st, lt });
+        if(!list.length) peak.delete(k);
+        if(left > noise) issues.set(t.id, `Sells ${trimNum(left)} more ${s} than the account held on ${t.date}; only ${trimNum(matched)} counted`);
+        const got = left > noise ? proceeds * (matched / t.qty) : proceeds;      // shares never held bring in nothing
+        addCash(a, got);
+        realized.push({ txId: t.id, date: t.date, sym: s, account: a, qty: matched, proceeds: got, cost, gain, st, lt });
         notePrice(a, s, t.price);
         break;
       }
@@ -209,6 +235,7 @@ export function createLedger(){
         const list = lots.get(key(a, s)) || [];
         if(!list.length) issues.set(t.id, `No ${s} held in the account on ${t.date}: nothing to split`);
         for(const lot of list) lot.qty *= t.qty;
+        if(list.length) peak.set(key(a, s), (peak.get(key(a, s)) || 0) * t.qty);
         const lp = lastPrice.get(key(a, s)); if(lp) lp.price /= t.qty;          // this account's only
         break;
       }
@@ -249,7 +276,7 @@ export function createLedger(){
   }
   /** SYM -> its latest trade price (lastPriceOf without an account). */
   const lastPrices = () => new Map([...new Set([...lastPrice.keys()].map(k => splitKey(k)[1]))].map(s => [s, lastPriceOf(s)]));
-  return { apply, lots, cash, realized, dividends, flows, issues, lastPriceOf, valueAtLastPrice, lastPrices, shares, totalCash };
+  return { apply, settle, lots, cash, realized, dividends, flows, issues, lastPriceOf, valueAtLastPrice, lastPrices, shares, totalCash };
 }
 const splitKey = k => { const i = k.indexOf("|"); return [k.slice(0, i), k.slice(i + 1)]; };
 /** A share count without float noise ("12", "0.5", "1.333333"). */
@@ -267,6 +294,7 @@ export function buildBook(txs, { account = "all" } = {}){
   const sorted = sortTxs(txsOf(txs, account));
   const L = createLedger();
   for(const t of sorted) L.apply(t);
+  L.settle();
   const bySym = new Map();
   for(const [k, list] of L.lots){
     const [a, s] = splitKey(k);
@@ -309,27 +337,47 @@ export function dayChangeOf(fig){
   if(!fin(fig.chg) || fig.chg <= -100) return null;
   return fig.price - fig.price / (1 + fig.chg / 100);
 }
+/** `txs` in one currency: `rateOf(SYM)` -> what one unit of the symbol's own currency is worth in it (1: the same one),
+    null while not known: the symbol's transactions are left out. Each other one's price and fees times that. */
+export function convertTxs(txs, rateOf){
+  const out = [];
+  for(const t of Array.isArray(txs) ? txs : []){
+    const r = t && SYMBOL_TYPES.has(t.type) ? rateOf(K(t.symbol)) : 1;
+    if(r === 1) out.push(t);
+    else if(fin(r) && r > 0) out.push({ ...t, price: (num(t.price) ?? 0) * r, fees: (num(t.fees) ?? 0) * r });
+  }
+  return out;
+}
 /** The positions with live figures, and the summary header's figures.
-    `figOf(sym)` -> {price, chg, change?, name?} | null. Rows: {sym, shares, avgCost, cost, last,
-    value, dayChange, dayPL, dayPct, totalPL, totalPct, weight, lots, priced}. Summary: {value
+    `figOf(sym)` -> {price, chg, change?, name?, currency?} | null. Rows: {sym, shares, avgCost, cost, last,
+    value, dayChange, dayPL, dayPct, totalPL, totalPct, weight, lots, priced, currency, fx, unconverted}. Summary: {value
     (positions + cash), invested (positions' market value), cash, dayPL, dayPct, unrealized,
     unrealizedPct, cost, realizedYTD, realizedYTDst, realizedYTDlt, realizedAll, dividendsYTD,
-    unpriced (count without a price), positions (count)}. `year` the current year ("2026"). */
-export function portfolioView(book, figOf, { year = null } = {}){
+    unpriced (count without a price), unconverted (count without a rate), positions (count)}. `year` the current year ("2026").
+    A figure whose currency is not `baseCurrency` (none given: it is) is converted with `fxOf(currency)`, what one unit is worth in
+    `baseCurrency`: the price, the day change and the cost, at the same rate `fx`. Without a rate the row is `unconverted`: it has
+    no last, value or P/L, its cost stays in its own currency (`currency`), and no total has any of it. book.cash is taken as it is
+    (convertTxs before buildBook, for a book with trades in several currencies). */
+export function portfolioView(book, figOf, { year = null, baseCurrency = "USD", fxOf = null } = {}){
+  const curOf = sym => (figOf ? figOf(sym)?.currency : null) || baseCurrency;
+  const rateOf = cur => { if(cur === baseCurrency) return 1; const r = fxOf ? fxOf(cur) : null; return fin(r) && r > 0 ? r : null; };
   const rows = book.positions.map(p => {
     const fig = figOf ? figOf(p.sym) : null;
-    const last = fig && fin(fig.price) ? fig.price : null;
+    const currency = fig?.currency || baseCurrency, fx = rateOf(currency), k = fx ?? 1;
+    const last = fx != null && fig && fin(fig.price) ? fig.price * k : null, cost = p.cost * k;
     const value = last != null ? p.shares * last : null;
-    const dc = last != null ? dayChangeOf(fig) : null;
+    const own = last != null ? dayChangeOf(fig) : null, dc = own != null ? own * k : null;
     const dayPL = dc != null ? p.shares * dc : null;
     const prev = value != null && dayPL != null ? value - dayPL : null;
-    const totalPL = value != null ? value - p.cost : null;
-    return { sym: p.sym, shares: p.shares, avgCost: p.avgCost, cost: p.cost, last, value, dayChange: dc, dayPL,
-             dayPct: prev ? dayPL / prev * 100 : null, totalPL, totalPct: totalPL != null && p.cost > 0 ? totalPL / p.cost * 100 : null,
-             weight: null, lots: p.lots, priced: last != null, name: fig?.name || "", firstDate: p.firstDate, realized: p.realized };
+    const totalPL = value != null ? value - cost : null;
+    return { sym: p.sym, shares: p.shares, avgCost: p.avgCost * k, cost, last, value, dayChange: dc, dayPL,
+             dayPct: prev ? dayPL / prev * 100 : null, totalPL, totalPct: totalPL != null && cost > 0 ? totalPL / cost * 100 : null,
+             weight: null, lots: p.lots, priced: last != null, name: fig?.name || "", firstDate: p.firstDate, realized: p.realized * k,
+             currency, fx, unconverted: fx == null };
   });
-  let invested = 0, dayPL = 0, unrealized = 0, costPriced = 0, unpriced = 0, dayKnown = 0, prevValue = 0;
+  let invested = 0, dayPL = 0, unrealized = 0, costPriced = 0, unpriced = 0, unconverted = 0, dayKnown = 0, prevValue = 0;
   for(const r of rows){
+    if(r.unconverted){ unconverted++; continue; }
     if(r.value == null){ unpriced++; continue; }
     invested += r.value; unrealized += r.totalPL; costPriced += r.cost;
     if(r.dayPL != null){ dayPL += r.dayPL; dayKnown++; prevValue += r.value - r.dayPL; }
@@ -340,16 +388,18 @@ export function portfolioView(book, figOf, { year = null } = {}){
   for(const r of rows) r.weight = r.value != null && base > 0 ? r.value / base * 100 : null;
   const prev = prevValue + cash;
   let ytd = 0, st = 0, lt = 0, all = 0;
+  const rates = new Map(), symRate = s => { if(!rates.has(s)) rates.set(s, rateOf(curOf(s)) ?? 0); return rates.get(s); };      // 0: left out
   for(const g of book.realized){
-    all += g.gain;
-    if(year && g.date.slice(0, 4) === String(year)){ ytd += g.gain; st += g.st; lt += g.lt; }
+    const k = symRate(g.sym);
+    all += g.gain * k;
+    if(year && g.date.slice(0, 4) === String(year)){ ytd += g.gain * k; st += g.st * k; lt += g.lt * k; }
   }
   let divYtd = 0;
-  for(const d of book.dividends) if(year && d.date.slice(0, 4) === String(year)) divYtd += d.amount;
+  for(const d of book.dividends) if(year && d.date.slice(0, 4) === String(year)) divYtd += d.amount * symRate(d.sym);
   return { rows, summary: { value: total, invested, cash, dayPL: dayKnown ? dayPL : null, dayPct: dayKnown && prev > 0 ? dayPL / prev * 100 : null,
-           unrealized: rows.length && unpriced < rows.length ? unrealized : null, unrealizedPct: costPriced > 0 ? unrealized / costPriced * 100 : null,
-           cost: book.positions.reduce((s, p) => s + p.cost, 0), realizedYTD: ytd, realizedYTDst: st, realizedYTDlt: lt,
-           realizedAll: all, dividendsYTD: divYtd, unpriced, positions: rows.length } };
+           unrealized: unpriced + unconverted < rows.length ? unrealized : null, unrealizedPct: costPriced > 0 ? unrealized / costPriced * 100 : null,
+           cost: rows.reduce((s, r) => s + (r.unconverted ? 0 : r.cost), 0), realizedYTD: ytd, realizedYTDst: st, realizedYTDlt: lt,
+           realizedAll: all, dividendsYTD: divYtd, unpriced, unconverted, positions: rows.length } };
 }
 /** The sortable columns of the positions table: id -> {label, value(row), text?}. */
 export const POSITION_COLUMNS = [
@@ -475,10 +525,13 @@ export function missingSplits(txs, splitsOf){
     for(const sp of splitsOf(sym) || []){
       if(own.some(t => t.type === "split" && Math.abs(dayNum(t.date) - dayNum(sp.day)) <= 3)) continue;
       // held at the open of the split day: the shares bought before it, less those sold before it
-      let held = 0;
+      // (never below 0: a sell of more than was held is matched as far as it goes, as the ledger does)
+      let held = 0, most = 0;
       for(const t of own){
         if(t.date >= sp.day) break;
-        if(t.type === "buy") held += t.qty; else if(t.type === "sell") held -= t.qty; else if(t.type === "split") held *= t.qty;
+        if(t.type === "buy"){ held += t.qty; most = Math.max(most, held); }
+        else if(t.type === "sell"){ held -= t.qty; if(held <= dust(Math.max(most, t.qty))) held = most = 0; }
+        else if(t.type === "split"){ held *= t.qty; most *= t.qty; }
       }
       if(held > EPS) out.push({ sym, day: sp.day, ratio: sp.ratio, account });
     }
@@ -576,6 +629,7 @@ export function equityCurve(txs, { account = "all", prices = new Map(), bench = 
   for(const day of grid){
     const f0 = L.flows.length;
     while(ti < sorted.length && sorted[ti].date <= day) L.apply(sorted[ti++]);
+    L.settle();
     let flow = 0;
     for(let k = f0; k < L.flows.length; k++) flow += L.flows[k].amount;
     if(Math.abs(flow) > EPS) flowsByDay.set(day, flow);
@@ -753,7 +807,8 @@ export function parseNumber(s){
 }
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
 const pad2 = n => String(n).padStart(2, "0");
-const mk = (y, m, d) => { if(y < 100) y += 2000; const s = `${y}-${pad2(m)}-${pad2(d)}`; return isDay(s) ? s : null; };
+/** Two-digit years: 70 to 99 are 1970 to 1999. */
+const mk = (y, m, d) => { if(y < 100) y += y >= 70 ? 1900 : 2000; const s = `${y}-${pad2(m)}-${pad2(d)}`; return isDay(s) ? s : null; };
 export const DATE_FORMATS = [{ id: "auto", label: "Detect" }, { id: "mdy", label: "Month/day/year" }, { id: "dmy", label: "Day/month/year" }, { id: "ymd", label: "Year-month-day" }];
 /** A day "YYYY-MM-DD" from CSV text, or null. fmt "mdy" | "dmy" | "ymd" decides numeric dates with
     slashes or dots; ISO dates (with a time after them), "20260302", "Mar 2, 2026" and "2 Mar 2026"
@@ -803,11 +858,14 @@ export function actionOf(text){
   if(/\b(withdrawal|withdraw|transfer out|ach out|wire out|cash out|disbursement|outgoing)\b/.test(t)) return "withdrawal";
   return null;
 }
+const localDay = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 /** Each CSV row (after the header) as {line, tx | null, error}: `mapping` {field: column index},
     `dateFormat` ("auto": guessed from the column), `account` (the account id every row goes to,
-    unless an Account column names one: `accountFor(name)` -> id). Numbers are taken as their
-    absolute values (brokers sign them by direction; the action says which). */
-export function mapRows(rows, mapping, { dateFormat = "auto", account = "", accountFor = null, header = 0 } = {}){
+    unless an Account column names one: `accountFor(name)` -> id), `today` the last day allowed. Numbers are
+    taken as their absolute values (brokers sign them by direction; the action says which), but a
+    dividend below 0 is one taken back and stays so. A number that cannot be read, and a buy or sell with
+    neither a price nor an amount (0 is a price: shares received), is a reason to skip the row. */
+export function mapRows(rows, mapping, { dateFormat = "auto", account = "", accountFor = null, header = 0, today = localDay() } = {}){
   const data = (rows || []).slice(header + 1);
   const col = (r, f) => mapping[f] >= 0 ? String(r[mapping[f]] ?? "").trim() : "";
   const fmt = dateFormat === "auto" ? guessDateFormat(data.map(r => col(r, "date"))) : dateFormat;
@@ -822,13 +880,21 @@ export function mapRows(rows, mapping, { dateFormat = "auto", account = "", acco
     const fRaw = parseNumber(col(r, "fees"));
     if(!type && mapping.action < 0 && qRaw != null) type = qRaw < 0 ? "sell" : "buy";
     if(!type) return skip(actText ? `Action not a transaction type here: ${actText.slice(0, 30)}` : "No action");
-    const qty = qRaw != null ? Math.abs(qRaw) : 0, fees = fRaw != null ? Math.abs(fRaw) : 0;
+    for(const [f, v] of [["qty", qRaw], ["price", pRaw], ["fees", fRaw], ["amount", aRaw]])
+      if(v == null && !/^-{0,2}$/.test(col(r, f))) return skip(`${fieldWord(f)} not read: ${col(r, f).slice(0, 30)}`);
+    let qty = qRaw != null ? Math.abs(qRaw) : 0, fees = fRaw != null ? Math.abs(fRaw) : 0;
     let price = pRaw != null ? Math.abs(pRaw) : null;
     const amount = aRaw != null ? Math.abs(aRaw) : null;
     if(type === "buy" || type === "sell"){
       if(price == null && amount != null && qty > 0) price = type === "buy" ? Math.max(0, (amount - fees) / qty) : (amount + fees) / qty;
+      if(price == null && qty > 0) return skip("No price");
     } else if(type === "dividend" || type === "deposit" || type === "withdrawal"){
       if(type !== "dividend" || !(qty > 0 && price != null)){ price = amount != null ? amount : price; }
+      if(type === "dividend" && price > 0 && (aRaw || (qRaw ?? 1) * (pRaw ?? 1)) < 0){
+        // taken back: what it had brought in, the tax withheld with it
+        if(fees > 0){ price = (qty > 0 && pRaw != null ? qty * price : price) - fees; qty = 0; fees = 0; }
+        price = -price;
+      }
     }
     const tx = { date, symbol: SYMBOL_TYPES.has(type) ? K(col(r, "symbol")) : "", type,
                  qty: type === "deposit" || type === "withdrawal" ? 0 : type === "dividend" && !(qty > 0 && pRaw != null) ? 0 : qty,
@@ -840,12 +906,12 @@ export function mapRows(rows, mapping, { dateFormat = "auto", account = "", acco
     }
     const an = col(r, "account");
     if(an && typeof accountFor === "function") tx.account = accountFor(an) || tx.account;
-    const errs = txErrors(tx);
+    const errs = txErrors(tx, { today });
     if(errs.length) return { line, tx: null, error: errs.map(e => `${fieldWord(e.field)}: ${e.msg.toLowerCase()}`).join("; ") };
     return { line, tx: normTx(tx), error: null };
   });
 }
-const fieldWord = f => ({ type: "Type", date: "Date", symbol: "Symbol", qty: "Quantity", price: "Price", fees: "Fees", account: "Account" }[f] || f);
+const fieldWord = f => ({ type: "Type", date: "Date", symbol: "Symbol", qty: "Quantity", price: "Price", fees: "Fees", amount: "Amount", account: "Account" }[f] || f);
 /** What makes two transactions the same for duplicate detection (the note is not part of it). */
 export function txKey(tx){
   const t = normTx(tx);

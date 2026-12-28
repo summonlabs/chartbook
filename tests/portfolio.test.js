@@ -9,7 +9,7 @@ import { buildBook, portfolioView, dayChangeOf, txErrors, normTx, sortTxs, cashO
          sortRows, parseSort, nextSort, allocation, donutPaths, typeWord, splitDays, tradedFactor, missingSplits, xirr, twr,
          annualised, equityCurve, tradeItems, tradeTip, avgCostLine, positionReadout, money, signedPct, trimNum, parseCsv,
          guessMapping, headerSig, parseNumber, parseDateText, guessDateFormat, actionOf, mapRows, txKey, markDuplicates,
-         rememberMapping, newId, isDay, ALLOC_VIEWS, TX_SYMBOL_RE, MAPPINGS_MAX, POSITION_COLUMNS, SORT_IDS,
+         rememberMapping, newId, isDay, convertTxs, ALLOC_VIEWS, TX_SYMBOL_RE, MAPPINGS_MAX, POSITION_COLUMNS, SORT_IDS,
          cleanAccountName, sameAccount, ACCOUNT_NAME_MAX } from "../js/portfolio-model.js";
 import { KIND_ORDER, KIND_TEXT, markSide, markShape, markColorKey, groupMarks, placeOnBars, tipLines, thinned, TRADE_TIP_MAX } from "../js/events.js";
 import { createChartView, posLineOptions, createEquityChart, equitySeriesSpecs } from "../js/chart.js";
@@ -108,7 +108,7 @@ export default function(t){
     a.eq(b.positions.length, 0); a.eq(b.closed.join(), "QQQ");
     a.near(b.realized[0].qty, 6, 1e-12); a.near(b.realized[0].cost, 1211, 1e-9);
     a.near(b.realized[0].proceeds, 2100 * 6 / 10, 1e-9, "the matched share of the proceeds");
-    a.near(b.cash, 0 + 1.35 - 100 + 2100, 1e-9, "all proceeds are cash");
+    a.near(b.cash, 0 + 1.35 - 100 + 2100 * 6 / 10, 1e-9, "the matched share of the proceeds is cash: 4 shares were never held");
     a.near(cashOf(txs[3]), 1.35, 1e-12);
     a.eq(buildBook(txs, { account: "a2" }).positions.map(p => p.sym).join(), "IWM", "one account");
     a.eq(buildBook(txs).positions.map(p => p.sym).join(), "IWM", "all accounts");
@@ -122,6 +122,78 @@ export default function(t){
     a.eq(isLongTerm("2024-01-02", "2025-01-02"), false); a.eq(isLongTerm("2024-01-02", "2025-01-03"), true);
     a.eq(isLongTerm("2024-02-29", "2025-02-28"), false); a.eq(isLongTerm("2024-02-29", "2025-03-01"), true);
     a.ok(createLedger().totalCash() === 0);
+  });
+
+  t.test("portfolio: selling one share to buy another the same day pays nothing in, as when the buy is a day later; only the day's shortfall is paid in", a => {
+    const start = T("b", "2026-01-05", "buy", "AAA", 10, 100), sell = T("s", "2026-01-06", "sell", "AAA", 10, 120);
+    const paid = b => b.flows.reduce((s, f) => s + f.amount, 0);
+    const bars = close => weekdays("2026-01-05", "2026-01-09", close), prices = new Map([["AAA", { bars: bars(d => d < "2026-01-06" ? 100 : 120), splits: [] }], ["BBB", { bars: bars(() => 40), splits: [] }]]);
+    const both = day => { const txs = [start, sell, T("r", day, "buy", "BBB", 30, 40)]; return { b: buildBook(txs), c: equityCurve(txs, { prices }) }; };
+    for(const [day, x] of [["same day", both("2026-01-06")], ["next day", both("2026-01-07")]]){
+      a.eq(paid(x.b), 1000, day + ": the first buy only (was 2,200)"); a.eq(x.b.cash, 0, day);
+      a.eq(x.c.paidIn, 1000, day); a.near(x.c.twr, 0.2, 1e-12, day); a.eq(x.c.points[x.c.points.length - 1].value, 1200, day);
+    }
+    // 1200 from the sell and a 100 dividend against buys of 1000 and 500: 200 paid in, once; the withdrawal is after that
+    const m = buildBook([start, sell, T("x", "2026-01-06", "buy", "BBB", 25, 40), T("y", "2026-01-06", "buy", "CCC", 5, 100), T("v", "2026-01-06", "dividend", "AAA", 0, 100), T("w", "2026-01-06", "withdrawal", "", 0, 50)]);
+    a.eq(m.flows.map(f => `${f.date} ${f.amount} ${f.implicit}`).join(), "2026-01-05 1000 true,2026-01-06 200 true,2026-01-06 -50 false"); a.eq(m.cash, -50);
+    // another account's sell pays for nothing here
+    a.eq(paid(buildBook([start, sell, T("r", "2026-01-06", "buy", "BBB", 30, 40, 0, "a2")])), 2200);
+  });
+
+  t.test("portfolio: a sell of more than was held adds no value; a full close leaves nothing at any count; the split of a holding bought after an oversell is still missed", a => {
+    const prices = new Map([["AAA", { bars: weekdays("2026-01-05", "2026-01-09", () => 100), splits: [] }]]);
+    const c = equityCurve([T("b", "2026-01-05", "buy", "AAA", 10, 100), T("s", "2026-01-07", "sell", "AAA", 1000, 100, 10)], { prices });
+    a.near(c.points[c.points.length - 1].value, 1000 - 0.1, 1e-9, "10 of the 1,000 sold, and their share of the fees (was 99,990)"); a.near(c.twr, -0.0001, 1e-12);
+    const none = buildBook([T("s", "2026-01-07", "sell", "AAA", 5, 100)]); a.eq(none.cash, 0, "none held"); a.ok(none.issues.has("s"));
+    // 3 billion coins in parts whose sum is off by more than 1e-9
+    const parts = [1234567890.123, 987654321.987, 777777788.1], sum = 3000000000.21, coins = parts.map((q, i) => T("b" + i, "2026-01-05", "buy", "SHIB-USD", q, 0.00001));
+    const all = buildBook([...coins, T("s", "2026-01-06", "sell", "SHIB-USD", sum, 0.00002)]);
+    a.eq(all.positions.length, 0, "closed"); a.eq(all.closed.join(), "SHIB-USD"); a.eq(all.issues.size, 0);
+    const back = buildBook([T("b", "2026-01-05", "buy", "SHIB-USD", sum, 0.00001), ...parts.map((q, i) => T("s" + i, "2026-01-06", "sell", "SHIB-USD", q, 0.00002))]);
+    a.eq(back.positions.length, 0, "sold in parts"); a.eq(back.issues.size, 0);
+    a.near(buildBook([...coins, T("s", "2026-01-06", "sell", "SHIB-USD", sum - 5, 0.00002)]).positions[0].shares, 5, 1e-5, "what is left stays");
+    const txs = [T("b", "2026-01-05", "buy", "AAA", 10, 100), T("s", "2026-01-06", "sell", "AAA", 30, 100), T("n", "2026-01-07", "buy", "AAA", 10, 100)];
+    a.eq(missingSplits(txs, () => [{ day: "2026-01-08", ratio: 2 }]).length, 1, "10 held, not -10");
+  });
+
+  t.test("portfolio: a holding in another currency is converted, or left out of the totals, never added 1:1", a => {
+    const txs = [T("b", "2026-01-05", "buy", "AAPL", 10, 100), T("j", "2026-01-05", "buy", "7203.T", 100, 2000), T("s", "2026-01-06", "sell", "7203.T", 50, 2400)];
+    const figs = { AAPL: { price: 110, change: 1, currency: "USD" }, "7203.T": { price: 3000, change: 30, currency: "JPY" } }, book = buildBook(txs), of = s => figs[s];
+    const inUsd = buildBook(convertTxs(txs, s => s === "7203.T" ? 0.01 : 1));
+    a.near(inUsd.cash, 1200, 1e-9, "120,000 yen");
+    const v = portfolioView({ ...book, cash: inUsd.cash }, of, { year: "2026", fxOf: c => c === "JPY" ? 0.01 : null }), j = v.rows.find(r => r.sym === "7203.T");
+    a.near(j.last, 30, 1e-9); a.near(j.value, 1500, 1e-9); a.near(j.cost, 1000, 1e-9); a.near(j.avgCost, 20, 1e-9); a.near(j.dayPL, 15, 1e-9); a.near(j.totalPct, 50, 1e-9);
+    a.near(v.summary.invested, 2600, 1e-9); a.near(v.summary.value, 3800, 1e-9); a.near(v.summary.dayPL, 25, 1e-9); a.near(v.summary.cost, 2000, 1e-9);
+    a.near(v.summary.realizedYTD, 200, 1e-9); a.eq(v.summary.unconverted, 0);
+    for(const fxOf of [null, () => null, () => 0, () => NaN]){
+      const n = portfolioView({ ...book, cash: 0 }, of, { year: "2026", fxOf }), k = n.rows.find(r => r.sym === "7203.T");
+      a.eq(n.summary.value, 1100, "AAPL alone"); a.eq(n.summary.cost, 1000); a.eq(n.summary.dayPL, 10); a.eq(n.summary.realizedAll, 0); a.eq(n.summary.unconverted, 1); a.eq(n.summary.unpriced, 0);
+      a.eq(k.value, null); a.eq(k.weight, null); a.eq(k.unconverted, true); a.eq(k.currency, "JPY"); a.eq(allocation(n.rows, 0).map(x => x.label).join(), "AAPL");
+    }
+    a.eq(convertTxs(txs, s => s === "7203.T" ? null : 1).map(x => x.id).join(), "b", "no rate: its transactions are left out");
+    a.eq(portfolioView(book, s => ({ price: figs[s].price }), {}).summary.unconverted, 0, "no currency given: the base");
+    a.near(portfolioView(buildBook([txs[0]]), () => ({ price: 110, currency: "USD" }), { baseCurrency: "EUR", fxOf: () => 0.9 }).summary.value, 990, 1e-9);
+  });
+
+  t.test("portfolio CSV: a price, fee or amount that cannot be read, no price at all and a day to come are reasons to skip; 0 is a price; a dividend taken back is below 0", a => {
+    const head = "Date,Action,Symbol,Quantity,Price,Fees,Amount\n";
+    const read = (line, o) => { const rows = parseCsv(head + line + "\n"); return mapRows(rows, guessMapping(rows[0]), { account: "a1", today: "2026-11-22", ...o })[0]; };
+    a.eq(read("01/05/2026,Buy,AAPL,10,,0,").error, "No price"); a.eq(read("01/05/2026,Sell,AAPL,10,--,0,-").error, "No price");
+    a.eq(read("01/05/2026,Buy,AAPL,10,market,0,").error, "Price not read: market"); a.eq(read("01/05/2026,Buy,AAPL,10,150,n/a,").error, "Fees not read: n/a");
+    a.eq(read("01/05/2026,Buy,AAPL,ten,150,0,").error, "Quantity not read: ten"); a.eq(read("01/05/2026,Buy,AAPL,10,,0,pending").error, "Amount not read: pending");
+    const free = read("01/05/2026,Buy,AAPL,10,0,,").tx; a.eq(free.price, 0, "shares received"); a.eq(free.fees, 0);
+    a.eq(read("01/05/2026,Buy,AAPL,10,,1,-1501").tx.price, 150, "from the amount");
+    a.eq(read("11/23/2026,Buy,AAPL,10,150,0,").error, "Date: not after today"); a.eq(read("1/2/35,Buy,AAPL,10,150,0,").error, "Date: not after today");
+    a.eq(read("11/22/2026,Buy,AAPL,10,150,0,").tx.date, "2026-11-22"); a.eq(read("1/2/85,Buy,AAPL,10,150,0,").tx.date, "1985-01-02", "not 2085");
+    a.eq(read("01/02/2999,Buy,AAPL,10,150,0,", { today: undefined }).tx, null, "today when not told");
+    // reversals: the same amount back, with its tax, by amount or per share
+    const div = (...l) => l.map(x => read(x).tx).reduce((s, x) => s + cashOf(x), 0);
+    a.eq(div("05/16/2026,Dividend,KO,,,,2.50"), 2.5); a.eq(div("05/16/2026,Dividend,KO,,,,2.50", "05/17/2026,Dividend,KO,,,,-2.50"), 0, "was 5.00");
+    a.near(div("05/16/2026,Dividend,KO,,,0.38,2.50", "05/17/2026,Dividend,KO,,,0.38,(2.50)"), 0, 1e-12);
+    a.near(div("05/16/2026,Dividend,KO,10,0.25,0.38,2.50", "05/17/2026,Dividend,KO,10,0.25,0.38,-2.50"), 0, 1e-12);
+    a.near(div("05/16/2026,Dividend,KO,10,0.25,,", "05/17/2026,Dividend,KO,-10,0.25,,"), 0, 1e-12);
+    const b = buildBook([T("v", "2026-05-16", "dividend", "KO", 0, 2.5), T("r", "2026-05-17", "dividend", "KO", 0, -2.5)]);
+    a.eq(b.cash, 0); a.eq(b.dividends.map(d => d.amount).join(), "2.5,-2.5"); a.eq(txErrors(T("r", "2026-05-17", "dividend", "KO", 0, -2.5)).length, 0);
   });
 
   t.test("item 28 transactions: validation, normal form, ids", a => {

@@ -456,4 +456,181 @@ export default t => {
     const dirCards = O.recommendStrategies(map, { primaryExpiry: e1, spot: 87.5, sentiment: "directional", nowTs: NOW_S });
     a.ok(dirCards.some(c => c.strategy.name === "Inverse Iron Butterfly" || c.strategy.name === "Inverse Iron Condor"), "directional includes Inverse Iron Butterfly / Condor");
   });
+
+  t.test("optlab American pricing: never under European or intrinsic, continuous and monotonic across the exercise boundary, IV round-trips", a => {
+    const K = 100, step = 0.5;
+    for(const [T, sig, r, q] of [[0.25, 0.20, 0.05, 0], [1, 0.30, 0.05, 0.03], [30 / 365, 0.40, 0.045, 0.08], [2, 0.15, 0.06, 0.01], [1, 0.05, 0.10, 0]]){
+      for(const kind of ["call", "put"]){
+        let prev = null;
+        for(let S = 60; S <= 180; S += step){
+          const at = `${kind} S=${S} T=${T} sig=${sig} r=${r} q=${q}`;
+          const p = M.bsPrice(S, K, T, r, q, sig, kind);
+          a.ok(p >= M.bsPrice(S, K, T, r, q, sig, kind, { american: false }) - 1e-9, `${at}: at least the European price`);
+          a.ok(p >= M.intrinsicValue(S, K, kind) - 1e-9, `${at}: at least intrinsic`);
+          const move = prev == null ? 0 : kind === "put" ? prev - p : p - prev;
+          a.ok(move >= -1e-6 && move <= step * 1.02, `${at}: no step the wrong way or larger than the underlying's (${move})`);
+          prev = p;
+          const d = M.bsGreeks(S, K, T, r, q, sig, kind).delta;
+          a.ok(kind === "put" ? d >= -1 && d <= 0 : d >= 0 && d <= 1, `${at}: delta ${d}`);
+          const iv = M.impliedVol(p, S, K, T, r, q, kind);
+          if(p > M.intrinsicValue(S, K, kind) + 1e-5 && iv != null) a.near(M.bsPrice(S, K, T, r, q, iv, kind), p, 1e-5, `${at}: IV reprices`);
+        }
+      }
+    }
+    // Here the exercise trigger sits at the strike itself: the price just past it used to drop to intrinsic (0)
+    a.ok(M.bsPrice(100, 100, 1, 0.10, 0, 0.05, "put") > 0.01, "low-volatility at-the-money put keeps its European value");
+  });
+
+  t.test("optlab theta: a one-day American put decays at the instantaneous rate, like the analytical call", a => {
+    const args = [100, 100, 1 / 365, 1e-4, 0, 0.30];
+    const am = M.bsGreeks(...args, "put").theta, eu = M.bsGreeks(...args, "put", { american: false }).theta;
+    a.near(am / eu, 1, 0.01, "put theta");
+    a.near(am / M.bsGreeks(...args, "call").theta, 1, 0.02, "put and call alike without rates to speak of");
+  });
+
+  t.test("optlab templates: strikes keep each template's order on any chain, or the template is refused", a => {
+    // Leg indexes from the lowest strike to the highest
+    const order = { "bull-call-spread": [0, 1], "bull-put-spread": [1, 0], "bear-put-spread": [1, 0], "bear-call-spread": [0, 1],
+      "iron-condor": [0, 1, 2, 3], "reverse-iron-condor": [0, 1, 2, 3], "jade-lizard": [0, 1, 2], "short-strangle": [0, 1], "long-strangle": [0, 1],
+      "risk-reversal": [0, 1], collar: [1, 2], pmcc: [0, 1], pmcp: [1, 0], "bull-call-ladder": [0, 1, 2], "call-ratio-backspread": [0, 1],
+      "put-ratio-backspread": [1, 0], "long-call-butterfly": [0, 1, 2], "long-put-butterfly": [0, 1, 2], "broken-wing-put-fly": [0, 1, 2] };
+    for(const iv of [0.06, 0.20, 0.90]){
+      const base = M.syntheticChain("SPY", 500, { nowMs: NOW_MS, iv }), [e1, , , e2] = base.expiries;
+      const map = new Map([e1, e2].map(expiry => [expiry, M.syntheticChain("SPY", 500, { nowMs: NOW_MS, iv, expiry, expiries: base.expiries })]));
+      for(const [id, idx] of Object.entries(order)){
+        const st = M.buildTemplate(id, map, { primaryExpiry: e1, farExpiry: e2, spot: 500 });
+        a.ok(st, `${id} built at IV ${iv}`);
+        const ks = idx.map(i => st.legs[i].strike);
+        a.ok(ks.every((k, i) => i === 0 || k > ks[i - 1]), `${id} at IV ${iv}: ${ks.join(" < ")}`);
+      }
+      // Without a later expiration a calendar would be a vertical or nothing
+      for(const tpl of M.STRATEGIES.filter(s => s.multiExpiry)){
+        a.eq(M.buildTemplate(tpl.id, map, { primaryExpiry: e2, farExpiry: e2, spot: 500 }), null, `${tpl.id} on the last expiration`);
+        const st = M.buildTemplate(tpl.id, map, { primaryExpiry: e1, spot: 500 });
+        a.ok(st.legs.some(l => l.expiry === e1) && st.legs.some(l => l.expiry === e2), `${tpl.id} spans both`);
+      }
+      const near = map.get(e1), thin = n => new Map([[e1, { ...near, rows: near.rows.slice(17, 17 + n) }]]);
+      a.eq(M.buildTemplate("iron-condor", thin(3), { primaryExpiry: e1, spot: 500 }), null, "three strikes make no condor");
+      a.eq(M.buildTemplate("bull-call-spread", thin(1), { primaryExpiry: e1, spot: 500 }), null, "one strike makes no vertical");
+      const [lo, hi] = M.buildTemplate("bull-call-spread", thin(2), { primaryExpiry: e1, spot: 500 }).legs;
+      a.ok(lo.side > 0 && hi.side < 0 && lo.strike < hi.strike, "two strikes make one the right way round");
+      a.eq(M.buildTemplate("long-straddle", thin(1), { primaryExpiry: e1, spot: 500 }).legs.length, 2);
+      a.eq(M.buildTemplate("long-call", thin(0), { primaryExpiry: e1, spot: 500 }), null, "no strikes");
+    }
+  });
+
+  t.test("optlab date axis: Now and Exp are always separate columns; days to expiry are the exchange's calendar days", a => {
+    const off = -5 * 3600, MON = Date.UTC(2026, 11, 28) / 1000;    // NOW_S is the Saturday before
+    const mon = M.buildDateAxis(NOW_S, MON, off);
+    a.eq(mon.map(c => c.sub).join(), "2d,Exp"); a.eq(mon[0].label, "Now"); a.eq(mon[0].isExp, false);
+    a.eq(mon[1].isExp, true); a.eq(mon[1].ts, M.expiryClose(MON, off));
+    a.eq(M.buildDateAxis(NOW_S, MON + 86400, off).map(c => c.sub).join(), "3d,1d,Exp");
+    const long = M.buildDateAxis(NOW_S, MON + 116 * 86400, off, 18);
+    a.eq(long.length, 18); a.ok(long.every((c, i) => i === 0 || c.ts > long[i - 1].ts), "in order, none twice");
+    // Monday 20:00 in New York: Tuesday's expiry is a day away, not 0DTE
+    const eve = (MON + 86400 + 3600) * 1000;
+    a.eq(M.dteLabel(MON + 86400, off, eve), "1d"); a.eq(M.dteLabel(MON, off, eve), "0d"); a.eq(M.dteLabel(MON - 86400, off, eve), "0d");
+    a.eq(M.groupExpiriesByMonth([MON, MON + 86400], off, eve)[0].days.map(d => d.dte).join(), "0,1");
+  });
+
+  t.test("optlab breakevens: a stretch at zero P&L gives its edges, no active legs give none", a => {
+    const expiry = M.upcomingFridays(NOW_MS, 3)[2];
+    const leg = (kind, side, strike, price, o = {}) => ({ id: kind + strike, kind, side, qty: 1, strike, expiry, price, iv: 0.3, ivOffset: 0, enabled: true, ...o });
+    const sum = legs => M.strategySummary({ legs, rate: 0.04, divYield: 0, commission: 0 }, { spot: 100, nowTs: NOW_S });
+    const rr = [leg("put", -1, 95, 2), leg("call", 1, 105, 2)], rrSum = sum(rr);
+    a.eq(rrSum.breakevens.join(), "95,105", "zero-cost risk reversal");
+    a.eq(M.formatBreakevenText({ legs: rr }, rrSum, 100), "Above 105.00 (+5.0%)");
+    a.near(rrSum.pop, 1 - M.logNormalCdf(105, 100, rrSum.T, 0.04, 0, 0.3), 1e-6, "zero is not a profit");
+    a.eq(sum([leg("call", 1, 100, 0)]).breakevens.join(), "100", "flat from zero up to the strike: one edge");
+    a.eq(sum([leg("call", 1, 100, 2), leg("call", -1, 100, 2)]).breakevens.length, 0, "nothing is ever made or lost");
+    a.eq(sum([]).breakevens.length, 0); a.eq(sum([leg("call", 1, 100, 2, { enabled: false })]).breakevens.length, 0);
+    const plain = sum([leg("call", 1, 100, 2.5)]).breakevens;
+    a.eq(plain.length, 1); a.near(plain[0], 102.5, 1e-3, "an ordinary crossing");
+  });
+
+  t.test("optlab optimizer: neutral widths follow volatility and time; an expiration that is not loaded gives nothing", a => {
+    const exps = M.syntheticChain("SPY", 500, { nowMs: NOW_MS }).expiries;
+    const width = (iv, expiry) => {
+      const map = new Map([[expiry, M.syntheticChain("SPY", 500, { nowMs: NOW_MS, iv, expiry, expiries: exps })]]);
+      const card = O.recommendStrategies(map, { primaryExpiry: expiry, spot: 500, sentiment: "neutral", nowTs: NOW_S, balance: 1 }).find(c => c.key === "short-strangle");
+      return card.strategy.legs[1].strike - card.strategy.legs[0].strike;
+    };
+    a.ok(width(0.80, exps[1]) > 1.5 * width(0.20, exps[1]), "wider at four times the volatility");
+    a.ok(width(0.30, exps[7]) > 1.5 * width(0.30, exps[1]), "wider with months to go");
+    const ch = M.syntheticChain("SPY", 500, { nowMs: NOW_MS, expiry: exps[1], expiries: exps }), map = new Map([[exps[1], ch]]);
+    const neutral = O.defaultSentimentTarget("neutral", 500, ch, { nowTs: NOW_S });
+    a.eq(neutral.expectedMove, 0); a.eq(neutral.targetPrice, 500); a.near(neutral.move, O.impliedMoveForChain(ch, { nowTs: NOW_S }).move, 1e-9);
+    a.eq(O.recommendStrategies(map, { primaryExpiry: exps[2], spot: 500, nowTs: NOW_S }).length, 0, "recommendations");
+    a.eq(O.optimizeStrategies(map, { primaryExpiry: exps[2], spot: 500, targetPrice: 520, nowTs: NOW_S }).length, 0, "scan");
+    a.ok(O.recommendStrategies(map, { spot: 500, nowTs: NOW_S }).every(c => c.strategy.legs.every(l => l.kind === "stock" || l.expiry === exps[1])), "none asked for: the nearest");
+  });
+
+  t.test("optlab simulated chains: usable at any price level", a => {
+    for(const spot of [0.00001234, 0.14, 1.2, 3, 87.5]){
+      const ch = M.syntheticChain("COIN", spot, { nowMs: NOW_MS, iv: 0.8 }), ks = ch.rows.map(r => r.strike), map = new Map([[ch.expiry, ch]]);
+      a.ok(ks.filter(k => k < spot).length >= 4 && ks.filter(k => k > spot).length >= 4, `${spot}: strikes on both sides (${ks.join()})`);
+      a.eq(new Set(ks).size, ks.length, `${spot}: strikes distinct`);
+      a.ok(ch.rows.every(r => M.contractAt(ch, r.strike, "call") === r.call), `${spot}: a strike finds its own contract`);
+      a.ok(ch.rows.every(r => r.call.ask > r.call.bid && r.call.bid > 0), `${spot}: quotes`);
+      const st = M.buildTemplate("long-call", map, { spot }), sum = M.strategySummary(st, { spot, nowTs: NOW_S });
+      a.ok(st.legs[0].price > 0, `${spot}: entry price`);
+      a.eq(sum.breakevens.length, 1, `${spot}: one breakeven`);
+      a.near(sum.breakevens[0], st.legs[0].strike + st.legs[0].price, spot * 1e-3, `${spot}: breakeven`);
+      const mat = M.buildMatrix(st, { spot, nowTs: NOW_S, rangePct: 0.03, rowCount: 41, colCount: 3, summary: sum });
+      a.eq(new Set(mat.prices).size, 41, `${spot}: heatmap price rows distinct`);
+      const curves = M.buildCurves(st, { spot, nowTs: NOW_S, samples: 20, summary: sum });
+      a.ok(curves.lo > 0 && curves.lo < spot && curves.hi > spot, `${spot}: curve range`);
+      a.ok(O.recommendStrategies(map, { spot, sentiment: "bullish", nowTs: NOW_S }).length > 0, `${spot}: recommendations`);
+      a.near(M.impliedVol(M.bsPrice(spot, spot * 1.05, 0.1, 0.04, 0, 0.5, "put"), spot, spot * 1.05, 0.1, 0.04, 0, "put"), 0.5, 1e-3, `${spot}: IV`);
+    }
+  });
+
+  t.test("optlab strikes in words keep their quarters; one quantity limit", a => {
+    const leg = (kind, side, strike) => ({ kind, side, qty: 1, strike, enabled: true });
+    a.eq([17.25, 17.75, 352.5, 75].map(k => M.fmtLegShort(leg("call", 1, k))).join(), "+1 17.25C,+1 17.75C,+1 352.5C,+1 75C");
+    a.eq(M.fmtLegsEnglish([leg("put", 1, 17.75), leg("put", -1, 22.25)]), "Buy 17.75P, Sell 22.25P");
+    a.eq(M.fmtLegsEnglish([leg("put", -1, 12.25)], { templateId: "cash-secured-put" }), "Sell 12.25P, Have cash to buy shares if assigned");
+    a.eq([0.055, 0.0000125, 0.5].map(M.strikeLabel).join(), "0.055,0.0000125,0.5");
+    a.eq(M.MAX_LEG_QTY, 10000);
+    a.eq(M.cleanLeg({ kind: "stock", side: 1, qty: 99999, price: 1 }).qty, M.MAX_LEG_QTY);
+  });
+
+  t.test("optlab collateral: the greater side plus the other's premium, longs offset shorts, Builder and Optimizer agree", a => {
+    const E = NOW_S + 30 * 86400, leg = (kind, side, strike, price, o = {}) => ({ kind, side, qty: 1, strike, expiry: E, price, enabled: true, ...o });
+    const sc = leg("call", -1, 100, 4), sp = leg("put", -1, 100, 3);
+    a.near(M.regTMargin([sc], 100), 2400, 1e-6, "short call: 20% of the price and its premium");
+    a.near(M.regTMargin([sc, sp], 100), 2700, 1e-6, "straddle: the call's 2400 and the put's premium");
+    a.near(M.regTMargin([leg("call", -1, 110, 1), leg("put", -1, 100, 6)], 100), 2700, 1e-6, "the put side is the greater");
+    a.near(M.regTMargin([sc, leg("call", 1, 105, 2)], 100), 500, 1e-6, "a spread needs its width");
+    a.near(M.regTMargin([sc, leg("call", 1, 105, 2, { expiry: E - 7 * 86400 })], 100), 2400, 1e-6, "a long that expires first is no cover");
+    a.near(M.regTMargin([sc, { kind: "stock", side: 1, qty: 100, price: 100 }], 100), 5000, 1e-6, "covered by shares");
+    a.near(M.regTMargin([sc, { ...sp, enabled: false }], 100), 2400, 1e-6, "an excluded leg does not count");
+
+    const ch = M.syntheticChain("SNDK", 87.5, { nowMs: NOW_MS, iv: 0.55 }), map = new Map([[ch.expiry, ch]]);
+    for(const s of O.SENTIMENTS){
+      const cards = O.recommendStrategies(map, { spot: 87.5, sentiment: s.id, nowTs: NOW_S });
+      for(const c of cards){
+        const built = M.strategySummary(M.cleanStrategy(c.strategy), { spot: 87.5, nowTs: NOW_S, evalTs: NOW_S });
+        a.near(built.collateral, c.riskAmount, 1e-6, `${s.id}/${c.key}: opened in the Builder`);
+      }
+      const short = cards.find(c => c.key === "short-put"), secured = cards.find(c => c.key === "cash-secured-put");
+      if(s.id === "bullish") a.ok(short && secured && secured.strategy.margin === undefined && short.strategy.margin === true, "a short put is held on margin, a secured one is not");
+    }
+  });
+
+  t.test("optlab parseLabChain: IV solved at a given reference time keeps a closed market's entries at ~$0 at Now", a => {
+    const expiry = M.upcomingFridays(NOW_MS, 3)[1], quoteAt = NOW_S - 18 * 3600, now = NOW_S + 86400;
+    const raw = { optionChain: { result: [{ underlyingSymbol: "AAPL", expirationDates: [expiry],
+      quote: { symbol: "AAPL", regularMarketPrice: 200, regularMarketTime: quoteAt, marketState: "CLOSED", gmtOffSetMilliseconds: -5 * 3600000 },
+      options: [{ expirationDate: expiry, calls: [{ strike: 200, bid: 9.8, ask: 10.2, lastPrice: 10, lastTradeDate: quoteAt, impliedVolatility: 0.42, contractSize: "REGULAR" }], puts: [] }] }] } };
+    const pnlAtNow = (o, at) => {
+      const ch = M.parseLabChain(raw, { r: 0.045, nowMs: now * 1000, ...o });
+      return M.evalStrategy(M.buildTemplate("long-call", new Map([[expiry, ch]]), { primaryExpiry: expiry, spot: 200, rate: 0.045 }), 200, at ?? ch.refTs, { r: 0.045, q: 0 }).pnl;
+    };
+    a.eq(M.parseLabChain(raw, { nowMs: now * 1000 }).refTs, quoteAt, "by default the quote's own time");
+    a.eq(M.parseLabChain(raw, { nowMs: now * 1000, refTime: now }).refTs, now);
+    a.ok(pnlAtNow({}, now) < -1, "solved at the quote and valued now: the days between show as a loss");
+    a.near(pnlAtNow({}), 0, 0.05, "valued at the chain's refTs");
+    a.near(pnlAtNow({ refTime: now }, now), 0, 0.05, "solved at now, valued at now");
+  });
 };

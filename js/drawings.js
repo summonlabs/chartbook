@@ -70,7 +70,7 @@
 import { toast, onDprChange } from "./dom.js";
 import { frameCoalescer, trailing } from "./frames.js";
 import { fmtPrice, pricePrec } from "./format.js";
-import { toLocalEpoch, projectAnchor, rollsWeekend, dateStr, tzOffsetAt, IV_SECONDS } from "./time.js";
+import { toLocalEpoch, projectAnchor, rollsWeekend, dateStr, tzOffsetAt, offsetFnFor, IV_SECONDS } from "./time.js";
 import { fixLegacyDrawings, visibleOn, nextId, idNum, drawSeqOf, highestIdNum, DRAW_COLOR, cleanDrawnOn } from "./drawing-store.js";
 import { inkOf, widthOf, dashOf, anchorIndex, indexTime, createHistory, diffLists, applyOps,
          drawingWords, duplicateOf, sessionHours, KINDS, isKind, pointsOf, fieldsOf, channelDp, snapToBar, magnetFor, dayShapeOf, shapeDays } from "./drawing-model.js";
@@ -111,6 +111,7 @@ const my = inst => inst.layer(LAYER, () => {
     mid: null,                                // local: a middle press on a drawing ({id, pointerId, x0, y0}): a click deletes it
     typeShown: new Map(),                     // item 35: type -> how many of them show on this chart
     timesFor: null, timesLen: -1, times: [],  // the bar times of the loaded candles (rebuilt when the array changes)
+    stampsFor: null, stampsLen: -1, stamps: [],   // local: a tick chart's: its trades' moments (tickStamps)
     paneW: null, paneH: null,                 // the main pane's size (ResizeObserver), null until observed
     cssW: -1, cssH: -1, bitDpr: -1,           // what the canvas is sized for
     painted: false,                           // the canvas holds something
@@ -254,6 +255,47 @@ function barTimes(inst){
   if(cs !== L.timesFor || cs.length !== L.timesLen){ L.timesFor = cs; L.timesLen = cs.length; L.times = cs.map(c => c.time); }
   return L.times;
 }
+/* Local: a tick chart's bar times are its trades' numbers (1, 2, 3 ...: candles.js), which mean nothing on another interval
+   and move when older trades go. An anchor is stored there as everywhere, as exchange-local epoch seconds, here with the
+   trade's milliseconds: read off the bars' own moments (bar.ts) and put back on them by those. */
+const onTicks = inst => inst.model.interval === "tick";
+/** The exchange-local moments of a tick chart's bars (rebuilt when the array changes, as barTimes). */
+function tickStamps(inst){
+  const L = my(inst), cs = inst.model.candles;
+  if(cs !== L.stampsFor || cs.length !== L.stampsLen){
+    const off = offsetFnFor(inst.model.meta, cs.length ? [cs[0].ts, cs[cs.length - 1].ts] : []);
+    L.stampsFor = cs; L.stampsLen = cs.length; L.stamps = cs.map(c => c.ts + off(c.ts));
+  }
+  return L.stamps;
+}
+/** The time to store for the bar at chart time `bar` on chart `inst`, or null. */
+function barAnchor(inst, bar){
+  if(!onTicks(inst)) return toLocalEpoch(bar);
+  if(!Number.isFinite(bar)) return null;
+  const times = barTimes(inst);
+  let i = bar - times[0];                                  // (numbered one after another)
+  if(times[i] !== bar) i = times.indexOf(bar);
+  return i < 0 ? null : tickStamps(inst)[i];
+}
+/** The index of the trade at stored time `t` among moments `s` (the first of that very moment, else the last one before
+    it), or null before the first or after the last. */
+function tickAt(s, t){
+  let lo = 0, hi = s.length;
+  while(lo < hi){ const m = (lo + hi) >> 1; if(s[m] < t) lo = m + 1; else hi = m; }
+  return lo < s.length && s[lo] === t ? lo : lo === 0 || lo === s.length ? null : lo - 1;
+}
+/** Seconds from one trade to the next on moments `s`, on average: what a place beyond the loaded trades counts. */
+const tickPace = s => (s.length > 1 ? (s[s.length - 1] - s[0]) / (s.length - 1) : 0) || 1;
+/** Drawing (or patch) `d` with a time given as a tick chart's bar number (js/position-tool.js takes its box's edges from
+    viewTimes) as the moment to store; any other `d` as it is. */
+function storedTimes(inst, d){
+  if(!d || !onTicks(inst) || !viewReady(inst)) return d;
+  const times = barTimes(inst), out = { ...d };
+  for(const k of ["t", "t1", "t2"]) if(out[k] >= times[0] && out[k] <= times[times.length - 1]) out[k] = barAnchor(inst, out[k]) ?? out[k];
+  return out;
+}
+/** How the bars on chart `inst` fill a day (drawing-model.js dayShapeOf); null on a tick chart (no grid), as for D / W / M. */
+const shapeOn = inst => onTicks(inst) ? null : dayShapeOf(barTimes(inst), inst.model.interval, dayHours(inst), calendarOf(inst));
 // a model's candles belong to its interval/symbol only once the load finished (loadedSeq); while a
 // load is in flight, or after one failed, they are the previous view's bars: project nothing.
 const viewReady = inst => inst.model.loadedSeq === inst.model.loadSeq;
@@ -283,9 +325,11 @@ function calendarOf(inst){
     A1: the alert's, calendarOf; it says which days have bars, the early closes and a future's trade dates) and its
     day's hours. */
 const projOpts = inst => ({ rollWeekend: rollsWeekend(inst.model.meta), cal: calendarOf(inst), session: dayHours(inst) });
-const project = (inst, t) => viewReady(inst)
-  ? projectAnchor(t, barTimes(inst), inst.model.interval, { rollWeekend: rollsWeekend(inst.model.meta) })
-  : null;
+function project(inst, t){
+  if(!viewReady(inst)) return null;
+  if(onTicks(inst)){ const i = Number.isFinite(t) ? tickAt(tickStamps(inst), t) : null; return i == null ? null : barTimes(inst)[i]; }
+  return projectAnchor(t, barTimes(inst), inst.model.interval, { rollWeekend: rollsWeekend(inst.model.meta) });
+}
 /** Item 35: the bar (chart time) a stored anchor falls on in chart `inst`'s view on screen, or null; the bars'
     times (ascending; empty while the bars are not this view's). */
 export const projectBar = (inst, t) => project(inst, t);
@@ -303,12 +347,23 @@ export const storedPrice = (inst, barTime, shown) => shown / (barTime == null ? 
     (no bars of this view). */
 export function anchorLogical(inst, t){
   if(!viewReady(inst)) return null;
+  if(onTicks(inst)){
+    const s = tickStamps(inst), n = s.length;
+    if(!n || !Number.isFinite(t)) return null;
+    return tickAt(s, t) ?? (t < s[0] ? (t - s[0]) / tickPace(s) : n - 1 + (t - s[n - 1]) / tickPace(s));
+  }
   return anchorIndex(t, barTimes(inst), inst.model.interval, projOpts(inst));
+}
+/** The time to store for logical index `k` (whole) on chart `inst`: anchorLogical's inverse, or null. */
+function timeAtIndex(inst, k){
+  if(!onTicks(inst)) return indexTime(k, barTimes(inst), inst.model.interval, projOpts(inst));
+  const s = tickStamps(inst), n = s.length;
+  return !n ? null : k < 0 ? s[0] + k * tickPace(s) : k < n ? s[k] : s[n - 1] + (k - (n - 1)) * tickPace(s);
 }
 /** The dividend factor an anchor off the loaded bars is drawn with: the nearest end bar's. */
 function edgeFactor(inst, t){
   const times = barTimes(inst); if(!times.length) return 1;
-  const first = toLocalEpoch(times[0]);
+  const first = barAnchor(inst, times[0]);
   return (t < first ? inst.view.factorAt(times[0]) : inst.view.factorAt(times[times.length - 1])) || 1;
 }
 /** Where stored anchor (t, price as traded) is on chart `inst`'s pane: {x, y, bar (chart time, null off the bars), f
@@ -339,7 +394,7 @@ const ON_KINDS = new Set(["trend", "ray", "extended", "hray"]);
 /** Drawing `d`'s drawnOn on chart `inst` now, or undefined (not such a line, an interval it cannot name). */
 export function drawnOnFor(inst, d){
   if(!d || !ON_KINDS.has(d.type) || !viewReady(inst)) return undefined;
-  const iv = inst.model.interval, on = { iv }, sh = dayShapeOf(barTimes(inst), iv, dayHours(inst), calendarOf(inst));   // final audit A3 fix round 1: one season's day
+  const iv = inst.model.interval, on = { iv }, sh = shapeOn(inst);   // final audit A3 fix round 1: one season's day
   if(sh){ on.open = sh.open; on.slots = sh.slots; if(sh.len) on.len = sh.len; if(sh.grid) on.grid = sh.grid; }
   if(inst.view.scaleInfo?.()?.mode === "log") on.log = true;
   Object.assign(on, factorsFor(inst, d));
@@ -372,7 +427,7 @@ function factorsFor(inst, d){
     is on the loaded bars; null when it cannot be told (such an anchor without that day: the line is left as it is). */
 function factorsNow(inst, d, on){
   const out = {}, ts = d.type === "hray" ? [d.t] : [d.t1, d.t2], times = barTimes(inst);
-  const last = times.length ? toLocalEpoch(times[times.length - 1]) : null;
+  const last = times.length ? barAnchor(inst, times[times.length - 1]) : null;
   let g;
   for(let k = 0; k < ts.length; k++){
     const t = ts[k];
@@ -391,10 +446,11 @@ function factorsNow(inst, d, on){
   if(fd) out.fd = fd;
   return out;
 }
-/** Fix round 2: stored anchor `t` lies within loaded bars `times` (from the first bar's time to the last one's). */
-function onLoaded(times, t){
+/** Fix round 2: stored anchor `t` lies within chart `inst`'s loaded bars (from the first bar's time to the last one's). */
+function onLoaded(inst, t){
+  const times = barTimes(inst);
   if(!Number.isFinite(t) || !times.length) return false;
-  const a = toLocalEpoch(times[0]), b = toLocalEpoch(times[times.length - 1]);
+  const a = barAnchor(inst, times[0]), b = barAnchor(inst, times[times.length - 1]);
   return a != null && b != null && t >= a && t <= b;
 }
 /** The dividend factor chart `inst` draws day `fd` ("YYYY-MM-DD") with now (its bar on or before that day's), or null
@@ -428,7 +484,7 @@ export function refreshDrawnOn(inst){
   if(!Array.isArray(list) || !list.length) return false;
   const iv = inst.model.interval, times = barTimes(inst), step = IV_SECONDS[iv];
   const cal = calendarOf(inst);
-  const sh = step ? dayShapeOf(times, iv, dayHours(inst), cal) : null, days = sh ? shapeDays(times, iv, dayHours(inst), cal) : 0;
+  const sh = step ? shapeOn(inst) : null, days = sh ? shapeDays(times, iv, dayHours(inst), cal) : 0;
   // fix round 1: the old day widened to the meta's extended hours (to 20:00: 960 1m bars) is replaced from one full day
   // too (a 1m chart's 2 days hold one at most)
   // fix round 2: or any day so stored (no len, no grid: never measured on a full day) that ends half an hour or more
@@ -456,7 +512,7 @@ export function refreshDrawnOn(inst){
     // (c) fix round 2: a two-point line's bars between its anchors (drawnOn.n), when both are on these bars and this
     // chart counts the same kind of day (a line saved before n existed takes one; one drawn past the last bar then,
     // across bars Yahoo left out, the bars it has now)
-    if(d.type !== "hray" && (sh ? sh.open === on.open : on.slots == null) && onLoaded(times, d.t1) && onLoaded(times, d.t2)){
+    if(d.type !== "hray" && (sh ? sh.open === on.open : on.slots == null) && onLoaded(inst, d.t1) && onLoaded(inst, d.t2)){
       const n = barsBetweenAnchors(inst, d);
       if(n != null && !(Number.isFinite(on.n) && Math.abs(n - on.n) < 0.5)) next = { ...(next || on), n };
     }
@@ -475,11 +531,11 @@ export function lineOnBars(sym, d){
   if(!on || !Number.isFinite(d.t1) || !Number.isFinite(d.t2)) return null;
   for(const inst of chartsShowing(sym)){
     if(inst.model.interval !== on.iv || !viewReady(inst)) continue;
-    const times = barTimes(inst), sh = dayShapeOf(times, on.iv, dayHours(inst), calendarOf(inst));
+    const times = barTimes(inst), sh = shapeOn(inst);
     // the same kind of day (its first bar's time: the extended hours' 04:00 or the session's open); how many bars a day
     // it holds may differ with the days loaded, which only the clock past the last bar reads
     if(!times.length || (sh ? sh.open !== on.open : on.slots != null)) continue;
-    const i1 = anchorLogical(inst, d.t1), i2 = anchorLogical(inst, d.t2), tLast = toLocalEpoch(times[times.length - 1]);
+    const i1 = anchorLogical(inst, d.t1), i2 = anchorLogical(inst, d.t2), tLast = barAnchor(inst, times[times.length - 1]);
     if(i1 != null && i2 != null && tLast != null) return { i1, i2, iLast: times.length - 1, tLast };
   }
   return null;
@@ -490,20 +546,20 @@ export function lineOnBars(sym, d){
 export function timeAtX(inst, x){
   if(!viewReady(inst)) return null;
   const view = inst.view, bar = view.xToTime(x);
-  if(bar != null){ const t = toLocalEpoch(bar); if(t != null) return { t, bar, f: view.factorAt(bar) || 1 }; }
+  if(bar != null){ const t = barAnchor(inst, bar); if(t != null) return { t, bar, f: view.factorAt(bar) || 1 }; }
   const i = typeof view.xToIndex === "function" ? view.xToIndex(x) : null;
   const times = barTimes(inst);
   if(i == null || !times.length) return null;
   const k = Math.round(i);
-  if(k >= 0 && k < times.length) return { t: toLocalEpoch(times[k]), bar: times[k], f: view.factorAt(times[k]) || 1 };
-  const t = indexTime(k, times, inst.model.interval, projOpts(inst));
+  if(k >= 0 && k < times.length) return { t: barAnchor(inst, times[k]), bar: times[k], f: view.factorAt(times[k]) || 1 };
+  const t = timeAtIndex(inst, k);
   return t == null ? null : { t, bar: null, f: edgeFactor(inst, t) };
 }
 /** The stored time `k` bars after anchor `t` on chart `inst` (k < 0: before), or null. */
 export function shiftAnchor(inst, t, k){
   const i = anchorLogical(inst, t);
   if(i == null) return null;
-  return k ? indexTime(Math.round(i) + k, barTimes(inst), inst.model.interval, projOpts(inst)) : t;
+  return k ? timeAtIndex(inst, Math.round(i) + k) : t;
 }
 /** px between two bars on chart `inst`, or null. */
 export function barSpacing(inst){
@@ -618,7 +674,7 @@ function crossPoint(inst, cp){
   if(!cp || !cp.point) return null;
   const view = inst.view, snap = magnetNow(inst, null);
   let a = null;
-  if(cp.time != null){ const t = toLocalEpoch(cp.time); if(t != null) a = { t, bar: cp.time, f: view.factorAt(cp.time) || 1 }; }
+  if(cp.time != null){ const t = barAnchor(inst, cp.time); if(t != null) a = { t, bar: cp.time, f: view.factorAt(cp.time) || 1 }; }
   if(!a) a = timeAtX(inst, cp.point.x);
   if(!a) return null;
   let P = view.yToPrice(cp.point.y);
@@ -952,8 +1008,8 @@ function undoEntry(e){
 /* ---------------- changes (each one action of the history) ---------------- */
 /** Add a drawing to chart `inst`'s symbol: saved, not redrawn. -> its id. */
 export function addDrawing(inst, d){
-  const id = freshId(), cell = cellOf(inst);
-  const n = cell ? { id, ...d, cell } : { id, ...d };
+  const id = freshId(), cell = cellOf(inst), own = storedTimes(inst, d);
+  const n = cell ? { id, ...own, cell } : { id, ...own };
   change(inst.model.symbol, `drew ${drawingName(n, inst)}`, l => { l.push(n); });
   return id;
 }
@@ -964,8 +1020,8 @@ export const drawingById = (inst, id) => symbolDrawings(inst).find(d => d && d.i
 export function updateDrawing(inst, id, patch, opts = {}){
   const list = symbolDrawings(inst), i = list.findIndex(d => d && d.id === id);
   if(i < 0) return false;
-  const label = opts.label || `changed ${drawingName(list[i], inst)}`;
-  change(inst.model.symbol, label, l => { const k = l.findIndex(d => d && d.id === id); if(k >= 0) l[k] = cleanPatch({ ...l[k], ...patch }); });
+  const label = opts.label || `changed ${drawingName(list[i], inst)}`, own = storedTimes(inst, patch);
+  change(inst.model.symbol, label, l => { const k = l.findIndex(d => d && d.id === id); if(k >= 0) l[k] = cleanPatch({ ...l[k], ...own }); });
   return true;
 }
 /** A patch's `undefined` fields are taken away (a style back to its default). */
@@ -1606,7 +1662,7 @@ export function onChartClick(inst, p){
   const L = dropStale(inst), view = inst.view;
   const price = view.yToPrice(p.point.y);
   const barTime = p.time ?? view.xToTime(p.point.x);
-  const time = toLocalEpoch(barTime);
+  const time = barAnchor(inst, barTime);
   if(price==null) return;
   if(clickTools.has(tool)){                           // item 34: one click on a bar, then the tool is put down
     const spec = clickTools.get(tool), id = tool;

@@ -38,6 +38,7 @@ import { axisText } from "../js/price-lines.js";
 import { pal, APP_CSS, TOKENS_CSS } from "./css-tokens.js";            // item 42: the palettes of css/tokens.css; #41 fix round 1: the stylesheets
 import { THEME_IDS, SCHEME_IDS } from "../js/theme.js";
 import { mergeLive } from "../js/candles.js";
+import { MAX_SUBMIN_BARS, SUBMIN_TRIM, subminExcess, rangeAfterTrim } from "../js/stream-model.js";
 import { smaOf, emaOf, bbOf, vwapOf, rsiOf, macdOf } from "../js/indicators.js";
 
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -1023,6 +1024,36 @@ export default function(t){
     const before2 = cs0()[2].data;
     v.tickBars([t4]);
     assert.ok(cs0()[2].data !== before2, "model.candles replaced behind the view's back: full recompute");
+  });
+
+  t.test("local: 1s bars past the limit: the oldest go in one batch through setData, and bars, series points and trackers stay as many, the same bars in view", assert => {
+    const T = 1794000000, n = MAX_SUBMIN_BARS - 1;
+    const B = i => ({ time: T + i, ts: T + i, open: 100 + i % 7, high: 102 + i % 7, low: 99 + i % 7, close: 101 + i % 7, volume: 5 });
+    const { f, raf, m, v } = setup({ interval: "1s", candles: Array.from({ length: n }, (_, i) => B(i)),
+                                     ind: { vol: true, sma20: true, rsi: true, events: false } });
+    v.setData({ prec: 2, range: { from: n - 100, to: n + 3 } }); raf.flush();
+    const series = f.charts.flatMap(c => c.series);
+    const same = label => {
+      assert.ok(series.every(s => s.data.length === m.candles.length || s.data.length === m.candles.length - 19), `${label}: a point per bar (SMA 20: from its 20th): ${series.map(s => s.data.length)}`);
+      for(const [k, tr] of Object.entries(v.trackers())) assert.eq(tr.count, m.candles.length, `${label}: tracker ${k}`);
+    };
+    let sets = 0;
+    for(let i = n; i < n + SUBMIN_TRIM + 2; i++){              // (up to the limit again)
+      const before = v.visibleLogicalRange();
+      v.tickBars(mergeLive(m.candles, [B(i)]));
+      const drop = subminExcess(m.candles.length);           // (loader.js trimSubmin)
+      if(drop){
+        sets++;
+        const range = rangeAfterTrim(v.visibleLogicalRange(), drop);
+        m.candles = m.candles.slice(drop);
+        v.setData({ prec: 2, resetScale: false, range }); raf.flush();
+        assert.eq(clone(v.visibleLogicalRange()).from, before.from - drop, "the same first bar in view");
+      }
+      same(`bar ${i}`);
+    }
+    assert.eq(sets, 1, "one setData for the batch"); assert.eq(m.candles[m.candles.length - 1].time, T + n + SUBMIN_TRIM + 1);
+    const want = smaOf(m.candles, 20), got = v.indCache().sma20;
+    assert.eq(got.length, want.length); assert.near(got[got.length - 1].value, want[want.length - 1].value, 1e-9);
   });
 
   t.test("item 49 / 16: a new bar re-places the markers (an earnings date it now holds gets its E); a changed last bar, or a new bar that changes nothing, sets none", assert => {

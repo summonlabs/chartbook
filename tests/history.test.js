@@ -4,8 +4,9 @@
 import { INITIAL_SPAN, SPANS, HISTORY_DAYS, MIN_BARS, MAX_WINDOW, spanDays, rangeDays, barDays, canShow, rangeInterval, maxWindowDays,
          loadSpan, spanWindow, addMonths, windowStart, windowCovered, windowStartTs, rangeLogical, shownWindow, keepableWindow, keptLogical,
          windowBack, earliestTs, chunkWindow, atDataStart, monthlyCut, wantsOlder, prependBars, withHistory, mergeEvents, dateTarget, dateTargetTs, centreOn,
-         EARLIEST_TS, BACKFILL_BARS, priceRatio, scalePrices, scaleDividends, joinHistory, addedEvents, zoomOf, zoomLogical }
+         EARLIEST_TS, BACKFILL_BARS, priceRatio, scalePrices, scaleDividends, joinHistory, addedEvents, zoomOf, zoomLogical, mergeTicks, keepShown }
   from "../js/history-model.js";
+import { revalidateStep } from "../js/switching.js";
 import { parseCandles, fillBucket, refill, fillFor, firstWeekday } from "../js/candles.js";
 import { RANGES, IV_DEFAULT_RANGE } from "../js/state.js";
 
@@ -36,6 +37,47 @@ function fiveMin(days){
 }
 
 export default function(t){
+  t.test("local: two answers of a tick chart meet by their trades (id, moment), never by the bars' numbers: later trades are numbered on, earlier ones take their place, a quote's price counts only when it is later", a => {
+    const T = 1797300000, B = (time, s, close, tid) => ({ time, ts: T + s, open: close, high: close, low: close, close, volume: 1, ...(tid == null ? {} : { tid }) });
+    const held = [B(1, 0, 10, 1), B(2, 1, 11, 2), B(3, 2, 12, 3), B(4, 3, 13, 4), B(5, 4, 14, 5)];
+    const show = bs => bs.map(b => `${b.time}:${b.tid ?? "-"}:${b.close}`).join(" ");
+    const keep = fresh => keepShown(held, {}, null, fresh, null, { meta: {} }, "tick").cs;
+    // the server's next answer numbers its own trades 1, 2, 3 again: 5, 6 and 7
+    const next = keep([B(1, 4, 14, 5), B(2, 5, 15, 6), B(3, 5, 15, 7)]);
+    a.eq(show(next), "1:1:10 2:2:11 3:3:12 4:4:13 5:5:14 6:6:15 7:7:15");
+    a.eq(json(revalidateStep(held, next)), json({ kind: "tail", from: 5 }), "drawn by appending");
+    a.ok(keep([B(1, 3, 13, 4), B(2, 4, 14, 5)]) === held, "nothing new: the bars held");
+    a.eq(show(keep([B(1, 1.5, 11.5, 9), B(2, 2, 12, 3)])), "1:1:10 2:2:11 3:9:11.5 4:3:12 5:4:13 6:5:14", "a trade that was missed");
+    a.eq(show(keep([B(1, 4, 99)])), show(held), "a quote's price of the last trade's second");
+    a.eq(show(keep([B(1, 9, 99)])).split(" ").pop(), "6:-:99", "a later one");
+    a.eq(show(mergeTicks([], held)), show(held)); a.eq(mergeTicks(held, []).length, 0);
+    a.eq(held.map(b => b.time).join(), "1,2,3,4,5", "the bars held are not changed");
+    // bars whose oldest went (the 3,000 limit) keep their numbers
+    a.eq(show(keepShown(held.slice(2), {}, null, [B(1, 5, 15, 6)], null, { meta: {} }, "tick").cs), "3:3:12 4:4:13 5:5:14 6:6:15");
+  });
+  t.test("local: last-view.js: a view not written yet brings a waiting two-minute write forward; the same view again never puts it off", async a => {
+    if(!globalThis.process?.versions?.node) return;                 // (its source with its imports stubbed: it reaches the whole app)
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../js/last-view.js", import.meta.url), "utf8").replace(/^import .*$/gm, "");
+    const env = { now: 1e12, timers: [], puts: [], shown: "A" };
+    globalThis.__lastView = {
+      storeHeaders: {}, accessReady: Promise.resolve(), seedRecord(){}, seedOf: e => e && { key: e.key, rec: {} }, onHistoryCleared(){}, seedWatch(){},
+      watchSnapshot: () => ({}), forEachChart: fn => fn({}), shownEntry: () => ({ key: env.shown }), document: { hidden: false },
+      Date: { now: () => env.now }, setTimeout: (f, ms) => { const id = { at: env.now + ms, f }; env.timers.push(id); return id; },
+      clearTimeout: id => { env.timers = env.timers.filter(x => x !== id); }, fetch: async (url, o) => { env.puts.push(o.body); return { ok: true, status: 200 }; } };
+    try{
+      const V = await import("data:text/javascript," + encodeURIComponent(`const { ${Object.keys(globalThis.__lastView).join(", ")} } = globalThis.__lastView;\n${src}`));
+      const due = () => env.timers.map(x => x.at - env.now).join();
+      const fire = () => { const x = env.timers.shift(); env.now = x.at; x.f(); };
+      V.lastViewChanged({ key: "A" }); a.eq(due(), String(V.SAVE_SOON_MS), "the first view");
+      fire(); a.eq(due(), "");
+      env.now += 1000; V.lastViewChanged({ key: "A" }); a.eq(due(), String(V.SAVE_EVERY_MS - 1000), "written already: in two minutes");
+      env.now += 5000; env.shown = "B"; V.lastViewChanged({ key: "B" }); a.eq(due(), String(V.SAVE_SOON_MS), "another view: soon, one write");
+      env.now += 500; V.lastViewChanged({ key: "B" }); V.lastViewChanged({ key: "A" }); a.eq(due(), String(V.SAVE_SOON_MS - 500), "not put off");
+      fire(); await new Promise(r => setTimeout(r, 0));
+      a.eq(env.puts.length, 2); a.eq(Object.keys(JSON.parse(env.puts[1]).charts).join(), "B");
+    }finally{ delete globalThis.__lastView; }
+  });
   t.test("local: zoomOf / zoomLogical: another symbol keeps the bar count and the room on the right; a window in the past stays at its date, or comes to the latest bar where the data starts later; perps have no intraday limit", a => {
     const bars = (n, t0) => Array.from({ length: n }, (_, i) => ({ ts: t0 + i * 60, time: t0 + i * 60 }));
     const A = bars(500, 0), B = bars(200, 18000), j = JSON.stringify;

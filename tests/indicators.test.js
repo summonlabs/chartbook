@@ -5,6 +5,7 @@
    rolling over for VWAP), compared after every tick to 1e-9, and a 10,000-bar case. */
 import { smaOf, emaArr, emaOf, bbOf, vwapOf, rsiOf, macdOf, atrOf, track, updateLast, TRACKED, volumeProfile, periodKey, WEEKS52_DAYS,
          periodLookup, vwapKeyOf, vwapSessionKey } from "../js/indicators.js";        // final audit A6
+import { annualFactor, autoPivotPeriod } from "../js/indicator-model.js";
 
 /** A seeded generator (mulberry32): the same walk on every run. */
 function seeded(seed){
@@ -64,6 +65,11 @@ const bars = closes => closes.map((c, i) => ({ time: day(i), open: c, high: c, l
 const times = (from, to) => { const out = []; for(let i = from; i <= to; i++) out.push(day(i)); return out; };
 
 export default function(t){
+  t.test("local: 1s and tick bars count as intraday: automatic pivots from the prior day, volatility annualised by the second", a => {
+    a.eq(["1s", "tick", "1m"].map(autoPivotPeriod).join(), "day,day,day");
+    a.near(annualFactor("1s", { instrumentType: "CRYPTOCURRENCY" }), Math.sqrt(365 * 86400), 1e-6);
+    a.near(annualFactor("tick", { instrumentType: "EQUITY" }), Math.sqrt(252 * 390 * 60), 1e-6);
+  });
   t.test("SMA 3 over 1..5 = 2, 3, 4 starting at the 3rd bar", a => {
     a.series(smaOf(bars([1, 2, 3, 4, 5]), 3), times(2, 4), [2, 3, 4]);
   });

@@ -61,7 +61,7 @@ import { announceSoon } from "./announce.js";
 import { syncChartEarnings } from "./chart-events.js";   // item 16: the earnings markers follow the bars on screen
 import { loadAnnouncement } from "./a11y-model.js";
 import { setStreamSink, streamFollow } from "./stream.js";                      // item 26: the Coinbase stream
-import { foldTicks, foldTrades1s, foldTradesTick, MAX_SUBMIN_BARS, holdTicks, heldOver, overlayBar, settleClosed } from "./stream-model.js";
+import { foldTicks, foldTrades1s, foldTradesTick, seedTids, subminExcess, rangeAfterTrim, holdTicks, heldOver, overlayBar, settleClosed } from "./stream-model.js";
 /** Item 27 fix round 2: the failures where no answer could come (loadFailKind): the local server is not running, or it
     could not reach Yahoo Finance. A saved copy shorter than the view's span is shown then. */
 const NO_FEED = new Set(["server", "upstream"]);
@@ -125,6 +125,7 @@ const my = inst => inst.layer(LAYER, () => ({
   lastUserLoadAt: -Infinity, // fix round 1: performance.now() when the previous user load began
   settler: createSettler(),  // fix round 1: the user load whose request is waiting to settle
   streamHeld: null,          // item 26: the newest Coinbase trade and the forming bar's range over a Yahoo answer
+  seen: null,                // local: the trades a 1s / tick chart holds by id ({meta, seed, ids}: seenTids)
   slowAt: -Infinity, slowTimer: null,   // item 26: the slower followers of the stream's ticks
   fredAsk: null,             // item 25: {symbol, base, to}: opened before it was known how often the series has a value
   dispose(){ this.settler.drop(); if(this.slowTimer != null){ clearTimeout(this.slowTimer); this.slowTimer = null; } },
@@ -573,7 +574,8 @@ function keepOlder(inst, view, cs, events, r = null){
   // row of the day that ended, a future's settled day under the evening's row) and after its last bar stay; a coin's new
   // day never opens with the day before's extremes (Yahoo's restamped row). Fix round 1: one pure helper with the
   // prefetch (history-model.js keepShown / keepAnswer): a live last bar folds into the forming bar on screen, and a bar
-  // on screen that was cut short when it was taken is not put back for a period that has ended since
+  // on screen that was cut short when it was taken is not put back for a period that has ended since. Local: a tick chart's
+  // two answers meet by their trades' ids and moments, never by the bars' numbers (history-model.js mergeTicks)
   return keepShown(m.candles, m.meta, L.shownEvents, cs, events, r, view.interval);
 }
 /** Put a cached copy of `view` on screen at once: the steps of a load's apply, with no request.
@@ -1540,16 +1542,15 @@ export function applyTicks(inst, sym, ticks, placed = null){
   const t0 = performance.now(), cs = m.candles, n0 = cs.length;
   const subMin = key.iv === "1s" || key.iv === "tick";
   const { bars, last } = key.iv === "tick"
-    ? foldTradesTick(cs[n0 - 1], ticks)
+    ? foldTradesTick(cs[n0 - 1], ticks, seenTids(inst))
     : key.iv === "1s"
-      ? foldTrades1s(cs[n0 - 1], ticks, m.meta)
+      ? foldTrades1s(cs[n0 - 1], ticks, m.meta, undefined, seenTids(inst))
       : foldTicks(cs[n0 - 1], ticks, key.iv, m.meta);
   if(!bars.length || !last) return false;
   // the header's price and its time (headerFigures: the newer of the meta's and the held quote's)
   m.meta.regularMarketPrice = last.price;
   m.meta.regularMarketTime = Math.floor(last.ts);
   const putOn = mergeLive(cs, bars);
-  if(subMin && cs.length > MAX_SUBMIN_BARS) cs.splice(0, cs.length - MAX_SUBMIN_BARS);
   // fix round 1: a bar the trades closed (the one before, and any they opened and closed in this batch) is not
   // Yahoo's own row of it yet: `live` until Yahoo's answer taken after its end replaced it (refreshLive,
   // stream-model.js settleClosed), so item 27's record never takes it for final meanwhile (bar-store-model.js formingFrom)
@@ -1558,11 +1559,34 @@ export function applyTicks(inst, sym, ticks, placed = null){
   }
   return ticked(inst, key, putOn, bars, last, placed, n0, t0);
 }
+/** Local: the ids of the trades on chart `inst`'s 1s or tick bars (stream-model.js seedTids), kept for the answer they
+    began with: a load brings another meta, a revalidated copy new `tickTids` on the meta it has (those are added). */
+function seenTids(inst){
+  const L = my(inst), m = inst.model, seed = m.meta.tickTids || null, was = L.seen;
+  if(was && was.meta === m.meta && was.seed === seed) return was.ids;
+  const ids = seedTids(m.candles, m.meta);
+  if(was && was.meta === m.meta) for(const id of was.ids) ids.add(id);
+  L.seen = { meta: m.meta, seed, ids };
+  return ids;
+}
+/** Local: a 1s or tick chart past MAX_SUBMIN_BARS loses its oldest bars, SUBMIN_TRIM below the limit at once. Its series
+    and its indicators' trackers hold a point per bar, so the bars left are set again (the chart's setData), with the same
+    ones in view; cut from under the chart they kept the points of the bars that were gone. */
+function trimSubmin(inst){
+  const m = inst.model, drop = subminExcess(m.candles.length);
+  if(!drop) return;
+  const range = rangeAfterTrim(inst.view.visibleLogicalRange(), drop), left = m.candles.slice(drop), last = left[left.length - 1];
+  left[0] = { ...left[0], prevClose: m.candles[drop - 1].close };         // (the legend's change of the first bar)
+  m.candles = left;
+  inst.view.setData({ prec: pricePrec(m.meta.regularMarketPrice ?? last.close, m.meta.priceHint), resetScale: false, range });
+  requestAnimationFrame(() => redrawDrawings(inst));
+}
 /** The end of a stream's tick, Coinbase's or Hyperliquid's: the merged bars `putOn` drawn, the figures that follow. */
 function ticked(inst, key, putOn, bars, last, placed, n0, t0){
   const L = my(inst), cs = inst.model.candles, active = isActive(inst);
   const subMin = key.iv === "1s" || key.iv === "tick";
   inst.view.tickBars(putOn);                                // update() on every series, indicator tails only
+  if(subMin) trimSubmin(inst);                              // (`cs`: the bars before it, the same last one)
   L.streamHeld = holdTicks(L.streamHeld, streamViewId(key), bars, last);
   if(typeof placed === "function") placed(last);
   renderLegend(inst, cs[cs.length - 1]);

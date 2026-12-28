@@ -36,7 +36,8 @@ export function isLanOrigin(loc = globalThis.location){
 let cachedKey = null;
 let pageId = Math.floor(Math.random() * 1e9) + 1;
 let activeLinePromise = null;
-let rawFetch = typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null;
+const pageFetch = typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null;
+let rawFetch = pageFetch;
 let linkListeners = new Set();
 let pairWrapEl = null;
 let pairCodeEl = null;
@@ -83,7 +84,11 @@ async function handshake(){
   const data = await r.json();
   const serverPub = hexToBytes(data?.open);
   if(!data?.id || !serverPub || serverPub.length !== 32) throw new Error("Invalid LAN handshake reply");
-  return deriveLine(secret, data.id, serverPub);
+  const line = deriveLine(secret, data.id, serverPub);
+  // The PC takes only small requests on a line until a linked device's key came over it: this one brings the key, so a
+  // large save that comes first on a new line is not refused (413).
+  try{ await sendOnce(line, "GET", "/api/health", {}, new Uint8Array()); }catch{ /* the request that wanted the line says it */ }
+  return line;
 }
 
 function normalizePath(url){
@@ -123,6 +128,12 @@ async function extractBodyBytes(body){
   if(typeof body === "string") return te.encode(body);
   if(typeof Blob !== "undefined" && body instanceof Blob) return new Uint8Array(await body.arrayBuffer());
   return te.encode(String(body));
+}
+
+/** Seconds the number is still good for: 0 is over, not unknown; 120 only when the PC did not say. */
+export function pairSeconds(left){
+  const n = Number(left);
+  return Number.isFinite(n) ? Math.max(0, n) : 120;
 }
 
 function tickPairLeft(){
@@ -166,7 +177,7 @@ function showPairOverlay(info){
     return;
   }
 
-  pairUntil = Date.now() + Math.max(0, Number(info.left) || 120) * 1000;
+  pairUntil = Date.now() + pairSeconds(info.left) * 1000;
   if(pairMode === "number" && pairCodeEl && pairCodeEl.isConnected){
     pairCodeEl.textContent = info.number || "—";
     tickPairLeft();
@@ -299,7 +310,9 @@ if(isLanOrigin() && rawFetch){
   };
 }
 
-export function resetLanForTests(){
+/** Tests: forget the line and the key; `fetchFn` stands in for the network until the next reset. */
+export function resetLanForTests(fetchFn = null){
+  rawFetch = fetchFn || pageFetch;
   cachedKey = null;
   activeLinePromise = null;
   clearInterval(pairTimer); pairTimer = null;

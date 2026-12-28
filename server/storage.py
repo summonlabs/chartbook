@@ -317,13 +317,21 @@ class UserDataStore:
         return time.strftime("%Y-%m-%d", time.localtime(self.clock()))
 
     # ---- reading ----
-    def _read_locked(self):
-        """(bytes | None, recovered backup name | None)."""
-        try:
-            with open(self.path, "rb") as f:
-                data = f.read()
-        except FileNotFoundError:
-            return None, None
+    def _read_locked(self, tries=5):
+        """(bytes | None, recovered backup name | None). Windows refuses to open a file another
+        program holds without sharing (antivirus, a backup): tried again as in read_json_file, then
+        StoreError 503 (the browser retries a 5xx later)."""
+        for attempt in range(tries):
+            try:
+                with open(self.path, "rb") as f:
+                    data = f.read()
+                break
+            except FileNotFoundError:
+                return None, None
+            except PermissionError:
+                if attempt == tries - 1:
+                    raise StoreError(503, "busy", "another program has userdata.json open; try again") from None
+                time.sleep(0.02 * (attempt + 1))
         try:
             obj = json.loads(data.decode("utf-8"))
             if not isinstance(obj, dict):

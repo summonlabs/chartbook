@@ -50,7 +50,8 @@ def aggregate(result, interval, lo=None, hi=None):
     meta = dict(result.get("meta") or {}, dataGranularity=interval)
     ts = result.get("timestamp") or []
     q = ((result.get("indicators") or {}).get("quote") or [{}])[0] or {}
-    cols = [q.get(k) or [None] * len(ts) for k in ("open", "high", "low", "close", "volume")]
+    # a column shorter than the times: its missing rows are empty ones
+    cols = [col + [None] * (len(ts) - len(col)) for col in (list(q.get(k) or []) for k in ("open", "high", "low", "close", "volume"))]
     bars = []
     for i, at in enumerate(slots(ts, step, _periods(meta))):
         if not bars or bars[-1][0] != at:

@@ -41,6 +41,7 @@
 import argparse
 import os
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -80,6 +81,21 @@ def build(port=PORT, root=HERE, http_kind=None, verbose=False, test_crumb=None, 
     app = App(client, root=root, verbose=verbose, test_crumb=test_crumb,
               userdata_dir=os.path.abspath(userdata) if userdata else None, **app_kwargs)
     return make_server(app, port=port, root=root)
+
+
+def start_lan(lan_mgr):
+    """Start LAN access on a thread of its own and print where it is. Finding this PC's address can
+    take 10 s (server/lan.py home_address): the app must answer meanwhile, or the launcher takes
+    the port for another program's."""
+    def run():
+        st = lan_mgr.start()
+        if st.get("running"):
+            print(f"LAN access enabled at {st['url']} (encrypted X25519 + ChaCha20-Poly1305)", flush=True)
+        elif st.get("error"):
+            print(f"LAN access waiting: {st['error']}", flush=True)
+    t = threading.Thread(target=run, name="chartdesk-lan-start", daemon=True)
+    t.start()
+    return t
 
 
 def main(argv=None):
@@ -122,12 +138,6 @@ def main(argv=None):
     if not test and not args.allow_test_dirs:
         lan_mgr = LanManager(httpd.app, HERE, args.port, Handler, ChartbookServer)
         httpd.lan_manager = lan_mgr
-        if lan_mgr.state.enabled:
-            st = lan_mgr.start()
-            if st.get("running"):
-                print(f"LAN access enabled at {st['url']} (encrypted X25519 + ChaCha20-Poly1305)", flush=True)
-            elif st.get("error"):
-                print(f"LAN access waiting: {st['error']}", flush=True)
     print(f"Chartbook running at {app_url(args.port)}  "
           f"(server {VERSION}, edition {httpd.app.edition}, HTTP client {httpd.app.client.name})",
           flush=True)
@@ -152,6 +162,8 @@ def main(argv=None):
     # local: the watchlists' perps' 1m candles are saved while the server runs (server/hlhistory.py)
     if not test and not args.allow_test_dirs:
         Recorder(httpd.app.hl, httpd.app.store.dir, log=httpd.app.vlog).start()
+    if lan_mgr is not None and lan_mgr.state.enabled:
+        start_lan(lan_mgr)                 # last: the lines above are printed and the port is served
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

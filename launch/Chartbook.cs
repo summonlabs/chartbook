@@ -52,14 +52,7 @@ static class ChartbookLauncher
 
         string data = Path.Combine(here, "userdata");
         bool attach = false;
-        var fwd = new List<string>();
-        for (int i = 0; i < args.Length; i++)
-        {
-            if (args[i] == "--attach") { attach = true; continue; }
-            fwd.Add(args[i]);
-            if (args[i] == "--userdata" && i + 1 < args.Length) { data = Path.GetFullPath(args[i + 1]); fwd.Add(args[++i]); }
-            else if (args[i] == "--port" && i + 1 < args.Length) { int.TryParse(args[i + 1], out port); fwd.Add(args[++i]); }
-        }
+        var fwd = ReadArgs(args, ref data, ref attach);
         placeFile = Path.Combine(data, "window.txt");
         titleFile = Path.Combine(data, "title.txt");
         dataFile = Path.Combine(data, "userdata.json");
@@ -101,6 +94,28 @@ static class ChartbookLauncher
         if (tray != null) tray.Dispose();
         if (asked != null) asked.Dispose();
         return 0;
+    }
+
+    /// The arguments for the launcher (all but --attach); --port and --userdata are read here too, written
+    /// "--port 8090" or "--port=8090" as launch.py takes them.
+    static List<string> ReadArgs(string[] args, ref string data, ref bool attach)
+    {
+        var fwd = new List<string>();
+        for (int i = 0; i < args.Length; i++)
+        {
+            string a = args[i];
+            if (a == "--attach") { attach = true; continue; }
+            fwd.Add(a);
+            int eq = a.IndexOf('=');
+            string name = eq > 0 ? a.Substring(0, eq) : a, value = eq > 0 ? a.Substring(eq + 1) : null;
+            if (name != "--userdata" && name != "--port") continue;
+            if (eq <= 0 && i + 1 < args.Length) { value = args[++i]; fwd.Add(value); }
+            if (string.IsNullOrEmpty(value)) continue;
+            int n;
+            if (name == "--userdata") data = Path.GetFullPath(value);
+            else if (int.TryParse(value, out n)) port = n;
+        }
+        return fwd;
     }
 
     /// Run the launcher (launch\\launch.py) with `options` before the arguments this exe was given.
@@ -312,9 +327,7 @@ static class ChartbookLauncher
         IntPtr ownerHwnd = IntPtr.Zero;
         bool visibleNow = false;
         int lastX, lastY, lastW, lastH;
-        int cachedTitleH, cachedFrameW, cachedFrameH;
-        uint cachedGeomDpi;
-        bool cachedZoomed;
+        IntPtr pageHwnd = IntPtr.Zero;      // the browser's page inside the window: its top is the title bar's bottom
         string lastTitle = "", prefix = "", accent = "", suffix = "";
         string theme = "ember-gold", scheme = "green-red";
         DateTime lastSettingsStamp = DateTime.MinValue, lastPrefsCheck = DateTime.MinValue;
@@ -327,7 +340,35 @@ static class ChartbookLauncher
         Font cachedFont;
         uint fontDpi = 0;
 
-        public void InvalidateGeometry() { cachedTitleH = 0; }
+        public void InvalidateGeometry() { pageHwnd = IntPtr.Zero; }
+
+        /// Height of the title bar from `titleTop` to the page. 0 when the page starts at the frame's top (full
+        /// screen: there is no title bar); the usual height when no page was found (`pageTop` null).
+        static int TitleHeight(int? pageTop, int frameTop, int titleTop, double scale)
+        {
+            if (pageTop == null) return frameTop + (int)Math.Round(30 * scale) - titleTop;
+            return pageTop.Value <= frameTop + 1 ? 0 : pageTop.Value - titleTop;
+        }
+
+        /// The page's top now. Looked at every time (full screen can have the same frame as a maximised window),
+        /// searched for only when the page known so far is gone.
+        int? PageTop(IntPtr target)
+        {
+            RECT r;
+            if (pageHwnd != IntPtr.Zero && IsWindowVisible(pageHwnd) && GetAncestor(pageHwnd, 2 /*GA_ROOT*/) == target
+                && GetWindowRect(pageHwnd, out r)) return r.T;
+            IntPtr found = IntPtr.Zero;         // the first one shown, else the first
+            EnumChildWindows(target, (ch, l) =>
+            {
+                if (ClassOf(ch) != "Chrome_RenderWidgetHostHWND") return true;
+                bool seen = IsWindowVisible(ch);
+                if (seen || found == IntPtr.Zero) found = ch;
+                return !seen;
+            }, IntPtr.Zero);
+            pageHwnd = found;
+            if (found != IntPtr.Zero && GetWindowRect(found, out r)) return r.T;
+            return null;
+        }
 
         // the last quote title (title.txt), drawn while a new window's own title is still a placeholder
         static readonly Regex PendingRe = new Regex(@"^(?:127\.0\.0\.1_/.*|(?:\S+ · )?Chartbook)$", RegexOptions.Compiled);
@@ -436,8 +477,8 @@ static class ChartbookLauncher
                 if (!File.Exists(path)) return;
                 var wt = File.GetLastWriteTimeUtc(path);
                 if (wt == lastSettingsStamp) return;
-                lastSettingsStamp = wt;
                 string json = File.ReadAllText(path, Encoding.UTF8);
+                lastSettingsStamp = wt;         // only once it was read: a file held by the server is read next time
                 string nextTheme = theme;
                 var tm = Regex.Match(json, "\"theme\"\\s*:\\s*\"([a-z\\-]+)\"");
                 if (tm.Success) nextTheme = tm.Groups[1].Value;
@@ -534,28 +575,7 @@ static class ChartbookLauncher
             bool zoomed = IsZoomed(target);
             int topInset = zoomed ? 0 : 2;
             int titleTop = ef.T + topInset;
-            int frameW = ef.R - ef.L, frameH = ef.B - ef.T;
-            if (cachedTitleH == 0 || frameW != cachedFrameW || frameH != cachedFrameH || dpi != cachedGeomDpi || zoomed != cachedZoomed)
-            {
-                bool hasChild = false;
-                RECT cr = new RECT();
-                EnumChildWindows(target, (ch, l) =>
-                {
-                    if (ClassOf(ch) == "Chrome_RenderWidgetHostHWND")
-                    {
-                        if (GetWindowRect(ch, out cr) && cr.T > ef.T) hasChild = true;
-                        return false;
-                    }
-                    return true;
-                }, IntPtr.Zero);
-                int titleBot = hasChild ? cr.T : (ef.T + (int)Math.Round(30 * scale));
-                cachedTitleH = titleBot - titleTop;
-                cachedFrameW = frameW;
-                cachedFrameH = frameH;
-                cachedGeomDpi = dpi;
-                cachedZoomed = zoomed;
-            }
-            int titleH = cachedTitleH;
+            int titleH = TitleHeight(PageTop(target), ef.T, titleTop, scale);
             if (titleH < 18) { HideOverlay(); return; }
 
             int leftPad = (int)Math.Round(25 * scale);

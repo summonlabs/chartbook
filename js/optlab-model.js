@@ -11,7 +11,7 @@
    - Log-normal Chance of Profit (POP) integration & 81-point Expected Value (EV) quadrature
    - Reg-T / defined-risk collateral estimation
    - Heatmap matrix, payoff curves, probability density overlay, chart level lines, CSV export */
-import { expiryClose, expiryDay, expired, straddleVol, IV_MIN } from "./options-model.js";
+import { expiryClose, expiryDay, expired, daysTo, strikeText, straddleVol, IV_MIN } from "./options-model.js";
 import { fmtPrice, fmtDay, fmtPct, DASH } from "./format.js";
 
 const DAY = 86400;
@@ -21,6 +21,8 @@ const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "S
 const DOW_SHORT = ["Su", "M", "T", "W", "Th", "F", "Sa"];
 const NUM_WORDS = ["", "one", "two", "three", "four", "five", "six", "seven", "eight"];
 export const MAX_LEGS = 8;
+/** The most contracts (or shares) one leg holds: every quantity field and the saved strategy share it. */
+export const MAX_LEG_QTY = 10000;
 export const DEFAULT_RATE = 0.045;
 export const DEFAULT_IV = 0.30;
 export const SYNTH_IV = 0.35;
@@ -31,6 +33,13 @@ const fin = v => typeof v === "number" && Number.isFinite(v);
 const pos = v => fin(v) && v > 0 ? v : null;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const dayNo = (ts, off) => Math.floor((ts + off) / DAY);
+
+/** Decimals for prices around `ref`: `min` from 1 up, below it about five significant digits (0.14: 5, 0.00001234: 9). */
+export const priceDecimals = (ref, min = 2) => ref > 0 && ref < 1 ? clamp(Math.ceil(-Math.log10(ref)) + 4, min, 12) : min;
+/** A P&L ($) that counts as zero with the underlying at `S`: half a cent, less for a low-priced symbol. */
+const zeroPnl = S => Math.min(0.005, S * 1e-4);
+/** The unit of the $ floors under collateral and cost: $1, less for a symbol under $1. */
+const moneyUnit = S => Math.min(1, pos(S) ?? 1);
 
 /* ---------------- Bjerksund-Stensland (2002) American Pricing & IV Solver ---------------- */
 // 10-point Gauss-Legendre quadrature nodes and weights on [0, 1]
@@ -54,11 +63,20 @@ const CS2_NEG = GL_X.map(x => 2 * Math.cos(ASR_NEG * x) ** 2);
 export function npdf(x){
   return Math.exp(-0.5 * x * x) / SQRT2PI;
 }
-/** Standard normal cumulative distribution function (Abramowitz & Stegun 26.2.17, |err| < 7.5e-8). */
+/** Standard normal cumulative distribution function (Hart 1968 / West 2005, double precision). The American
+    formula multiplies far tails by large powers, so the tails must be right relative to their own size. */
 export function ncdf(x){
-  const t = 1 / (1 + 0.2316419 * Math.abs(x));
-  const p = npdf(x) * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
-  return x >= 0 ? 1 - p : p;
+  const z = Math.abs(x);
+  let p = 0;
+  if(z <= 37){
+    const e = Math.exp(-0.5 * z * z);
+    if(z < 7.07106781186547){
+      const n = (((((0.0352624965998911 * z + 0.700383064443688) * z + 6.37396220353165) * z + 33.912866078383) * z + 112.079291497871) * z + 221.213596169931) * z + 220.206867912376;
+      const d = ((((((0.0883883476483184 * z + 1.75566716318264) * z + 16.064177579207) * z + 86.7807322029461) * z + 296.564248779674) * z + 637.333633378831) * z + 793.826512519948) * z + 440.413735824752;
+      p = e * n / d;
+    } else p = e / (z + 1 / (z + 2 / (z + 3 / (z + 4 / (z + 0.65))))) / SQRT2PI;
+  }
+  return x > 0 ? 1 - p : p;
 }
 
 /** Bivariate standard normal CDF P(X <= a, Y <= b) with correlation rho via Drezner-Wesolowsky
@@ -144,38 +162,42 @@ function bsmEuroPrice(S, K, T, r, q, sigma, kind){
 }
 
 function bs2002Call(S, K, T, r, b, sigma){
-  const intr = Math.max(0, S - K);
   const v = sigma * sigma;
   const sqT = Math.sqrt(T);
   const sv = sigma * sqT;
   const d1 = (Math.log(S / K) + (b + 0.5 * v) * T) / sv;
-  const eu = Math.max(0, S * Math.exp((b - r) * T) * ncdf(d1) - K * Math.exp(-r * T) * ncdf(d1 - sv));
-  if(b >= r - 1e-12) return eu;
+  const eu = S * Math.exp((b - r) * T) * ncdf(d1) - K * Math.exp(-r * T) * ncdf(d1 - sv);
+  // Never under exercising now or holding to the end, on either side of the X2 trigger: at X2 the formula is
+  // worth exactly the intrinsic value, so one floor for both sides keeps the price continuous there
+  const floor = Math.max(0, S - K, eu);
+  if(b >= r - 1e-12) return floor;
   const disc = (b / v - 0.5) ** 2 + (2 * r) / v;
-  if(disc < 0) return Math.max(intr, eu);
+  if(disc < 0) return floor;
   const beta = (0.5 - b / v) + Math.sqrt(disc);
-  if(!(beta > 1 + 1e-9)) return Math.max(intr, eu);
-  const bInf = (beta / (beta - 1)) * K;
-  const b0 = Math.max(K, (r / (r - b)) * K);
-  if(!(bInf > b0 + 1e-12)) return Math.max(intr, eu);
+  if(!(beta > 1 + 1e-9)) return floor;
+  // In units of the strike (x = S / K): powers of `beta` (hundreds at low volatility) stay in range at any price level
+  const x = S / K;
+  const bInf = beta / (beta - 1);
+  const b0 = Math.max(1, r / (r - b));
+  if(!(bInf > b0 + 1e-12)) return floor;
   const t1 = 0.5 * (Math.sqrt(5) - 1) * T;
-  const kFac = (K * K) / ((bInf - b0) * b0);
+  const kFac = 1 / ((bInf - b0) * b0);
   const h2 = Math.min(0, -(b * T + 2 * sv) * kFac);
   const h1 = Math.min(0, -(b * (T - t1) + 2 * sigma * Math.sqrt(T - t1)) * kFac);
   const X2 = b0 + (bInf - b0) * (1 - Math.exp(h2));
   const X1 = Math.max(b0, Math.min(X2, b0 + (bInf - b0) * (1 - Math.exp(h1))));
-  if(S >= X2) return intr;
+  if(x >= X2) return floor;
 
-  const lnS = Math.log(S);
+  const lnS = Math.log(x);
   const s1 = sigma * Math.sqrt(t1);
-  const lnX2S = Math.log(X2 / S);
-  const lnX1S = Math.log(X1 / S);
+  const lnX2S = Math.log(X2 / x);
+  const lnX1S = Math.log(X1 / x);
   const lnX1X2 = Math.log(X1 / X2);
 
   const phi = (gam, H, lnIS) => {
     const lam = -r + gam * b + 0.5 * gam * (gam - 1) * v;
     const kap = (2 * b) / v + (2 * gam - 1);
-    const d = -(Math.log(S / H) + (b + (gam - 0.5) * v) * t1) / s1;
+    const d = -(Math.log(x / H) + (b + (gam - 0.5) * v) * t1) / s1;
     const d2 = d - (2 * lnIS) / s1;
     const baseLog = lam * t1 + gam * lnS;
     return scaledTerm(baseLog, ncdf(d)) - scaledTerm(baseLog + kap * lnIS, ncdf(d2));
@@ -188,7 +210,7 @@ function bs2002Call(S, K, T, r, b, sigma){
     const e2 = (2 * lnX2S - lnX1S + mu * t1) / s1;
     const e3 = (-lnX1S - mu * t1) / s1;
     const e4 = (2 * lnX2S - lnX1S - mu * t1) / s1;
-    const lnSH = Math.log(S / H);
+    const lnSH = Math.log(x / H);
     const f1 = (lnSH + mu * T) / sv;
     const f2 = (2 * lnX2S + lnSH + mu * T) / sv;
     const f3 = (2 * lnX1S + lnSH + mu * T) / sv;
@@ -200,15 +222,15 @@ function bs2002Call(S, K, T, r, b, sigma){
          + scaledTerm(baseLog + kap * lnX1X2, biv2002(-e4, -f4, true));
   };
 
-  const a2 = (X2 - K) * Math.pow(X2, -beta);
-  const a1 = (X1 - K) * Math.pow(X1, -beta);
-  const val = a2 * Math.pow(S, beta) - a2 * phi(beta, X2, lnX2S)
+  const a2 = (X2 - 1) * Math.pow(X2, -beta);
+  const a1 = (X1 - 1) * Math.pow(X1, -beta);
+  const val = a2 * Math.pow(x, beta) - a2 * phi(beta, X2, lnX2S)
     + phi(1, X2, lnX2S) - phi(1, X1, lnX2S)
-    - K * phi(0, X2, lnX2S) + K * phi(0, X1, lnX2S)
+    - phi(0, X2, lnX2S) + phi(0, X1, lnX2S)
     + a1 * phi(beta, X1, lnX2S) - a1 * psi(beta, X1)
-    + psi(1, X1) - psi(1, K)
-    - K * psi(0, X1) + K * psi(0, K);
-  return Number.isFinite(val) ? Math.max(intr, eu, val) : Math.max(intr, eu);
+    + psi(1, X1) - psi(1, 1)
+    - psi(0, X1) + psi(0, 1);
+  return Number.isFinite(val) ? Math.max(floor, K * val) : floor;
 }
 
 /** Bjerksund-Stensland (2002) two-boundary closed-form American option price. */
@@ -272,19 +294,20 @@ export function bsGreeks(S, K, T, r, q, sigma, kind, { americanFloor = true, ame
     return { price, delta, gamma, theta, vega, rho };
   }
   const price = bs2002Price(S, K, T, r, q, sigma, kind);
-  const dS = Math.max(1e-3, S * 5e-4);
-  const sLo = Math.max(1e-6, S - dS);
+  const dS = S * 5e-4;
   const pUp = bs2002Price(S + dS, K, T, r, q, sigma, kind);
-  const pDn = bs2002Price(sLo, K, T, r, q, sigma, kind);
-  const delta = (pUp - pDn) / (S + dS - sLo);
+  const pDn = bs2002Price(S - dS, K, T, r, q, sigma, kind);
+  const delta = clamp((pUp - pDn) / (2 * dS), kind === "put" ? -1 : 0, kind === "put" ? 0 : 1);
   const gamma = Math.max(0, (pUp - 2 * price + pDn) / (dS * dS));
   const dV = 1e-4;
   const vLo = Math.max(1e-5, sigma - dV);
   const vega = (bs2002Price(S, K, T, r, q, sigma + dV, kind) - bs2002Price(S, K, T, r, q, vLo, kind)) / ((sigma + dV - vLo) * 100);
   const dR = 1e-4;
   const rho = (bs2002Price(S, K, T, r + dR, q, sigma, kind) - bs2002Price(S, K, T, r - dR, q, sigma, kind)) / (2 * dR * 100);
-  const dT = Math.min(1 / 365, T * 0.5);
-  const theta = (bs2002Price(S, K, T - dT, r, q, sigma, kind) - price) / (dT * 365);
+  // The rate of decay at this instant, as the analytical branch gives it (over a whole day it would be overstated near
+  // expiry); an American option never gains from time passing
+  const dT = Math.min(1e-4, T * 1e-3);
+  const theta = Math.min(0, (bs2002Price(S, K, T - dT, r, q, sigma, kind) - bs2002Price(S, K, T + dT, r, q, sigma, kind)) / (2 * dT * 365));
   return { price, delta, gamma, theta, vega, rho };
 }
 
@@ -302,23 +325,25 @@ export function impliedVol(price, S, K, T, r, q, kind, { american = true } = {})
     minPx = Math.max(0, kind === "put" ? K * dfR - S * dfQ : S * dfQ - K * dfR);
     maxPx = kind === "put" ? K * dfR : S * dfQ;
   }
-  if(price <= minPx + 1e-7 || price >= maxPx - 1e-7) return null;
+  // Tolerances follow the price level, so a symbol at a fraction of a cent solves too
+  const eps = Math.min(1e-7, S * 1e-9), tol = Math.min(1e-6, S * 1e-8);
+  if(price <= minPx + eps || price >= maxPx - eps) return null;
   let lo = IV_LO, hi = IV_HI;
   const opt = { american };
   if(price < bsPrice(S, K, T, r, q, lo, kind, opt) || price > bsPrice(S, K, T, r, q, hi, kind, opt)) return null;
   // Brenner-Subrahmanyam initial guess clamped inside [lo, hi]
   let sigma = clamp(Math.sqrt(2 * Math.PI / T) * (price / S), 0.05, 2.0);
   const dV = 1e-4;
-  for(let i = 0; i < 40; i++){
+  for(let i = 0; i < 80; i++){
     const px = bsPrice(S, K, T, r, q, sigma, kind, opt);
     const diff = px - price;
-    if(Math.abs(diff) < 1e-6) return sigma;
+    if(Math.abs(diff) < tol) return sigma;
     if(diff < 0) lo = sigma; else hi = sigma;
-    const vegaRaw = (bsPrice(S, K, T, r, q, sigma + dV, kind, opt) - px) / dV;
-    let next = vegaRaw > 1e-7 ? sigma - diff / vegaRaw : (lo + hi) / 2;
-    if(!(next > lo && next < hi)) next = (lo + hi) / 2;
-    if(Math.abs(hi - lo) < 1e-6) return next;
-    sigma = next;
+    if(hi - lo < 1e-9) break;
+    // Newton first; plain halving once it has had its chance, so the bracket always closes
+    const vegaRaw = i < 30 ? (bsPrice(S, K, T, r, q, sigma + dV, kind, opt) - px) / dV : 0;
+    const next = vegaRaw > S * 1e-9 ? sigma - diff / vegaRaw : (lo + hi) / 2;
+    sigma = next > lo && next < hi ? next : (lo + hi) / 2;
   }
   return (lo + hi) / 2;
 }
@@ -337,8 +362,10 @@ function extractDivYield(q){
 }
 
 /** Parse a Yahoo /api/options JSON response into a full Options Lab chain with live/fallback prices,
-    solved IVs, and analytical Greeks. */
-export function parseLabChain(raw, { r = DEFAULT_RATE, defaultIv = DEFAULT_IV, nowMs = Date.now(), keepExpired = false } = {}){
+    solved IVs, and analytical Greeks. `refTime` (epoch s): the instant the IVs are solved at (default: the
+    quote's own time), given back as `refTs`. An entry at these prices is worth ~$0 P&L at Now only when Now is that same
+    instant: pass the evaluation's nowTs here, or evaluate at the chain's refTs. */
+export function parseLabChain(raw, { r = DEFAULT_RATE, defaultIv = DEFAULT_IV, nowMs = Date.now(), keepExpired = false, refTime = null } = {}){
   const res = raw?.optionChain?.result?.[0];
   if(!res || typeof res !== "object" || !Array.isArray(res.expirationDates)) return null;
   const q = res.quote && typeof res.quote === "object" ? res.quote : {};
@@ -352,7 +379,7 @@ export function parseLabChain(raw, { r = DEFAULT_RATE, defaultIv = DEFAULT_IV, n
   const o = Array.isArray(res.options) ? res.options[0] : null;
   const expiry = pos(o?.expirationDate);
   const divYield = extractDivYield(q);
-  const refTs = spotAt != null ? spotAt : nowMs / 1000;
+  const refTs = pos(refTime) ?? spotAt ?? nowMs / 1000;
   const T = expiry != null ? Math.max(0, expiryClose(expiry, off) - refTs) / YEAR_S : 0;
 
   // Pass 1: parse raw sides
@@ -432,6 +459,7 @@ export function parseLabChain(raw, { r = DEFAULT_RATE, defaultIv = DEFAULT_IV, n
     symbol: String(res.underlyingSymbol || q.symbol || "").toUpperCase(),
     spot,
     spotAt,
+    refTs,
     off,
     closed: mstate ? mstate !== "REGULAR" : null,
     sessionDay: sessDay == null ? null : new Date(sessDay * DAY * 1000).toISOString().slice(0, 10),
@@ -444,8 +472,13 @@ export function parseLabChain(raw, { r = DEFAULT_RATE, defaultIv = DEFAULT_IV, n
   };
 }
 
-/** Auto strike step matching standard exchange conventions. */
+/** Auto strike step matching standard exchange conventions; under $2.50, where a 0.50 grid no longer brackets the
+    price, a 1-2-5 step of about a twentieth of it. */
 export function strikeStepFor(spot){
+  if(spot > 0 && spot < 2.5){
+    const raw = spot / 20, mag = 10 ** Math.floor(Math.log10(raw)), m = raw / mag;
+    return +((m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * mag).toPrecision(1);
+  }
   if(spot < 10) return 0.5;
   if(spot < 50) return 1;
   if(spot < 150) return 2.5;
@@ -488,19 +521,20 @@ export function syntheticChain(symbol, spot, { nowMs = Date.now(), iv = SYNTH_IV
   const half = 17;
   const T = Math.max(1 / 365, (expiryClose(exp, off) - nowMs / 1000) / YEAR_S);
   const baseIv = clamp(iv, 0.05, 3.0);
+  const dp = priceDecimals(s, 4), qdp = priceDecimals(s, 2), tick = +(10 ** -qdp).toPrecision(1);
   const rows = [];
   for(let i = -half; i <= half; i++){
-    const k = +(center + i * step).toFixed(4);
+    const k = +(center + i * step).toFixed(dp);
     if(k <= 0) continue;
     const skewIv = clamp(baseIv * (1 + 0.12 * (s - k) / s), 0.05, 3.5);
     const cg = bsGreeks(s, k, T, r, divYield, skewIv, "call");
     const pg = bsGreeks(s, k, T, r, divYield, skewIv, "put");
-    const spread = Math.max(0.01, step * 0.02);
+    const spread = Math.max(tick, step * 0.02);
     const mk = (kind, g) => {
-      const price = Math.max(0.01, +g.price.toFixed(4));
-      const bid = Math.max(0.01, +(price - spread / 2).toFixed(2));
-      const ask = Math.max(bid + 0.01, +(price + spread / 2).toFixed(2));
-      return { strike: k, kind, bid, ask, mid: price, last: +price.toFixed(2), tradedToday: true,
+      const price = Math.max(tick, +g.price.toFixed(dp));
+      const bid = Math.max(tick, +(price - spread / 2).toFixed(qdp));
+      const ask = Math.max(bid + tick, +(price + spread / 2).toFixed(qdp));
+      return { strike: k, kind, bid, ask, mid: price, last: +price.toFixed(qdp), tradedToday: true,
                yahooIv: null, iv: skewIv, oi: null, vol: null, price, src: "model",
                delta: g.delta, gamma: g.gamma, theta: g.theta, vega: g.vega, rho: g.rho, symbol: "" };
     };
@@ -510,6 +544,7 @@ export function syntheticChain(symbol, spot, { nowMs = Date.now(), iv = SYNTH_IV
     symbol: String(symbol || "").toUpperCase(),
     spot: s,
     spotAt: Math.round(nowMs / 1000),
+    refTs: nowMs / 1000,
     off,
     closed: false,
     sessionDay: new Date(nowMs + off * 1000).toISOString().slice(0, 10),
@@ -581,14 +616,15 @@ export const strategyById = id => STRATEGIES.find(s => s.id === id) || null;
 /** Entry price for a contract under fillMode: "mid" | "natural" | "last". */
 export function legEntryPrice(contract, side, fillMode = "mid"){
   if(!contract) return 0;
+  const dp = priceDecimals(contract.strike, 4);
   if(fillMode === "natural"){
     const px = side > 0 ? contract.ask : contract.bid;
-    return +(px ?? contract.mid ?? contract.price ?? 0).toFixed(4);
+    return +(px ?? contract.mid ?? contract.price ?? 0).toFixed(dp);
   }
   if(fillMode === "last"){
-    return +(contract.last ?? contract.mid ?? contract.price ?? 0).toFixed(4);
+    return +(contract.last ?? contract.mid ?? contract.price ?? 0).toFixed(dp);
   }
-  return +(contract.mid ?? contract.price ?? contract.last ?? 0).toFixed(4);
+  return +(contract.mid ?? contract.price ?? contract.last ?? 0).toFixed(dp);
 }
 
 function atmIndex(rows, spot){
@@ -600,34 +636,46 @@ function atmIndex(rows, spot){
   return best;
 }
 
-/** Pick a listed strike from `rows` matching `spec` ({ delta } or { offset }), avoiding `excludeStrikes`. */
-export function pickStrike(rows, spot, kind, spec = {}, excludeStrikes = new Set()){
-  if(!rows?.length) return null;
-  const avail = rows.filter(r => r[kind] && !excludeStrikes.has(r.strike));
-  const pool = avail.length ? avail : rows.filter(r => r[kind]);
-  if(!pool.length) return null;
-  if(fin(spec.delta)){
-    const target = Math.abs(spec.delta);
-    let best = pool[0], diff = Infinity;
-    for(const r of pool){
-      const d = Math.abs(Math.abs(r[kind].delta ?? 0.5) - target);
-      if(d < diff){ diff = d; best = r; }
+/** Where a leg spec sits on the strike axis among its template's legs, low to high: legs of the same rank share one
+    strike (a straddle, a calendar), a higher rank is a strictly higher strike. */
+const strikeRank = s => fin(s.delta) ? (s.kind === "put" ? s.delta - 0.5 : 0.5 - s.delta) : (s.offset || 0);
+
+/** The listed strikes nearest a template's option specs ({ delta } or { offset } from the money) that keep the
+    template's own order: Map(rank -> strike), or null when the chains cannot satisfy it. */
+function pickStrikes(specs, primary, far, spot){
+  if(specs.some(s => !(s.far ? far : primary)?.rows?.length)) return null;
+  const ranks = [...new Set(specs.map(strikeRank))].sort((a, b) => a - b);
+  const rows = primary.rows, ai = rows.length ? atmIndex(rows, spot) : 0;
+  let prev = null;                                // the rank before: [{ strike, cost (so far), path }], strikes rising
+  for(const rank of ranks){
+    const legs = specs.filter(s => strikeRank(s) === rank).map(spec => ({ spec, rows: (spec.far ? far : primary).rows }));
+    const next = [];
+    let j = 0, low = null;                        // the cheapest way to a strike under the current one
+    for(const { strike } of legs[0].rows){
+      while(prev && j < prev.length && prev[j].strike < strike){ if(!low || prev[j].cost < low.cost) low = prev[j]; j++; }
+      if(prev && !low) continue;
+      let cost = low ? low.cost : 0;
+      for(const { spec, rows: list } of legs){
+        const c = contractAt({ rows: list }, strike, spec.kind);
+        cost += !c ? Infinity
+          : fin(spec.delta) ? Math.abs(Math.abs(c.delta ?? 0.5) - spec.delta)
+          : Math.abs(strike - rows[clamp(ai + (spec.offset || 0), 0, rows.length - 1)].strike);
+      }
+      if(cost < Infinity) next.push({ strike, cost, path: [...(low ? low.path : []), strike] });
     }
-    return best;
+    if(!next.length) return null;
+    prev = next;
   }
-  const ai = atmIndex(rows, spot);
-  const idx = clamp(ai + (spec.offset || 0), 0, rows.length - 1);
-  if(rows[idx]?.[kind] && !excludeStrikes.has(rows[idx].strike)) return rows[idx];
-  // Nearest available in pool
-  const want = rows[idx].strike;
-  return pool.reduce((b, r) => Math.abs(r.strike - want) < Math.abs(b.strike - want) ? r : b, pool[0]);
+  const best = prev.reduce((b, c) => c.cost < b.cost ? c : b);
+  return new Map(ranks.map((rank, i) => [rank, best.path[i]]));
 }
 
 let legSeq = 0;
 export const newLegId = () => "l" + (++legSeq).toString(36) + Math.random().toString(36).slice(2, 5);
 export const newStrategyId = () => "st-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-/** Build a concrete strategy from a template id and loaded chains map (expiry -> chain). */
+/** Build a concrete strategy from a template id and loaded chains map (expiry -> chain). Null when the chains
+    cannot make it: too few strikes for the template's order, or a multi-expiry one without a later expiration. */
 export function buildTemplate(templateId, chainsByExpiry, { primaryExpiry = null, farExpiry = null, fillMode = "mid", spot = null, rate = DEFAULT_RATE, divYield = null } = {}){
   const tpl = strategyById(templateId) || STRATEGIES[0];
   const entries = chainsByExpiry instanceof Map ? [...chainsByExpiry.entries()] : Object.entries(chainsByExpiry || {}).map(([k, v]) => [+k, v]);
@@ -637,38 +685,31 @@ export function buildTemplate(templateId, chainsByExpiry, { primaryExpiry = null
   const primary = entries.find(e => e[0] === pExp)[1];
   const later = entries.filter(e => e[0] > pExp);
   const fExp = farExpiry != null && later.some(e => e[0] === farExpiry) ? farExpiry : later[0]?.[0] ?? pExp;
+  if(tpl.multiExpiry && !(fExp > pExp)) return null;
   const far = entries.find(e => e[0] === fExp)[1];
   const S = pos(spot) ?? primary.spot;
-  const usedByKey = new Map();
-  const legs = [];
+  const strikes = pickStrikes(tpl.legs.filter(s => s.kind !== "stock"), primary, far, S);
+  if(!strikes) return null;
 
-  for(const spec of tpl.legs){
+  const legs = tpl.legs.map(spec => {
     if(spec.kind === "stock"){
-      legs.push({ id: newLegId(), kind: "stock", side: spec.side, qty: spec.qty, strike: null, expiry: null, price: +S.toFixed(2), iv: 0, ivOffset: 0, enabled: true });
-      continue;
+      return { id: newLegId(), kind: "stock", side: spec.side, qty: spec.qty, strike: null, expiry: null, price: +S.toFixed(priceDecimals(S)), iv: 0, ivOffset: 0, enabled: true };
     }
     const ch = spec.far ? far : primary;
-    const exp = spec.far ? fExp : pExp;
-    const uKey = `${exp}|${spec.kind}`;
-    const used = usedByKey.get(uKey) || new Set();
-    const row = pickStrike(ch.rows, S, spec.kind, spec, used);
-    if(!row) continue;
-    used.add(row.strike);
-    usedByKey.set(uKey, used);
-    const c = row[spec.kind];
-    legs.push({
+    const c = contractAt(ch, strikes.get(strikeRank(spec)), spec.kind);
+    return {
       id: newLegId(),
       kind: spec.kind,
       side: spec.side,
       qty: spec.qty,
-      strike: row.strike,
-      expiry: exp,
+      strike: strikes.get(strikeRank(spec)),
+      expiry: spec.far ? fExp : pExp,
       price: legEntryPrice(c, spec.side, fillMode),
       iv: c.iv ?? ch.atmIv ?? DEFAULT_IV,
       ivOffset: 0,
       enabled: true,
-    });
-  }
+    };
+  });
 
   return {
     id: newStrategyId(),
@@ -687,7 +728,8 @@ export function buildTemplate(templateId, chainsByExpiry, { primaryExpiry = null
 /** Find a contract in a chain by strike and kind. */
 export function contractAt(chain, strike, kind){
   if(!chain?.rows || kind === "stock") return null;
-  const row = chain.rows.find(r => Math.abs(r.strike - strike) < 1e-6);
+  const near = Math.min(1e-6, strike * 1e-6);
+  const row = chain.rows.find(r => Math.abs(r.strike - strike) <= near);
   return row ? row[kind] : null;
 }
 
@@ -763,36 +805,55 @@ export function evalStrategy(strategy, S, evalTs, opts = {}){
   return out;
 }
 
-/** Estimate capital/collateral required (defined risk = |maxLoss|, undefined = Reg-T approx). */
+/** Reg-T margin ($) of the enabled legs at `spot`. Shares cover short options first; then a long option of the same
+    kind that expires no sooner turns a short into a spread, which needs the strike width it can lose at most. The
+    calls and the puts cannot both lose: the greater side's requirement counts, plus the premium of the other
+    side's uncovered shorts. Stock: half its value. */
+export function regTMargin(legs, spot){
+  const on = (legs || []).filter(l => l.enabled !== false);
+  const shares = side => on.reduce((s, l) => s + (l.kind === "stock" && (l.side < 0) === (side < 0) ? l.qty : 0), 0);
+  const sideOf = kind => {
+    let covered = Math.floor(shares(kind === "call" ? 1 : -1) / 100), need = 0, premium = 0;
+    const longs = on.filter(l => l.kind === kind && !(l.side < 0)).map(l => ({ strike: l.strike, expiry: l.expiry, left: l.qty }));
+    const lossWidth = (s, g) => Math.max(0, kind === "call" ? g.strike - s.strike : s.strike - g.strike);
+    for(const s of on.filter(l => l.kind === kind && l.side < 0)){
+      const px = fin(s.price) ? s.price : 0;
+      const otm = Math.max(0, kind === "call" ? s.strike - spot : spot - s.strike);
+      const naked = Math.max(0.20 * spot - otm, 0.10 * (kind === "put" ? s.strike : spot)) + px;
+      let qty = s.qty;
+      const c = Math.min(covered, qty);
+      covered -= c; qty -= c;
+      for(const g of longs.filter(g => g.expiry >= s.expiry).sort((a, b) => lossWidth(s, a) - lossWidth(s, b))){
+        const n = Math.min(g.left, qty);
+        if(!(n > 0) || lossWidth(s, g) >= naked) continue;
+        g.left -= n; qty -= n;
+        need += lossWidth(s, g) * 100 * n;
+      }
+      need += naked * 100 * qty;
+      premium += px * 100 * qty;
+    }
+    return { need, premium };
+  };
+  const call = sideOf("call"), put = sideOf("put");
+  const options = call.need >= put.need ? call.need + put.premium : put.need + call.premium;
+  return options + (shares(1) + shares(-1)) * spot * 0.5;
+}
+
+/** Estimate capital/collateral required: a defined risk is |maxLoss|, an undefined one the Reg-T margin (regTMargin),
+    and so is a strategy held on margin (`strategy.margin`: a short put that is not cash-secured). */
 export function estimateCollateral(strategy, spot, maxLoss, netCost = 0){
   const legs = (strategy?.legs || []).filter(l => l.enabled !== false);
   const hasStock = legs.some(l => l.kind === "stock");
-  if(fin(maxLoss) && maxLoss < 0){
+  const unit = moneyUnit(spot);
+  if(fin(maxLoss) && maxLoss < 0 && strategy?.margin !== true){
     const risk = Math.abs(maxLoss);
-    if(hasStock) return Math.max(risk, Math.abs(netCost), 100);
-    return Math.max(risk, 1);
+    if(hasStock) return Math.max(risk, Math.abs(netCost), 100 * unit);
+    return Math.max(risk, unit);
   }
   if(fin(maxLoss) && maxLoss >= 0){
-    return Math.max(Math.abs(netCost), 100);
+    return Math.max(Math.abs(netCost), 100 * unit);
   }
-  // Undefined loss: estimate Reg-T margin for uncovered short legs
-  let margin = 0;
-  const optShort = legs.filter(l => l.kind !== "stock" && l.side < 0);
-  const stockLong = legs.filter(l => l.kind === "stock" && l.side > 0).reduce((s, l) => s + l.qty, 0);
-  const stockShort = legs.filter(l => l.kind === "stock" && l.side < 0).reduce((s, l) => s + l.qty, 0);
-  let covCalls = Math.floor(stockLong / 100);
-  let covPuts = Math.floor(stockShort / 100);
-  for(const l of optShort){
-    let uncov = l.qty;
-    if(l.kind === "call" && covCalls > 0){ const c = Math.min(covCalls, uncov); covCalls -= c; uncov -= c; }
-    if(l.kind === "put" && covPuts > 0){ const c = Math.min(covPuts, uncov); covPuts -= c; uncov -= c; }
-    if(uncov <= 0) continue;
-    const otm = l.kind === "call" ? Math.max(0, l.strike - spot) : Math.max(0, spot - l.strike);
-    const regT = Math.max(0.20 * spot - otm + l.price, 0.10 * (l.kind === "put" ? l.strike : spot) + l.price) * 100 * uncov;
-    margin += regT;
-  }
-  margin += (stockLong + stockShort) * spot * 0.5;
-  return Math.max(margin, Math.abs(netCost), 100);
+  return Math.max(regTMargin(legs, spot), Math.abs(netCost), 100 * unit);
 }
 
 /** Log-normal CDF: P(S_T <= x) given spot S0, horizon T (years), rate r, div q, volatility sigma. */
@@ -844,18 +905,19 @@ export function strategySummary(strategy, { spot, evalTs = null, nowTs = null, i
   const strikes = optLegs.map(l => l.strike).filter(k => k > 0);
   const maxK = strikes.length ? Math.max(...strikes, S) : S;
   const hiEdge = Math.max(5 * S, 3 * maxK);
-  const pts = new Set([1e-4, 0.01 * S, 0.05 * S, 0.1 * S, S, hiEdge]);
+  const loEdge = Math.min(1e-4, S * 1e-4), tick = Math.min(0.01, S * 1e-3);
+  const pts = new Set([loEdge, 0.01 * S, 0.05 * S, 0.1 * S, S, hiEdge]);
   for(const k of strikes){
-    pts.add(Math.max(1e-4, k - 0.01));
+    pts.add(Math.max(loEdge, k - tick));
     pts.add(k);
-    pts.add(k + 0.01);
+    pts.add(k + tick);
   }
   const N_GRID = 300;
   for(let i = 1; i < N_GRID; i++){
     const frac = i / N_GRID;
     // Denser around S (0..2.5*S), sparser out to hiEdge
     const p = frac < 0.8 ? (frac / 0.8) * (2.5 * S) : (2.5 * S) + ((frac - 0.8) / 0.2) * (hiEdge - 2.5 * S);
-    if(p > 1e-4) pts.add(p);
+    if(p > loEdge) pts.add(p);
   }
   const grid = [...pts].sort((a, b) => a - b);
   const pnlAt = p => evalStrategy(strategy, p, horizonTs, { r: rate, q: div, ivShift, commission: comm, off, priceOnly: true }).pnl;
@@ -872,52 +934,56 @@ export function strategySummary(strategy, { spot, evalTs = null, nowTs = null, i
   if(slopeInf > 1e-9) maxProfit = Infinity;
   if(slopeInf < -1e-9) maxLoss = -Infinity;
 
-  // Find all breakevens via sign changes + 40-step bisection
+  // Find all breakevens: sign changes by 40-step bisection, and the edges of a stretch where the P&L is flat at
+  // zero (one edge when it runs on to the end of the prices, none when nothing is ever made or lost)
   const breakevens = [];
-  for(let i = 1; i < grid.length; i++){
-    const y0 = vals[i - 1], y1 = vals[i];
-    if(Math.abs(y0) < 0.01){
-      if(!breakevens.length || Math.abs(breakevens[breakevens.length - 1] - grid[i - 1]) > 0.02) breakevens.push(grid[i - 1]);
-    } else if((y0 < 0 && y1 > 0) || (y0 > 0 && y1 < 0)){
-      let lo = grid[i - 1], hi = grid[i], flo = y0;
-      for(let j = 0; j < 40; j++){
-        const mid = (lo + hi) / 2, fm = pnlAt(mid);
-        if(Math.abs(fm) < 0.005){ lo = hi = mid; break; }
-        if((flo < 0 && fm < 0) || (flo > 0 && fm > 0)){ lo = mid; flo = fm; } else hi = mid;
-      }
-      const be = (lo + hi) / 2;
-      if(!breakevens.length || Math.abs(breakevens[breakevens.length - 1] - be) > 0.02) breakevens.push(+be.toFixed(4));
+  const zTol = zeroPnl(S), flat = v => Math.abs(v) <= zTol, bePrec = priceDecimals(S, 4);
+  const addBe = p => {
+    if(!breakevens.length || Math.abs(breakevens[breakevens.length - 1] - p) > 2 * tick) breakevens.push(+p.toFixed(bePrec));
+  };
+  const crossing = (lo, hi, yLo) => {
+    for(let j = 0; j < 40; j++){
+      const mid = (lo + hi) / 2, fm = pnlAt(mid);
+      if(flat(fm)) return mid;
+      if((yLo < 0) === (fm < 0)) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+  };
+  for(let i = 0; i < grid.length; i++){
+    if(flat(vals[i])){
+      let j = i;
+      while(j + 1 < grid.length && flat(vals[j + 1])) j++;
+      if(i > 0) addBe(grid[i]);
+      if(j < grid.length - 1) addBe(grid[j]);
+      i = j;
+    } else if(i > 0 && !flat(vals[i - 1]) && (vals[i - 1] < 0) !== (vals[i] < 0)){
+      addBe(crossing(grid[i - 1], grid[i], vals[i - 1]));
     }
   }
   // Check if a far-right breakeven exists above hiEdge when asymptotic slope pushes opposite
   const yEnd = vals[vals.length - 1];
-  if((slopeInf > 0 && yEnd < 0) || (slopeInf < 0 && yEnd > 0)){
-    let lo = hiEdge, hi = hiEdge;
+  if(!flat(yEnd) && ((slopeInf > 0 && yEnd < 0) || (slopeInf < 0 && yEnd > 0))){
+    let hi = hiEdge;
     for(let k = 0; k < 20; k++){
       hi *= 2;
       const y = pnlAt(hi);
       if((yEnd < 0 && y > 0) || (yEnd > 0 && y < 0)) break;
     }
-    let flo = yEnd;
-    for(let j = 0; j < 40; j++){
-      const mid = (lo + hi) / 2, fm = pnlAt(mid);
-      if((flo < 0 && fm < 0) || (flo > 0 && fm > 0)){ lo = mid; flo = fm; } else hi = mid;
-    }
-    breakevens.push(+((lo + hi) / 2).toFixed(4));
+    breakevens.push(+crossing(hiEdge, hi, yEnd).toFixed(bePrec));
   }
 
   // Exact Chance of Profit (POP) over log-normal intervals between breakevens
   let pop = null;
   if(legs.length){
     if(T <= 1e-6){
-      pop = pnlAt(S) > 0 ? 1 : 0;
+      pop = pnlAt(S) > zTol ? 1 : 0;
     } else {
       const cuts = [0, ...breakevens.filter(b => b > 0), Infinity];
       let prob = 0;
       for(let i = 0; i < cuts.length - 1; i++){
         const a = cuts[i], b = cuts[i + 1];
         const test = b === Infinity ? Math.max(a * 1.25, a + 10) : (a + b) / 2;
-        if(pnlAt(test) > 0){
+        if(pnlAt(test) > zTol){
           const ca = a <= 0 ? 0 : logNormalCdf(a, S, T, rate, div, avgIv);
           const cb = b === Infinity ? 1 : logNormalCdf(b, S, T, rate, div, avgIv);
           prob += Math.max(0, cb - ca);
@@ -950,7 +1016,7 @@ export function strategySummary(strategy, { spot, evalTs = null, nowTs = null, i
 
   const collateral = estimateCollateral(strategy, S, maxLoss, netCost);
   const nowEval = evalStrategy(strategy, S, evTs, { r: rate, q: div, ivShift, commission: comm, off });
-  const costBase = Math.max(1, Math.abs(netCost));
+  const costBase = Math.max(moneyUnit(S), Math.abs(netCost));
 
   return {
     netCost,
@@ -997,7 +1063,7 @@ export function buildPriceAxis(spot, rangePct = 0.15, rows = 25){
   for(let i = 0; i < n; i++){
     const frac = i / (n - 1);
     const p = hi - frac * (hi - lo);
-    out.push(S >= 100 ? +p.toFixed(2) : S >= 10 ? +p.toFixed(2) : +p.toFixed(3));
+    out.push(+p.toFixed(S >= 10 ? 2 : priceDecimals(S, 3)));
   }
   return out;
 }
@@ -1007,6 +1073,10 @@ export function baseEquitySymbol(sym){
   const m = String(sym || "").trim().toUpperCase().match(/^([A-Z0-9.\-]{1,12}?)(?:USDC|USDT|USDH|USDE|USD)\.P$/);
   return m && m[1] ? m[1] : null;
 }
+
+/** Days to expiry by the exchange's calendar, as Flow counts them: tomorrow's is 1 at any hour of today, after the
+    close too. */
+export const expiryDte = (expiry, off = -5 * 3600, nowMs = Date.now()) => Math.max(0, daysTo(expiry, off, nowMs));
 
 /** Group midnight-UTC expiration timestamps by calendar month for the OptionStrat calendar bar.
     Shows 'YY on January or any year different from the current year. */
@@ -1023,7 +1093,7 @@ export function groupExpiriesByMonth(expiries, off = -5 * 3600, nowMs = Date.now
     const key = `${yr}-${String(mo + 1).padStart(2, "0")}`;
     const showYr = mo === 0 || yr !== curYear;
     const label = showYr ? `${MONTHS_SHORT[mo]} '${String(yr).slice(-2)}` : MONTHS_SHORT[mo];
-    const dte = Math.max(0, Math.floor((expiryClose(exp, off) - nowMs / 1000) / DAY));
+    const dte = expiryDte(exp, off, nowMs);
     if(key !== lastKey){
       lastKey = key;
       groups.push({ key, label, days: [] });
@@ -1033,11 +1103,13 @@ export function groupExpiriesByMonth(expiries, off = -5 * 3600, nowMs = Date.now
   return groups;
 }
 
-/** Date columns from nowTs up to horizonExpiry close (col 0 = Now, last = Exp).
+/** Date columns from nowTs up to horizonExpiry close (col 0 = Now, last = Exp, always two columns: on a weekend
+    before a Monday expiry there is nothing between them).
     Skips weekends (Sat/Sun) to produce crisp trading-day columns with month grouping & short day labels. */
 export function buildDateAxis(nowTs, horizonExpiry, off = -5 * 3600, maxCols = 18){
   const endTs = horizonExpiry != null ? expiryClose(horizonExpiry, off) : nowTs + 30 * DAY;
   const left = Math.max(0, endTs - nowTs);
+  const startDay = dayNo(nowTs, off), endDay = dayNo(endTs, off);
   const mkMeta = (ts, isExp = false) => {
     const dt = new Date((ts + off) * 1000);
     const yr = dt.getUTCFullYear();
@@ -1048,7 +1120,7 @@ export function buildDateAxis(nowTs, horizonExpiry, off = -5 * 3600, maxCols = 1
     const monthKey = `${yr}-${String(mo + 1).padStart(2, "0")}`;
     const monthLabel = (mo === 0 || yr !== curYr) ? `${MONTHS_SHORT[mo]} '${String(yr).slice(-2)}` : MONTHS_SHORT[mo];
     const dayLabel = `${day} ${DOW_SHORT[dow]}`;
-    const dte = Math.max(0, Math.round((endTs - ts) / DAY));
+    const dte = Math.max(0, endDay - dayNo(ts, off));
     return { monthKey, monthLabel, dayLabel, dow, dte, sub: isExp ? "Exp" : `${dte}d` };
   };
   if(left <= 3600){
@@ -1081,29 +1153,16 @@ export function buildDateAxis(nowTs, horizonExpiry, off = -5 * 3600, maxCols = 1
     }
     return cols;
   }
-  // Collect exchange-local trading days (Mon-Fri) between nowTs and endTs
-  const startDay = dayNo(nowTs, off);
-  const endDay = dayNo(endTs, off);
-  const tradingDays = [];
-  for(let d = startDay; d <= endDay; d++){
+  // Exchange-local trading days (Mon-Fri) after today and before the expiry's own, thinned out to fit between Now and Exp
+  const between = [];
+  for(let d = startDay + 1; d < endDay; d++){
     const dow = (d + 4) % 7; // 1970-01-01 was Thu (4); Mon=1..Fri=5
-    if(dow >= 1 && dow <= 5) tradingDays.push(d);
+    if(dow >= 1 && dow <= 5) between.push(d);
   }
-  if(!tradingDays.length) tradingDays.push(endDay);
-  if(tradingDays[tradingDays.length - 1] !== endDay) tradingDays.push(endDay);
-
-  const nLimit = Math.max(3, maxCols);
-  let chosen;
-  if(tradingDays.length <= nLimit){
-    chosen = tradingDays;
-  } else {
-    chosen = [];
-    const seenIdx = new Set();
-    for(let i = 0; i < nLimit; i++){
-      const idx = Math.round((i * (tradingDays.length - 1)) / (nLimit - 1));
-      if(!seenIdx.has(idx)){ seenIdx.add(idx); chosen.push(tradingDays[idx]); }
-    }
-  }
+  const room = Math.max(3, maxCols) - 2;
+  const mids = between.length <= room ? between
+    : Array.from({ length: room }, (_, i) => between[Math.round(((i + 1) * (between.length + 1)) / (room + 1)) - 1]);
+  const chosen = [startDay, ...mids, endDay];
   const middayLocal = d => d * DAY + 12 * 3600 - off;
   return chosen.map((d, i) => {
     const isNow = i === 0;
@@ -1113,7 +1172,7 @@ export function buildDateAxis(nowTs, horizonExpiry, off = -5 * 3600, maxCols = 1
     return {
       ts,
       label: isNow ? "Now" : fmtDay(ts),
-      sub: isExp ? "Exp" : isNow ? `${Math.round(dLeft)}d` : `${meta.dte}d`,
+      sub: meta.sub,
       isExp,
       monthKey: meta.monthKey,
       monthLabel: meta.monthLabel,
@@ -1132,8 +1191,8 @@ export function buildMatrix(strategy, { spot, nowTs = Math.floor(Date.now() / 10
   const rate = r ?? strategy?.rate ?? DEFAULT_RATE;
   const div = q ?? strategy?.divYield ?? 0;
   const comm = strategy?.commission ?? 0;
-  const costBase = Math.max(1, Math.abs(sum.netCost));
-  const riskBase = Math.max(1, sum.collateral);
+  const costBase = Math.max(moneyUnit(S), Math.abs(sum.netCost));
+  const riskBase = Math.max(moneyUnit(S), sum.collateral);
 
   const cells = [];
   let maxAbs = 0;
@@ -1169,13 +1228,13 @@ export function buildCurves(strategy, { spot, evalTs = null, nowTs = Math.floor(
   const S = pos(spot) ?? 100;
   const sum = summary || strategySummary(strategy, { spot: S, nowTs, evalTs: evalTs ?? nowTs, ivShift, r, q, off });
   const rPct = rangePct != null ? rangePct : autoRangePct(strategy, S, sum);
-  const lo = Math.max(0.01, S * (1 - rPct)), hi = S * (1 + rPct);
+  const lo = Math.max(Math.min(0.01, S * 0.01), S * (1 - rPct)), hi = S * (1 + rPct);
   const evTs = evalTs ?? nowTs;
   const rate = r ?? strategy?.rate ?? DEFAULT_RATE;
   const div = q ?? strategy?.divYield ?? 0;
   const comm = strategy?.commission ?? 0;
-  const costBase = Math.max(1, Math.abs(sum.netCost));
-  const riskBase = Math.max(1, sum.collateral);
+  const costBase = Math.max(moneyUnit(S), Math.abs(sum.netCost));
+  const riskBase = Math.max(moneyUnit(S), sum.collateral);
 
   const pSet = new Set([lo, hi, S]);
   for(let i = 1; i < samples; i++) pSet.add(lo + ((hi - lo) * i) / samples);
@@ -1265,12 +1324,15 @@ export function fmtMatrixVal(v, mode){
   if(a < 0.5) return "$0";
   return `${v < 0 ? "−" : "+"}$${a >= 1000 ? Math.round(a).toLocaleString("en-US") : Math.round(a)}`;
 }
+/** A strike with the decimals it has, as the Details tab writes it (strikeText: 355, 352.5, 17.25); the strikes of a
+    simulated chain under a cent apart keep theirs (0.055, 0.0000125). */
+export const strikeLabel = k => k >= 0.01 && Math.abs(k * 100 - Math.round(k * 100)) < 1e-6 ? strikeText(k)
+  : k.toFixed(priceDecimals(k, 4)).replace(/\.?0+$/, "");
 export function fmtLegShort(l){
   if(!l) return "";
   const sign = l.side > 0 ? "+" : "−";
   if(l.kind === "stock") return `${sign}${l.qty} sh`;
-  const k = Math.round(l.strike * 100) % 100 === 0 ? l.strike.toFixed(0) : l.strike.toFixed(1);
-  return `${sign}${l.qty} ${k}${l.kind === "call" ? "C" : "P"}`;
+  return `${sign}${l.qty} ${strikeLabel(l.strike)}${l.kind === "call" ? "C" : "P"}`;
 }
 export function fmtLegsSummary(legs){
   const active = (legs || []).filter(l => l.enabled !== false);
@@ -1288,9 +1350,7 @@ export function fmtLegsEnglish(legs, { templateId = "" } = {}){
   if(!active.length) return "No active legs";
   const exps = new Set(active.filter(l => l.kind !== "stock" && l.expiry).map(l => l.expiry));
   if(templateId === "cash-secured-put" && active.length === 1 && active[0].kind === "put" && active[0].side < 0){
-    const l = active[0];
-    const k = Math.round(l.strike * 100) % 100 === 0 ? l.strike.toFixed(0) : l.strike.toFixed(1);
-    return `Sell ${k}P, Have cash to buy shares if assigned`;
+    return `Sell ${strikeLabel(active[0].strike)}P, Have cash to buy shares if assigned`;
   }
   return active.map(l => {
     if(l.kind === "stock"){
@@ -1299,8 +1359,7 @@ export function fmtLegsEnglish(legs, { templateId = "" } = {}){
     }
     const verb = l.side > 0 ? "Buy" : "Sell";
     const qtyWord = l.qty === 1 ? "" : (NUM_WORDS[l.qty] ? `${NUM_WORDS[l.qty]} ` : `${l.qty} `);
-    const k = Math.round(l.strike * 100) % 100 === 0 ? l.strike.toFixed(0) : l.strike.toFixed(1);
-    const base = `${verb} ${qtyWord}${k}${l.kind === "call" ? "C" : "P"}`;
+    const base = `${verb} ${qtyWord}${strikeLabel(l.strike)}${l.kind === "call" ? "C" : "P"}`;
     return exps.size > 1 && l.expiry ? `${base} (${fmtDay(l.expiry)})` : base;
   }).join(", ");
 }
@@ -1320,16 +1379,18 @@ export function formatBreakevenText(strategy, summary, spot, prec = 2, opts = {}
     off,
   }).pnl;
   const fmtOne = b => fmtPrice(b, prec);
+  const oneSide = (word, b) => `${word} ${fmtOne(b)} (${fmtPct((b - S) / S, { sign: true, digits: 1 })})`;
+  const under = b => pnlAt(b * 0.98 - Math.min(0.05, b * 0.02)), over = b => pnlAt(b * 1.02 + Math.min(0.05, b * 0.02));
   if(bes.length === 1){
     const b = bes[0];
-    const above = hTs ? pnlAt(b * 1.02 + 0.05) > pnlAt(Math.max(0.01, b * 0.98 - 0.05)) : true;
-    const pct = fmtPct((b - S) / S, { sign: true, digits: 1 });
-    return `${above ? "Above" : "Below"} ${fmtOne(b)} (${pct})`;
+    return oneSide(!hTs || over(b) > under(b) ? "Above" : "Below", b);
   }
   if(bes.length === 2){
     const [b0, b1] = bes;
-    const midProfit = hTs ? pnlAt((b0 + b1) / 2) > 0 : false;
-    return `${midProfit ? "Between" : "Outside"} ${fmtOne(b0)} & ${fmtOne(b1)}`;
+    const mid = hTs ? pnlAt((b0 + b1) / 2) : 0, z = zeroPnl(S);
+    // Nothing made or lost between the two (a zero-cost risk reversal): the profit starts past one of them
+    if(hTs && Math.abs(mid) <= z && (under(b0) > z) !== (over(b1) > z)) return over(b1) > z ? oneSide("Above", b1) : oneSide("Below", b0);
+    return `${mid > z ? "Between" : "Outside"} ${fmtOne(b0)} & ${fmtOne(b1)}`;
   }
   return bes.map(fmtOne).join(", ");
 }
@@ -1348,9 +1409,7 @@ export function contractLiquidityNote(c){
 
 /** Short label for an expiry relative to nowMs ("14d", "0d"). */
 export function dteLabel(expiry, off = -5 * 3600, nowMs = Date.now()){
-  const left = Math.max(0, expiryClose(expiry, off) - nowMs / 1000);
-  const d = Math.floor(left / DAY);
-  return d <= 0 ? "0d" : `${d}d`;
+  return `${expiryDte(expiry, off, nowMs)}d`;
 }
 
 /** Validate & sanitize a leg object for persistence. */
@@ -1359,11 +1418,11 @@ export function cleanLeg(raw){
   const kind = raw.kind === "call" || raw.kind === "put" || raw.kind === "stock" ? raw.kind : null;
   if(!kind) return null;
   const side = raw.side < 0 ? -1 : 1;
-  const qty = clamp(Math.round(pos(raw.qty) ?? 1), 1, 10000);
+  const qty = clamp(Math.round(pos(raw.qty) ?? 1), 1, MAX_LEG_QTY);
   const strike = kind === "stock" ? null : pos(raw.strike);
   const expiry = kind === "stock" ? null : pos(raw.expiry);
   if(kind !== "stock" && (strike == null || expiry == null)) return null;
-  const price = fin(raw.price) && raw.price >= 0 ? +raw.price.toFixed(4) : 0;
+  const price = fin(raw.price) && raw.price >= 0 ? +raw.price.toFixed(priceDecimals(strike ?? raw.price, 4)) : 0;
   const iv = kind === "stock" ? 0 : clamp(pos(raw.iv) ?? DEFAULT_IV, IV_LO, IV_HI);
   const ivOffset = fin(raw.ivOffset) ? clamp(raw.ivOffset, -2, 2) : 0;
   return {
@@ -1391,6 +1450,7 @@ export function cleanStrategy(raw){
     rate: fin(raw.rate) ? clamp(raw.rate, 0, 0.25) : DEFAULT_RATE,
     divYield: fin(raw.divYield) ? clamp(raw.divYield, 0, 0.25) : 0,
     showOnChart: raw.showOnChart === true,
+    ...(raw.margin === true ? { margin: true } : {}),
     savedAt: fin(raw.savedAt) ? raw.savedAt : Date.now(),
   };
 }
@@ -1428,7 +1488,7 @@ export function exportMatrixCsv(matrix, strategy = null){
   for(let ri = 0; ri < matrix.prices.length; ri++){
     const p = matrix.prices[ri];
     const pct = matrix.spot > 0 ? fmtPct((p - matrix.spot) / matrix.spot, { sign: true, digits: 1 }) : "";
-    const row = [p.toFixed(2), pct, ...matrix.cells[ri].map(c => c.displayVal.toFixed(2))];
+    const row = [p.toFixed(priceDecimals(matrix.spot)), pct, ...matrix.cells[ri].map(c => c.displayVal.toFixed(2))];
     lines.push(row.map(esc).join(","));
   }
   return lines.join("\r\n");

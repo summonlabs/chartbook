@@ -4,6 +4,7 @@
    butterfly, volatility, and calendar strategies on real or synthetic chains and ranks the best. */
 import {
   DEFAULT_RATE,
+  priceDecimals,
   legEntryPrice,
   newLegId,
   newStrategyId,
@@ -56,22 +57,24 @@ export function impliedMoveForChain(chain, { spot = null, expiry = null, nowTs =
   return { move: S * movePct, movePct, iv, T };
 }
 
-/** Exact OptionStrat Optimizer default target for a sentiment, spot, and chain expiration. */
+/** Exact OptionStrat Optimizer default target for a sentiment, spot, and chain expiration. `move` is the chain's 1σ
+    implied move for every sentiment; `expectedMove` is how far the target is from the price (Neutral: 0). */
 export function defaultSentimentTarget(sentimentId, spot, chain, opts = {}){
   const S = pos(spot) ?? pos(chain?.spot) ?? 100;
   const sent = SENTIMENTS.find(s => s.id === sentimentId) || SENTIMENTS[4];
   const im = impliedMoveForChain(chain, { spot: S, expiry: opts.expiry, nowTs: opts.nowTs });
+  const dp = priceDecimals(S), least = Math.min(0.01, S * 0.01);
   if(sent.id === "neutral"){
-    return { targetPrice: +S.toFixed(2), expectedMove: 0, move: 0, movePct: 0, pct: 0, iv: im.iv, T: im.T };
+    return { targetPrice: +S.toFixed(dp), expectedMove: 0, move: im.move, movePct: im.movePct, pct: 0, iv: im.iv, T: im.T };
   }
   if(sent.id === "directional"){
-    const mv = Math.max(0.01, im.move);
-    return { targetPrice: +(S + mv).toFixed(2), expectedMove: +mv.toFixed(2), move: mv, movePct: im.movePct, pct: im.movePct, iv: im.iv, T: im.T };
+    const mv = Math.max(least, im.move);
+    return { targetPrice: +(S + mv).toFixed(dp), expectedMove: +mv.toFixed(dp), move: mv, movePct: im.movePct, pct: im.movePct, iv: im.iv, T: im.T };
   }
   const signedMove = sent.sigmaMult * im.move;
-  const rawTarget = Math.max(0.01, S + signedMove);
+  const rawTarget = Math.max(least, S + signedMove);
   const actualPct = (rawTarget - S) / S;
-  return { targetPrice: +rawTarget.toFixed(2), expectedMove: +Math.abs(rawTarget - S).toFixed(2), move: im.move, movePct: im.movePct, pct: actualPct, iv: im.iv, T: im.T };
+  return { targetPrice: +rawTarget.toFixed(dp), expectedMove: +Math.abs(rawTarget - S).toFixed(dp), move: im.move, movePct: im.movePct, pct: actualPct, iv: im.iv, T: im.T };
 }
 
 /** OptionStrat-style percentage formatting: 1 decimal under 10%, whole % at or above 10%. */
@@ -103,9 +106,10 @@ export const OPT_GOALS = Object.freeze([
   { id: "ev", label: "Expected Value" },
 ]);
 
-function isLiquid(c, synthetic){
+/** `spot`: the underlying's price. The least premium is 5 cents, in proportion for an underlying under $10. */
+function isLiquid(c, synthetic, spot){
   if(!c) return false;
-  if(!(c.price >= 0.05)) return false;
+  if(!(c.price >= Math.min(0.05, spot * 0.005))) return false;
   if(synthetic) return true;
   if(c.bid != null && c.ask != null && c.mid > 0){
     if((c.ask - c.bid) / c.mid > 0.35) return false;
@@ -165,6 +169,25 @@ function selectStrikes(rows, spot, targetPrice, impliedMove, maxN = 12){
   return out;
 }
 
+/** Neutral strikes: the listed one at the money and up to `side` each way at even steps out to `width` (or the next
+    listed strikes where the chain is coarser), so that short strikes and wings grow with volatility and time. */
+function neutralStrikes(rows, spot, width, side = 6){
+  if(!rows?.length) return [];
+  let atm = 0;
+  for(let i = 1; i < rows.length; i++) if(Math.abs(rows[i].strike - spot) < Math.abs(rows[atm].strike - spot)) atm = i;
+  const picked = [atm];
+  for(const dir of [-1, 1]){
+    let at = atm;
+    for(let n = 1; n <= side && rows[at + dir]; n++){
+      const want = rows[atm].strike + (dir * width * n) / side;
+      at += dir;
+      while(rows[at + dir] && Math.abs(rows[at + dir].strike - want) < Math.abs(rows[at].strike - want)) at += dir;
+      picked.push(at);
+    }
+  }
+  return picked.sort((a, b) => a - b).map(i => rows[i]);
+}
+
 function sparkPayoff(strategy, spot, targetTs, r, q, off, n = 24){
   const lo = spot * 0.82, hi = spot * 1.18;
   const pts = [];
@@ -176,16 +199,19 @@ function sparkPayoff(strategy, spot, targetTs, r, q, off, n = 24){
   return pts;
 }
 
-/** Scan candidate option strategies and return the top-ranked matches. */
+/** The [expiry, chain] asked for, or the nearest one when none was. An expiration whose chain is not loaded gives null:
+    never another one's strategies under its name. */
+function primaryEntry(entries, expiry){
+  return (expiry == null ? entries[0] : entries.find(e => e[0] === expiry)) || null;
+}
+
+/** Scan candidate option strategies and return the top-ranked matches (none while `opts.primaryExpiry` is not loaded). */
 export function optimizeStrategies(chainsByExpiry, opts = {}){
   const entries = chainsByExpiry instanceof Map ? [...chainsByExpiry.entries()] : Object.entries(chainsByExpiry || {}).map(([k, v]) => [+k, v]);
   entries.sort((a, b) => a[0] - b[0]);
-  if(!entries.length) return [];
-
-  const primaryExpiry = opts.primaryExpiry != null && entries.some(e => e[0] === opts.primaryExpiry) ? opts.primaryExpiry : entries[0][0];
-  const primary = entries.find(e => e[0] === primaryExpiry)[1];
-  const farEntry = entries.find(e => e[0] > primaryExpiry) || null;
+  const [primaryExpiry, primary] = primaryEntry(entries, opts.primaryExpiry) || [];
   if(!primary?.rows?.length) return [];
+  const farEntry = entries.find(e => e[0] > primaryExpiry) || null;
 
   const spot = pos(opts.spot) ?? primary.spot;
   const targetPrice = pos(opts.targetPrice) ?? spot;
@@ -211,9 +237,9 @@ export function optimizeStrategies(chainsByExpiry, opts = {}){
   const dir = targetPrice >= spot ? 1 : -1;
   const movePct = Math.abs(targetPrice - spot) / spot;
 
-  const okC = c => !!c && (!liquidOnly || isLiquid(c, synth));
+  const okC = c => !!c && (!liquidOnly || isLiquid(c, synth, spot));
   const push = (name, templateId, legs) => {
-    if(!legs.length || legs.some(l => !l._c || (liquidOnly && !isLiquid(l._c, synth)))) return;
+    if(!legs.length || legs.some(l => !okC(l._c))) return;
     cands.push({ name, templateId, legs });
   };
 
@@ -395,21 +421,12 @@ export function optimizeStrategies(chainsByExpiry, opts = {}){
 }
 
 /* ---------------- OptionStrat-style Archetype Recommender ---------------- */
-function shortPutRegTMargin(spot, strike, price, qty = 1){
-  const otm = Math.max(0, spot - strike);
-  return Math.max(0.20 * spot - otm + price, 0.10 * strike + price) * 100 * qty;
-}
-function shortCallRegTMargin(spot, strike, price, qty = 1){
-  const otm = Math.max(0, strike - spot);
-  return Math.max(0.20 * spot - otm + price, 0.10 * spot + price) * 100 * qty;
-}
-
 function buildRecCurve(strategy, spot, horizonTs, r, q, off, targetLo, targetHi, breakevens, n = 48){
   const strikes = strategy.legs.filter(l => l.kind !== "stock" && pos(l.strike)).map(l => l.strike);
   const anchors = [spot, targetLo, targetHi, ...strikes, ...(breakevens || [])].filter(pos);
   const minA = Math.min(...anchors), maxA = Math.max(...anchors);
   const span = Math.max(spot * 0.25, (maxA - minA) * 0.45);
-  const lo = Math.max(0.01, Math.min(spot * 0.52, minA - span * 0.45));
+  const lo = Math.max(Math.min(0.01, spot * 0.01), Math.min(spot * 0.52, minA - span * 0.45));
   const hi = Math.max(spot * 1.48, maxA + span * 0.45);
   const pSet = new Set([lo, hi, spot]);
   for(let i = 1; i < n; i++) pSet.add(lo + ((hi - lo) * i) / n);
@@ -420,15 +437,12 @@ function buildRecCurve(strategy, spot, horizonTs, r, q, off, targetLo, targetHi,
 }
 
 /** Generate 1 best-in-class Recommendation Card per strategy archetype for the given OptionStrat
-    sentiment, target price, optional budget, and continuous Return <-> Chance balance slider (0..1). */
+    sentiment, target price, optional budget, and continuous Return <-> Chance balance slider (0..1). None while
+    `opts.primaryExpiry` is not loaded. A card's riskAmount is its summary's collateral: the figure the Builder shows. */
 export function recommendStrategies(chainsByExpiry, opts = {}){
   const entries = chainsByExpiry instanceof Map ? [...chainsByExpiry.entries()] : Object.entries(chainsByExpiry || {}).map(([k, v]) => [+k, v]);
   entries.sort((a, b) => a[0] - b[0]);
-  if(!entries.length) return [];
-
-  const primaryExpiry = opts.primaryExpiry != null && entries.some(e => e[0] === opts.primaryExpiry) ? opts.primaryExpiry : entries[0][0];
-  const primary = entries.find(e => e[0] === primaryExpiry)[1];
-  const farEntry = entries.find(e => e[0] > primaryExpiry) || null;
+  const [primaryExpiry, primary] = primaryEntry(entries, opts.primaryExpiry) || [];
   if(!primary?.rows?.length) return [];
 
   const spot = pos(opts.spot) ?? primary.spot;
@@ -440,7 +454,7 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
   const defT = defaultSentimentTarget(sentiment, spot, primary, { expiry: primaryExpiry, nowTs });
   const targetPrice = pos(opts.targetPrice) ?? defT.targetPrice;
   const move = Math.max(spot * 0.01, pos(opts.expectedMove) ?? Math.abs(targetPrice - spot));
-  const targetLo = pos(opts.targetLo) ?? Math.max(0.01, spot - move);
+  const targetLo = pos(opts.targetLo) ?? Math.max(Math.min(0.01, spot * 0.01), spot - move);
   const targetHi = pos(opts.targetHi) ?? (spot + move);
   const balance = Math.max(0, Math.min(1, fin(opts.balance) ? opts.balance : 0.5));
   const budget = pos(opts.budget);
@@ -468,9 +482,10 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
     }
     singleStrikes = picked;
   }
-  const strikes = selectStrikes(primary.rows, spot, sentiment === "directional" ? targetHi : targetPrice, impliedMove * 1.25, 14);
-  const okC = c => !!c && (!liquidOnly || isLiquid(c, synth));
-  const stockLeg = side => ({ id: newLegId(), kind: "stock", side, qty: 100, strike: null, expiry: null, price: +spot.toFixed(2), iv: 0, ivOffset: 0, enabled: true });
+  const strikes = sentiment === "neutral" ? neutralStrikes(primary.rows, spot, impliedMove * 2)
+    : selectStrikes(primary.rows, spot, sentiment === "directional" ? targetHi : targetPrice, impliedMove * 1.25, 14);
+  const okC = c => !!c && (!liquidOnly || isLiquid(c, synth, spot));
+  const stockLeg = side => ({ id: newLegId(), kind: "stock", side, qty: 100, strike: null, expiry: null, price: +spot.toFixed(priceDecimals(spot)), iv: 0, ivOffset: 0, enabled: true });
 
   let atmI = 0, atmDist = Infinity;
   for(let i = 0; i < strikes.length; i++){
@@ -478,11 +493,11 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
     if(d < atmDist){ atmDist = d; atmI = i; }
   }
 
-  const buckets = new Map(); // templateKey -> { name, templateId, riskKind, cands: [{ legs, riskOverride? }] }
-  const addCand = (key, name, templateId, legs, riskKind = "Risk", riskOverride = null) => {
-    if(!legs.length || legs.some(l => l.kind !== "stock" && (!l._c || (liquidOnly && !isLiquid(l._c, synth))))) return;
-    if(!buckets.has(key)) buckets.set(key, { name, templateId, riskKind, cands: [] });
-    buckets.get(key).cands.push({ legs, riskOverride });
+  const buckets = new Map(); // templateKey -> { name, templateId, riskKind, margin, cands: [legs] }
+  const addCand = (key, name, templateId, legs, riskKind = "Risk", margin = false) => {
+    if(!legs.length || legs.some(l => l.kind !== "stock" && !okC(l._c))) return;
+    if(!buckets.has(key)) buckets.set(key, { name, templateId, riskKind, margin, cands: [] });
+    buckets.get(key).cands.push(legs);
   };
 
   if(sentiment === "bullish" || sentiment === "very-bullish"){
@@ -492,8 +507,7 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
       if(okC(rw.call) && rw.strike >= spot * 0.90 && rw.strike <= ccMax) addCand("covered-call", "Covered Call", "covered-call", [stockLeg(1), mkLeg(rw.call, -1, primaryExpiry, fillMode)], "Risk");
       if(okC(rw.put) && rw.strike >= spot * 0.35 && rw.strike <= spot * 1.08){
         addCand("cash-secured-put", "Cash-Secured Put", "cash-secured-put", [mkLeg(rw.put, -1, primaryExpiry, fillMode)], "Collateral");
-        const px = legEntryPrice(rw.put, -1, fillMode);
-        addCand("short-put", "Short Put", "cash-secured-put", [mkLeg(rw.put, -1, primaryExpiry, fillMode)], "Collateral", shortPutRegTMargin(spot, rw.strike, px, 1));
+        addCand("short-put", "Short Put", "cash-secured-put", [mkLeg(rw.put, -1, primaryExpiry, fillMode)], "Collateral", true);
       }
     }
     for(let i = 0; i < strikes.length; i++){
@@ -533,8 +547,7 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
     for(const rw of singleStrikes){
       if(okC(rw.put)) addCand("long-put", "Long Put", "long-put", [mkLeg(rw.put, 1, primaryExpiry, fillMode)], "Risk");
       if(okC(rw.call) && rw.strike >= spot * 0.90 && rw.strike <= spot * 2.0){
-        const px = legEntryPrice(rw.call, -1, fillMode);
-        addCand("naked-call", "Short Call", "naked-call", [mkLeg(rw.call, -1, primaryExpiry, fillMode)], "Collateral", shortCallRegTMargin(spot, rw.strike, px, 1));
+        addCand("naked-call", "Short Call", "naked-call", [mkLeg(rw.call, -1, primaryExpiry, fillMode)], "Collateral");
       }
     }
     for(let i = 0; i < strikes.length; i++){
@@ -585,9 +598,7 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
             }
           }
           if(okC(strikes[sP].put) && okC(strikes[sC].call)){
-            const mP = shortPutRegTMargin(spot, strikes[sP].strike, legEntryPrice(strikes[sP].put, -1, fillMode));
-            const mC = shortCallRegTMargin(spot, strikes[sC].strike, legEntryPrice(strikes[sC].call, -1, fillMode));
-            addCand("short-straddle", "Short Straddle", "short-straddle", [mkLeg(strikes[sP].put, -1, primaryExpiry, fillMode), mkLeg(strikes[sC].call, -1, primaryExpiry, fillMode)], "Collateral", Math.max(mP, mC) + legEntryPrice(strikes[sP].put, -1, fillMode) * 100);
+            addCand("short-straddle", "Short Straddle", "short-straddle", [mkLeg(strikes[sP].put, -1, primaryExpiry, fillMode), mkLeg(strikes[sC].call, -1, primaryExpiry, fillMode)], "Collateral");
           }
         } else if(sC - sP <= 5){
           if(sP - 1 >= 0 && sC + 1 < strikes.length && okC(strikes[sP - 1].put) && okC(strikes[sP].put) && okC(strikes[sC].call) && okC(strikes[sC + 1].call)){
@@ -599,9 +610,7 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
             ], "Risk");
           }
           if(okC(strikes[sP].put) && okC(strikes[sC].call)){
-            const mP = shortPutRegTMargin(spot, strikes[sP].strike, legEntryPrice(strikes[sP].put, -1, fillMode));
-            const mC = shortCallRegTMargin(spot, strikes[sC].strike, legEntryPrice(strikes[sC].call, -1, fillMode));
-            addCand("short-strangle", "Short Strangle", "short-strangle", [mkLeg(strikes[sP].put, -1, primaryExpiry, fillMode), mkLeg(strikes[sC].call, -1, primaryExpiry, fillMode)], "Collateral", Math.max(mP, mC) + legEntryPrice(strikes[sC].call, -1, fillMode) * 100);
+            addCand("short-strangle", "Short Strangle", "short-strangle", [mkLeg(strikes[sP].put, -1, primaryExpiry, fillMode), mkLeg(strikes[sC].call, -1, primaryExpiry, fillMode)], "Collateral");
           }
         }
       }
@@ -645,11 +654,11 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
   for(const [key, b] of buckets){
     const evals = [];
     const seen = new Set();
-    for(const cand of b.cands){
-      const sig = cand.legs.map(l => `${l.kind}:${l.side}:${l.qty}:${l.strike}:${l.expiry}`).sort().join("|");
+    for(const legs of b.cands){
+      const sig = legs.map(l => `${l.kind}:${l.side}:${l.qty}:${l.strike}:${l.expiry}`).sort().join("|");
       if(seen.has(sig)) continue;
       seen.add(sig);
-      const cleanLegs = cand.legs.map(({ _c, ...rest }) => rest);
+      const cleanLegs = legs.map(({ _c, ...rest }) => rest);
       const strategy = {
         id: newStrategyId(),
         symbol: primary.symbol,
@@ -661,9 +670,10 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
         rate: r,
         divYield: q,
         showOnChart: false,
+        ...(b.margin ? { margin: true } : {}),
       };
       const summary = strategySummary(strategy, { spot, nowTs, evalTs: nowTs, r, q, off });
-      const riskAmount = cand.riskOverride != null ? Math.max(1, cand.riskOverride) : Math.max(1, summary.collateral);
+      const riskAmount = summary.collateral;
       if(budget != null && riskAmount > budget) continue;
       const pnlAtTarget = sentiment === "directional"
         ? (evalStrategy(strategy, targetLo, targetTs, { r, q, off, priceOnly: true }).pnl + evalStrategy(strategy, targetHi, targetTs, { r, q, off, priceOnly: true }).pnl) / 2
@@ -671,7 +681,7 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
       if(pnlAtTarget <= 0) continue;
       const returnPct = (pnlAtTarget / riskAmount) * 100;
       const chance = summary.pop ?? 0;
-      const liq = liquidityScore(cand.legs, synth);
+      const liq = liquidityScore(legs, synth);
       evals.push({ key, strategy, summary, pnlAtTarget, returnPct, riskAmount, riskKind: b.riskKind, chance, ev: summary.ev, liq });
     }
     if(!evals.length) continue;

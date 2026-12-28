@@ -46,6 +46,7 @@ function parseRows(result, interval){
   const daily = DAILY.includes(interval), bucketed = BUCKETED.includes(interval);
   const isTick = interval === "tick";
   const tickTimes = isTick && Array.isArray(meta.tickTimes) ? meta.tickTimes : null;
+  const tids = isTick && Array.isArray(meta.tickTids) ? meta.tickTids : null;
   const offsetAt = isTick ? (() => 0) : offsetFnFor(meta, ts);
   const rmt = meta.regularMarketTime, lastIdx = ts.length - 1;
   const starts = (daily || isTick) ? [] : partStarts(meta);          // item 38 fix round 1: the grid starts anew there
@@ -136,7 +137,11 @@ function parseRows(result, interval){
       // merged into the bar before it instead of overwriting or reordering anything.
       out[out.length-1] = mergeInto(prev, o, h, l, c, v);
     }
-    else out.push(bar(t, o, h, l, c, v, rowTs, af));
+    else{
+      const b = bar(t, o, h, l, c, v, rowTs, af);
+      if(tids && tids[i] != null) b.tid = tids[i];         // a tick chart's trade by its id (stream-model.js seedTids)
+      out.push(b);
+    }
   }
   // item 19: an extended-hours answer (EXT on) marks its pre-market / after-hours bars `ext`
   if(!daily) markExtended(out, meta, offsetAt);
@@ -425,8 +430,12 @@ export function mergeLive(cs, fresh){
     const prev = cs[cs.length-1];
     let put = b;
     if(b.time === prev.time){
-      // item 38: the last trade alone: the forming bar keeps its open and widens
-      if(b.live) put = { ...prev, high: Math.max(prev.high, b.high), low: Math.min(prev.low, b.low), close: b.close };
+      // item 38: the last trade alone: the forming bar keeps its open and widens. A 1s bar folded from its trades
+      // (stream-model.js foldTrades1s) brings the second's whole volume so far; every other live bar has none
+      if(b.live){
+        put = { ...prev, high: Math.max(prev.high, b.high), low: Math.min(prev.low, b.low), close: b.close };
+        if((b.volume || 0) > (prev.volume || 0)) put.volume = b.volume;
+      }
       cs[cs.length-1] = put;
     }
     else if(b.time > prev.time) cs.push(b);

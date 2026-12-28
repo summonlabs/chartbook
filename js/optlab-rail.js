@@ -9,7 +9,7 @@
 import { fmtDay, fmtPrice, fmtPct, DASH } from "./format.js";
 import { state } from "./state.js";
 import { applyViewThemeAttrs } from "./theme.js";
-import { dteLabel, legEntryPrice, contractAt, groupExpiriesByMonth, contractLiquidityNote } from "./optlab-model.js";
+import { MAX_LEG_QTY, dteLabel, legEntryPrice, contractAt, groupExpiriesByMonth, contractLiquidityNote, priceDecimals, strikeLabel } from "./optlab-model.js";
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -47,7 +47,6 @@ function hideDragTip(){
   if(dragTipEl) dragTipEl.hidden = true;
 }
 
-const fmtStrike = k => Math.round(k * 100) % 100 === 0 ? k.toFixed(0) : k.toFixed(1);
 const fmtShortDate = exp => {
   const dt = new Date(exp * 1000);
   return `${dt.getUTCMonth() + 1}/${dt.getUTCDate()}/${String(dt.getUTCFullYear()).slice(-2)}`;
@@ -105,15 +104,16 @@ function openLegPopover(anchorEl, leg, opts){
   const c = contractAt(chain, leg.strike, leg.kind);
   const sym = strategy?.symbol || chain?.symbol || "";
   const off = chain?.off ?? -5 * 3600;
+  const dp = priceDecimals(leg.strike), entryPx = v => +v.toFixed(priceDecimals(leg.strike, 4));
 
   const pop = el("div", "olab-leg-pop");
   pop.setAttribute("role", "dialog");
-  pop.setAttribute("aria-label", `${sym} ${fmtStrike(leg.strike)}${leg.kind === "call" ? "C" : "P"} inspector`);
+  pop.setAttribute("aria-label", `${sym} ${strikeLabel(leg.strike)}${leg.kind === "call" ? "C" : "P"} inspector`);
 
   // Header
   const head = el("div", "olab-leg-pop-head");
   head.append(
-    el("strong", "num", `${sym} ${fmtStrike(leg.strike)}${leg.kind === "call" ? "C" : "P"} ${fmtShortDate(leg.expiry)}`),
+    el("strong", "num", `${sym} ${strikeLabel(leg.strike)}${leg.kind === "call" ? "C" : "P"} ${fmtShortDate(leg.expiry)}`),
     btn("olab-leg-pop-x", "✕", () => { closeLegPopover(); onRefresh?.(); }, "Close")
   );
   pop.append(head);
@@ -137,7 +137,7 @@ function openLegPopover(anchorEl, leg, opts){
     leg.qty = next;
   }, "Decrease quantity");
   const qInc = btn("olab-step-b", "›", () => {
-    const next = Math.min(100, leg.qty + 1);
+    const next = Math.max(leg.qty, Math.min(MAX_LEG_QTY, leg.qty + 1));
     onEditLeg?.(leg.id, { qty: next });
     qVal.textContent = String(next);
     leg.qty = next;
@@ -148,10 +148,12 @@ function openLegPopover(anchorEl, leg, opts){
   const pxBox = el("div", "olab-leg-field");
   pxBox.append(el("span", "olab-leg-lbl", "Price"));
   const pxIn = el("input", "scr-field num olab-leg-px");
-  pxIn.type = "number"; pxIn.step = "0.01"; pxIn.min = "0"; pxIn.value = leg.price.toFixed(2);
+  pxIn.type = "number"; pxIn.step = "0.01"; pxIn.min = "0"; pxIn.value = leg.price.toFixed(dp);
   pxIn.addEventListener("change", () => {
-    const v = Number(pxIn.value);
-    if(Number.isFinite(v) && v >= 0){ leg.price = +v.toFixed(4); onEditLeg?.(leg.id, { price: leg.price }); }
+    const text = String(pxIn.value).trim(), v = Number(text);      // an empty or unfinished number ("", "-") is no $0 entry
+    if(!text || !Number.isFinite(v) || v < 0){ pxIn.value = leg.price.toFixed(dp); return; }
+    leg.price = entryPx(v);
+    onEditLeg?.(leg.id, { price: leg.price });
   });
   pxBox.append(pxIn);
   ctrl.append(qtyBox, pxBox);
@@ -170,13 +172,13 @@ function openLegPopover(anchorEl, leg, opts){
     }
     grid.append(cell);
   };
-  const bidStr = c?.bid != null ? `$${c.bid.toFixed(2)}` : DASH;
-  const askStr = c?.ask != null ? `$${c.ask.toFixed(2)}` : DASH;
+  const bidStr = c?.bid != null ? `$${c.bid.toFixed(dp)}` : DASH;
+  const askStr = c?.ask != null ? `$${c.ask.toFixed(dp)}` : DASH;
   addRow("Bid", bidStr, c?.bid != null ? "up" : "", c?.bid != null ? () => {
-    leg.price = +c.bid.toFixed(4); pxIn.value = leg.price.toFixed(2); onEditLeg?.(leg.id, { price: leg.price });
+    leg.price = entryPx(c.bid); pxIn.value = leg.price.toFixed(dp); onEditLeg?.(leg.id, { price: leg.price });
   } : null, "Click to fill at Bid");
   addRow("Ask", askStr, c?.ask != null ? "down" : "", c?.ask != null ? () => {
-    leg.price = +c.ask.toFixed(4); pxIn.value = leg.price.toFixed(2); onEditLeg?.(leg.id, { price: leg.price });
+    leg.price = entryPx(c.ask); pxIn.value = leg.price.toFixed(dp); onEditLeg?.(leg.id, { price: leg.price });
   } : null, "Click to fill at Ask");
   addRow("Volume", c?.vol != null ? c.vol.toLocaleString("en-US") : DASH);
   addRow("OI", c?.oi != null ? c.oi.toLocaleString("en-US") : DASH);
@@ -257,7 +259,8 @@ function openLegPopover(anchorEl, leg, opts){
   legPopCleanup = () => document.removeEventListener("pointerdown", onOutside, true);
 }
 
-/** Render the OptionStrat month-grouped Expiration Bar, minimal Strike Ruler, Quick-Add & Chain Picker. */
+/** Render the OptionStrat month-grouped Expiration Bar, minimal Strike Ruler, Quick-Add & Chain Picker. The ruler and
+    everything that adds a leg are there only while `chain` is the active expiration's own. */
 export function renderStrikeRail(host, opts){
   const {
     chain,
@@ -271,6 +274,7 @@ export function renderStrikeRail(host, opts){
     onMoveAllToExpiry,
     onMoveLeg,
     onPreviewLeg,
+    onPreviewEnd,
     onEditLeg,
     onRemoveLeg,
     onShiftAll,
@@ -278,7 +282,7 @@ export function renderStrikeRail(host, opts){
   } = opts;
 
   host.textContent = "";
-  const off = chain?.off ?? -5 * 3600;
+  const off = chain?.off ?? opts.off ?? -5 * 3600;
   const legs = strategy?.legs || [];
   const legExps = new Set(legs.filter(l => l.enabled !== false && l.kind !== "stock" && l.expiry).map(l => l.expiry));
   if(selectedLegId && !legs.some(l => l.id === selectedLegId)) closeLegPopover();
@@ -297,7 +301,7 @@ export function renderStrikeRail(host, opts){
   }
 
   // 2. Minimal, Clean Strike Ruler (no noisy Shift/Narrow/Widen/Flip toolbar)
-  const rows = chain?.rows || [];
+  const rows = (activeExpiry == null || chain?.expiry === activeExpiry ? chain?.rows : null) || [];
   if(rows.length){
     const COL_W = 54;
     const trackWrap = el("div", "olab-track-wrap");
@@ -322,7 +326,7 @@ export function renderStrikeRail(host, opts){
     const laneShort = el("div", "olab-lane olab-lane-short");
 
     rows.forEach(rw => {
-      const kBtn = btn("olab-k num", fmtStrike(rw.strike), () => {
+      const kBtn = btn("olab-k num", strikeLabel(rw.strike), () => {
         closeLegPopover();
         quickAddStrike = quickAddStrike === rw.strike ? null : rw.strike;
         renderStrikeRail(host, opts);
@@ -352,7 +356,7 @@ export function renderStrikeRail(host, opts){
       if(selectedLegId === l.id) chip.classList.add("is-open");
       const qtyPfx = l.qty > 1 ? `${l.qty}×` : "";
       const arrow = l.side > 0 ? " ▲" : " ▼";
-      chip.textContent = `${qtyPfx}${fmtStrike(l.strike)}${l.kind === "call" ? "C" : "P"}${arrow}`;
+      chip.textContent = `${qtyPfx}${strikeLabel(l.strike)}${l.kind === "call" ? "C" : "P"}${arrow}`;
       chip.title = `${l.side > 0 ? "Long" : "Short"} ${l.qty} ${l.strike} ${l.kind.toUpperCase()} — click to inspect, drag to move (Shift+drag moves all)`;
       chip.style.left = `${idx * COL_W + 1}px`;
       chip.style.minWidth = `${COL_W - 2}px`;
@@ -367,7 +371,7 @@ export function renderStrikeRail(host, opts){
         const x0 = e.clientX;
         const startIdx = idx;
         let lastIdx = startIdx;
-        let moved = false;
+        let moved = false, ended = false;
         let rafId = 0;
         chip.classList.add("dragging");
 
@@ -378,24 +382,25 @@ export function renderStrikeRail(host, opts){
           chip.style.left = `${nextIdx * COL_W + 1}px`;
           const rw = rows[nextIdx];
           const px = legEntryPrice(rw?.[l.kind], l.side, strategy?.fillMode || "mid");
-          if(moved) showDragTip(`${l.side > 0 ? "+" : "−"}${l.qty}${l.kind === "call" ? "C" : "P"} ${fmtStrike(rw.strike)} · $${px.toFixed(2)}${mv.shiftKey ? " (all)" : ""}`, mv.clientX, mv.clientY);
+          if(moved) showDragTip(`${l.side > 0 ? "+" : "−"}${l.qty}${l.kind === "call" ? "C" : "P"} ${strikeLabel(rw.strike)} · $${px.toFixed(priceDecimals(rw.strike))}${mv.shiftKey ? " (all)" : ""}`, mv.clientX, mv.clientY);
           if(nextIdx !== lastIdx){
             lastIdx = nextIdx;
             if(onPreviewLeg && !rafId){
               rafId = (typeof requestAnimationFrame === "function" ? requestAnimationFrame : cb => setTimeout(cb, 16))(() => {
                 rafId = 0;
-                onPreviewLeg(l.id, rows[lastIdx].strike, !!mv.shiftKey);
+                if(!ended) onPreviewLeg(l.id, rows[lastIdx].strike, !!mv.shiftKey);
               });
             }
           }
         };
         const onUp = up => {
+          ended = true;
           chip.classList.remove("dragging");
           hideDragTip();
           chip.removeEventListener("pointermove", onMove);
           chip.removeEventListener("pointerup", onUp);
           chip.removeEventListener("pointercancel", onUp);
-          const delta = lastIdx - startIdx;
+          const delta = up.type === "pointercancel" ? 0 : lastIdx - startIdx;      // a drag the browser took away moves nothing
           if(!moved){
             quickAddStrike = null;
             if(selectedLegId === l.id){
@@ -418,6 +423,7 @@ export function renderStrikeRail(host, opts){
             else onMoveLeg?.(l.id, rows[lastIdx].strike);
           } else {
             chip.style.left = `${startIdx * COL_W + 1}px`;
+            onPreviewEnd?.();
           }
         };
         chip.addEventListener("pointermove", onMove);
@@ -450,16 +456,17 @@ export function renderStrikeRail(host, opts){
 
   // 3. Inline quick-add bar (when clicking an empty strike tick on the ruler)
   if(quickAddStrike != null && rows.length){
-    const rw = rows.find(r => Math.abs(r.strike - quickAddStrike) < 1e-6);
+    const near = Math.max(1e-12, Math.abs(quickAddStrike) * 1e-6);
+    const rw = rows.find(r => Math.abs(r.strike - quickAddStrike) <= near);
     if(rw){
       const pop = el("div", "olab-rail-pop");
-      pop.append(el("strong", "num", `Strike ${fmtStrike(rw.strike)}:`));
+      pop.append(el("strong", "num", `Strike ${strikeLabel(rw.strike)}:`));
       const addOpt = (kind, side, label, cls) => {
         const c = rw[kind];
         if(!c) return;
-        const b = btn(`olab-mini-btn outlined ${cls}`, `${label} ($${legEntryPrice(c, side, strategy?.fillMode || "mid").toFixed(2)})`, () => {
+        const b = btn(`olab-mini-btn outlined ${cls}`, `${label} ($${legEntryPrice(c, side, strategy?.fillMode || "mid").toFixed(priceDecimals(rw.strike))})`, () => {
           quickAddStrike = null;
-          onPickContract?.(kind, side, rw.strike, activeExpiry, c);
+          onPickContract?.(kind, side, rw.strike, chain.expiry, c);
         });
         pop.append(b);
       };
@@ -490,8 +497,8 @@ export function renderStrikeRail(host, opts){
         const td = el("td", "olab-bs");
         if(!c) return td;
         td.append(
-          btn("olab-buy", "B", () => onPickContract?.(kind, 1, rw.strike, activeExpiry, c), `Buy ${rw.strike} ${kind}`),
-          btn("olab-sell", "S", () => onPickContract?.(kind, -1, rw.strike, activeExpiry, c), `Sell ${rw.strike} ${kind}`)
+          btn("olab-buy", "B", () => onPickContract?.(kind, 1, rw.strike, chain.expiry, c), `Buy ${rw.strike} ${kind}`),
+          btn("olab-sell", "S", () => onPickContract?.(kind, -1, rw.strike, chain.expiry, c), `Sell ${rw.strike} ${kind}`)
         );
         return td;
       };
@@ -504,7 +511,7 @@ export function renderStrikeRail(host, opts){
         el("td", "num", ivt(cc?.iv)),
         el("td", "num", fx(cc?.bid)),
         el("td", "num", fx(cc?.ask)),
-        el("th", "num olab-pk", fmtStrike(rw.strike)),
+        el("th", "num olab-pk", strikeLabel(rw.strike)),
         el("td", "num", fx(pc?.bid)),
         el("td", "num", fx(pc?.ask)),
         el("td", "num", ivt(pc?.iv)),

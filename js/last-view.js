@@ -17,7 +17,7 @@ const ROUTE = "/api/lastview";
 export const READ_WAIT_MS = 500, SAVE_SOON_MS = 1500, SAVE_EVERY_MS = 120000, MAX_AGE_MS = 7 * 86400000;
 const MAX_BODY = 7.5 * 1024 * 1024;
 
-let off = false, timer = null, savedAt = 0, savedKeys = "";
+let off = false, timer = null, soon = false, savedAt = 0, savedKeys = "";      // soon: the waiting write is a fresh view's
 
 async function call(method, body){
   await accessReady;
@@ -58,11 +58,16 @@ export function saveLastView(){
   return call("PUT", body).then(r => { if(r.status === 404 || r.status === 405 || r.status === 503) off = true; return r.ok; }, () => false);
 }
 /** A chart's bars changed (loader.js persistShown, through the disk tier): written soon when this window shows another
-    view than the one written, else once SAVE_EVERY_MS have passed. */
+    view than the one written (a write waiting for its two minutes comes forward), else once SAVE_EVERY_MS have passed. */
 export function lastViewChanged(entry){
-  if(off || timer || !entry) return;
+  if(off || !entry || (timer && soon)) return;
   const s = seedOf(entry);
-  const fresh = s && !savedKeys.split(",").includes(s.key);
+  const fresh = !!s && !savedKeys.split(",").includes(s.key);
+  if(timer){
+    if(!fresh) return;
+    clearTimeout(timer);
+  }
+  soon = fresh;
   timer = setTimeout(() => { timer = null; if(!document.hidden) saveLastView(); }, Math.max(SAVE_SOON_MS, fresh ? 0 : savedAt + SAVE_EVERY_MS - Date.now()));
 }
 /** The listeners (main.js boot). */

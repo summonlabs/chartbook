@@ -20,6 +20,8 @@
    - The value chart uses item 14's full daily histories (performance.js dailyHistory: one cache for
      both tabs), asked two at a time while the tab is seen; prices are turned back into prices as
      traded with each answer's splits (portfolio-model.js).
+   - Totals are in dollars: a holding in another currency is converted at today's rate (its cost, cash
+     and past values too), and is left out of them, with a note, while the rate is not known.
    - On the chart (setting "Show positions on the chart", on): a held symbol's dashed average-cost
      line with its gain ("Avg cost 310.25 · +14.8%"), an arrow at each of its buys and sells (the
      event markers, item 16/21's mechanism: tooltip with quantity and price) and its P/L in the
@@ -54,7 +56,7 @@ import { setTip } from "./tooltip.js";
 import { fmtNum, fmtPrice, pricePrec } from "./format.js";
 import { dailyHistory, ensureDailyHistory, onDailyHistory, RETRY_MS } from "./performance.js";
 import { withLiveTrade } from "./metrics.js";
-import { fetchSummary, isAbortError, channelBusy } from "./api.js";
+import { fetchQuote, fetchSummary, isAbortError, channelBusy } from "./api.js";
 import { heldSummary, onSummary } from "./keystats.js";
 import { newestSummary, newestHistory, onCalData } from "./calendar-data.js";       // item 33: the held symbols' announced dates
 import { offsetFnFor } from "./time.js";
@@ -62,7 +64,7 @@ import { syncHoldingsList, activeOf } from "./watchlists-model.js";
 import { flatSymbols } from "./userdata.js";
 import { announceSoon } from "./announce.js";
 import { initPortfolioForms, openTxDialog, openImportDialog, isPortfolioDialogOpen, closePortfolioDialog } from "./portfolio-forms.js";
-import { buildBook, portfolioView, sortRows, parseSort, nextSort, POSITION_COLUMNS, allocation, donutPaths, ALLOC_VIEWS,
+import { buildBook, portfolioView, convertTxs, sortRows, parseSort, nextSort, POSITION_COLUMNS, allocation, donutPaths, ALLOC_VIEWS,
          equityCurve, tradeItems, tradeTip, avgCostLine, positionReadout, money, signedPct, trimNum, TX_LABEL, TAX_NOTE,
          sortTxs, cashOf, newId, openSymbols, normTx, missingSplits, rememberMapping, typeWord, cleanAccountName, sameAccount, ACCOUNT_NAME_MAX,
          txErrors } from "./portfolio-model.js";
@@ -132,11 +134,57 @@ function figuresOf(sym){
   const fig = pickFigures({ row, chart, quotes: held ? [held.q] : [], spark: watchExtraRow(k) });
   if(!fig) return null;
   // the day change of one share: the header's or the quote's own when it is of this price
-  const out = { ...fig };
+  const out = { ...fig, currency: currencyOf(k) };
   if(chart && fig === chart && hf && fin(hf.abs)) out.change = hf.abs;
   else if(held?.q && fin(held.q.regularMarketChange) && held.q.regularMarketPrice === fig.price) out.change = held.q.regularMarketChange;
   return out;
 }
+
+/* ---------------- currencies ---------------- */
+const BASE = "USD";
+/** What Yahoo prices in hundredths (pence, cents) -> the currency itself. */
+const MINOR = new Map([["GBp", "GBP"], ["GBX", "GBP"], ["ZAc", "ZAR"], ["ILA", "ILS"], ["USX", "USD"]]);
+const FX_MAX_AGE_MS = 5 * 60 * 1000;
+/** The currency `sym` trades in, or null while nothing held says. */
+function currencyOf(sym){
+  const k = K(sym), m = activeChart()?.model ?? state;
+  return heldQuote(k)?.q?.currency || (m.meta && K(m.meta.symbol) === k ? m.meta.currency : null) || dailyHistory(k)?.meta?.currency || null;
+}
+const fxRates = new Map();      // "JPY" -> {rate (dollars for one), at, tried, busy}
+/** What one unit of `cur` is worth in dollars, or null while not known (asked when due: a failure again after RETRY_MS). */
+function fxOf(cur){
+  const main = MINOR.get(cur) || cur, unit = MINOR.has(cur) ? 0.01 : 1;
+  if(main === BASE) return unit;
+  const now = Date.now(), e = fxRates.get(main) || { rate: null, at: 0, tried: -Infinity, busy: false };
+  fxRates.set(main, e);
+  if(!e.busy && !document.hidden && now - e.at >= FX_MAX_AGE_MS && now - e.tried >= RETRY_MS){
+    e.busy = true; e.tried = now;
+    fetchQuote([`${main}${BASE}=X`], { channel: "portfolio-fx:" + main }).then(a => {
+      const r = a?.data?.quoteResponse?.result?.[0]?.regularMarketPrice;
+      if(fin(r) && r > 0){ e.rate = r; e.at = Date.now(); }
+    }).catch(err => { if(isAbortError(err)) e.tried = -Infinity; }).finally(() => { e.busy = false; scheduleRender(); });
+  }
+  return e.rate == null ? null : e.rate * unit;
+}
+/** What one unit of `sym`'s own currency is worth in dollars (1: dollars, or not known to be another), or null without a rate. */
+function rateOf(sym){ const c = currencyOf(sym); return !c || c === BASE ? 1 : fxOf(c); }
+const figOrCurrency = sym => figuresOf(sym) || { currency: currencyOf(sym) };      // one sold: no price, but its gains have a currency
+let dollarCache = new Map();    // account -> {book, sig, cash}
+/** The account's book with its cash in dollars (the positions and gains stay in their own currency: portfolioView converts them). */
+function dollarBook(acc){
+  const book = bookOf(acc), rates = new Map();
+  for(const s of new Set([...book.positions.map(p => p.sym), ...book.closed, ...book.dividends.map(d => d.sym)])){ const r = rateOf(s); if(r !== 1) rates.set(s, r); }
+  if(!rates.size) return book;
+  const sig = JSON.stringify([...rates]);
+  let c = dollarCache.get(acc);
+  if(!c || c.book !== book || c.sig !== sig){
+    c = { book, sig, cash: buildBook(convertTxs(txsOf(acc), s => rates.has(s) ? rates.get(s) : 1)).cash };
+    dollarCache.set(acc, c);
+  }
+  return { ...book, cash: c.cash };
+}
+/** portfolio-model.js portfolioView of one account ("all": every one), in dollars. */
+const viewOf = acc => portfolioView(dollarBook(acc), figOrCurrency, { year: todayStr().slice(0, 4), baseCurrency: BASE, fxOf });
 const typeOf = sym => heldQuote(sym)?.q?.quoteType || dailyHistory(sym)?.meta?.instrumentType || ((activeChart()?.model ?? state).meta && K((activeChart()?.model ?? state).meta.symbol) === K(sym) ? (activeChart()?.model ?? state).meta.instrumentType : null) || null;
 
 /* ---------------- sectors (the allocation's Sector view) ---------------- */
@@ -198,6 +246,10 @@ function armRetry(m){
     if(!h || h.inflight || h.last !== "failed") continue;
     due = Math.min(due, fin(h.tried) ? h.tried + RETRY_MS : now);
   }
+  for(const s of m.noRate){                     // a rate that failed (fxOf)
+    const cur = currencyOf(s), e = fxRates.get(MINOR.get(cur) || cur);
+    if(e && !e.busy) due = Math.min(due, e.tried + RETRY_MS);
+  }
   if(due === Infinity) return;
   retryTimer = setTimeout(() => { retryTimer = null; renderPortfolio(); }, Math.max(RETRY_WAKE_MIN_MS, due - now + 50));
 }
@@ -214,7 +266,7 @@ function liveBars(sym, h){
 let curveCache = { key: "", val: null };
 function model(){
   const acc = account(), book = bookOf(acc);
-  const view = portfolioView(book, figuresOf, { year: todayStr().slice(0, 4) });
+  const view = viewOf(acc);
   view.rows = sortRows(view.rows, pref("pfSort"));
   const slices = allocation(view.rows, view.summary.cash, pref("pfAlloc"), { typeOf, sectorOf });
   // the value chart: every symbol ever traded in the filter + the benchmark
@@ -227,10 +279,14 @@ function model(){
   }
   const bh = dailyHistory(bench);
   const benchArg = bh?.bars?.length ? { sym: bench, bars: liveBars(bench, bh) } : null;
-  const sig = [txVersion, txs().length, acc, bench, ...syms.map(s => { const p = prices.get(s); return p ? s + ":" + p.bars.length + ":" + p.bars[p.bars.length - 1].close : s; }),
+  // in dollars: a symbol of another currency at today's rate on every day, left out without one
+  const rates = new Map(syms.map(s => [s, rateOf(s)])), noRate = syms.filter(s => rates.get(s) == null), foreign = syms.filter(s => rates.get(s) !== 1);
+  const sig = [txVersion, txs().length, acc, bench, ...foreign.map(s => s + "@" + rates.get(s)), ...syms.map(s => { const p = prices.get(s); return p ? s + ":" + p.bars.length + ":" + p.bars[p.bars.length - 1].close : s; }),
                benchArg ? benchArg.bars.length + ":" + benchArg.bars[benchArg.bars.length - 1].close : "-"].join("|");
   if(curveCache.key !== sig){
-    curveCache = { key: sig, val: txs().length ? equityCurve(txs(), { account: acc, prices, bench: benchArg }) : null };
+    const inDollars = new Map(prices);
+    for(const s of foreign){ const p = prices.get(s), r = rates.get(s); if(p && r != null) inDollars.set(s, { ...p, bars: p.bars.map(b => ({ ...b, close: fin(b.close) ? b.close * r : b.close })) }); }
+    curveCache = { key: sig, val: txs().length ? equityCurve(foreign.length ? convertTxs(txs(), rateOf) : txs(), { account: acc, prices: inDollars, bench: benchArg }) : null };
     portfolioStats.curves++;
   }
   const pending = syms.filter(s => !prices.has(s) && !(dailyHistory(s)?.status === "nodata" || dailyHistory(s)?.last === "failed"));
@@ -241,7 +297,7 @@ function model(){
   const splitsHint = missingSplits(txsOf(acc), s => dailyHistory(s)?.splits || []);
   // item 29: dividend income, from the held quotes / summaries and the same histories
   const div = divModelFor(acc);
-  return { acc, book, view, slices, curve: curveCache.val, syms, have, pending, failed, retry, bench, benchState, splitsHint, div };
+  return { acc, book, view, slices, curve: curveCache.val, syms, have, pending, failed, retry, noRate, bench, benchState, splitsHint, div };
 }
 const txsOf = acc => txs().filter(t => acc === "all" || t.account === acc);
 function divModelFor(acc){
@@ -420,6 +476,10 @@ function paint(m){
   // notes: prices still coming, an oversell
   const notes = [];
   if(s.unpriced) notes.push(`${s.unpriced} position${s.unpriced === 1 ? "" : "s"} without a price yet; ${s.unpriced === 1 ? "it is" : "they are"} left out of the totals.`);
+  if(s.unconverted){
+    const out = view.rows.filter(r => r.unconverted), curs = [...new Set(out.map(r => r.currency))].join(", ");
+    notes.push(`No ${curs} to ${BASE} rate just now: ${out.map(r => r.sym).join(", ")} ${out.length === 1 ? "is" : "are"} left out of the totals.`);
+  }
   if(book.issues.size) notes.push([...book.issues.values()][0] + (book.issues.size > 1 ? ` (and ${book.issues.size - 1} more)` : ""));
   setText(dom.note, notes.join(" "));
   if(dom.note.hidden !== !notes.length) dom.note.hidden = !notes.length;
@@ -498,15 +558,16 @@ function paintPositions(rows){
       dom.rows.set(r.sym, x);
     }
     if(dom.pbody.children[i] !== x.tr) dom.pbody.insertBefore(x.tr, dom.pbody.children[i] || null);
-    setText(x.sh, `${trimNum(r.shares, 4)} sh @ ${fmtPrice(r.avgCost, pricePrec(r.avgCost))}`);
+    setText(x.sh, `${trimNum(r.shares, 4)} sh @ ${fmtPrice(r.avgCost, pricePrec(r.avgCost))}` + (r.unconverted ? ` ${r.currency}` : ""));
     const [cv, cd, ct] = x.cells;
     setText(cv.a, r.value != null ? fmtMoneyShort(r.value) : "—"); setText(cv.b, r.weight != null ? r.weight.toFixed(1) + "%" : "");
     setText(cd.a, r.dayPL != null ? fmtMoneyShort(r.dayPL, { sign: true }) : "—"); setText(cd.b, r.dayPct != null ? signedPct(r.dayPct, 2) : "");
     setCls(cd.td, "num " + signCls(r.dayPL));
     setText(ct.a, r.totalPL != null ? fmtMoneyShort(r.totalPL, { sign: true }) : "—"); setText(ct.b, r.totalPct != null ? signedPct(r.totalPct) : "");
     setCls(ct.td, "num " + signCls(r.totalPL));
-    const label = `${r.sym}: ${trimNum(r.shares, 4)} shares at an average ${fmtPrice(r.avgCost, pricePrec(r.avgCost))}` +
-      (r.last != null ? `, last ${fmtPrice(r.last, pricePrec(r.last))}, value ${fmtMoney(r.value)}` : ", no price yet") +
+    const label = `${r.sym}: ${trimNum(r.shares, 4)} shares at an average ${fmtPrice(r.avgCost, pricePrec(r.avgCost))}` + (r.unconverted ? ` ${r.currency}` : "") +
+      (r.last != null ? `, last ${fmtPrice(r.last, pricePrec(r.last))}, value ${fmtMoney(r.value)}` : r.unconverted ? `, no ${r.currency} to ${BASE} rate just now` : ", no price yet") +
+      (r.fx != null && r.fx !== 1 ? ` (in ${BASE}, at today's ${r.currency} rate)` : "") +
       (r.dayPL != null ? `, day ${fmtMoney(r.dayPL, { sign: true })}` : "") + (r.totalPL != null ? `, total ${fmtMoney(r.totalPL, { sign: true })}` : "") + ". Open its chart";
     setAttr(x.open, "aria-label", label);
     if(x.open.dataset.tipText !== label){ x.open.dataset.tipText = label; setTip(x.tr, label.replace(". Open its chart", "")); }
@@ -528,6 +589,7 @@ function paintValue(m){
   if(!txs().length) lines.push("");
   else if(m.pending.length) lines.push(`Loading daily prices (${m.have} of ${m.syms.length})…`);
   if(m.failed.length) lines.push(`No daily prices for ${m.failed.join(", ")}: valued at the last trade price.`);
+  if(m.noRate.length) lines.push(`No ${BASE} rate for ${m.noRate.join(", ")}: left out.`);
   if(m.benchState === "failed") lines.push(`No daily prices for the benchmark ${m.bench}.`);
   if(m.retry.length) lines.push("Chartbook tries again in a minute.");
   if(c && c.days < 1 && !m.pending.length) lines.push("The value chart starts once there is more than one day.");
@@ -936,7 +998,7 @@ function paintTable(m){
   // fix round 1: every figure a cell shows (an edit moves the average cost and the total P/L with
   // the price unchanged), the name, the totals, the number format and each 30-day line's history
   const s0 = m.view.summary;
-  const sig = JSON.stringify([pref("thousands"), rows.map(r => [r.sym, r.name, r.shares, r.avgCost, r.cost, r.last, r.value, r.dayPL, r.totalPL, r.totalPct, r.weight]),
+  const sig = JSON.stringify([pref("thousands"), rows.map(r => [r.sym, r.name, r.shares, r.avgCost, r.unconverted && r.currency, r.cost, r.last, r.value, r.dayPL, r.totalPL, r.totalPct, r.weight]),
                               [s0.invested, s0.dayPL, s0.unrealized, s0.unrealizedPct], rows.map(r => { const h = dailyHistory(r.sym); return h?.bars ? h.bars.length + ":" + h.at : 0; })]);
   if(sig === tableEls.sig) return;
   tableEls.sig = sig;
@@ -947,7 +1009,7 @@ function paintTable(m){
     const b = el("button", "wt-open", r.sym); b.type = "button"; b.addEventListener("click", () => openSymbol(r.sym));
     th.append(b);
     if(r.name){ const n = el("span", "wt-name", r.name); th.append(n); }
-    tr.append(th, cell(trimNum(r.shares, 4)), cell(fmtPrice(r.avgCost, pricePrec(r.avgCost))), cell(r.last != null ? fmtPrice(r.last, pricePrec(r.last)) : "—"),
+    tr.append(th, cell(trimNum(r.shares, 4)), cell(fmtPrice(r.avgCost, pricePrec(r.avgCost)) + (r.unconverted ? ` ${r.currency}` : "")), cell(r.last != null ? fmtPrice(r.last, pricePrec(r.last)) : "—"),
               cell(r.value != null ? fmtMoney(r.value) : "—"), cell(r.dayPL != null ? fmtMoney(r.dayPL, { sign: true }) : "—", signCls(r.dayPL)),
               cell(r.totalPL != null ? fmtMoney(r.totalPL, { sign: true }) : "—", signCls(r.totalPL)),
               cell(r.totalPct != null ? signedPct(r.totalPct) : "—", signCls(r.totalPct)), cell(r.weight != null ? r.weight.toFixed(1) + "%" : "—"));
@@ -1055,7 +1117,8 @@ export function initPortfolio(){
   initPortfolioForms({ save: saveTx, importTxs, accounts, addAccount, existing: () => txs(), mappings: () => pf().importMappings,
                        today: () => todayStr(), lastAccount: () => lastAccount,
                        // item 29 fix round 2: a dividend row whose ex-date one added here already records
-                       dividendCheck: list => recordedBefore(txs(), list, s => divInfo(s).divs, { today: todayStr() }) });
+                       // (a dividend taken back is not that receipt: it neither replaces nor repeats one)
+                       dividendCheck: list => recordedBefore(txs(), list.map(t => t && cashOf(t) < 0 ? null : t), s => divInfo(s).divs, { today: todayStr() }) });
   tab = registerSidebarTab({ id: "portfolio", label: "Portfolio", icon: ICON, order: 50, mount,
     onShow(){ shown = true; quoteSymbolsChanged(); renderPortfolio(); eqChart?.fit(); },
     onHide(){ shown = false; quoteSymbolsChanged(); } });
@@ -1084,8 +1147,8 @@ export const heldSymbols = () => started ? bookOf("all").positions.map(p => p.sy
     Plan button's action (the button shows once it is set). */
 export function portfolioPlan(acc = "all"){
   if(!started || !txs().length) return null;
-  const v = portfolioView(bookOf(acc), figuresOf, { year: todayStr().slice(0, 4) });
-  return { rows: v.rows, cash: v.summary.cash, value: v.summary.value, unpriced: v.summary.unpriced };
+  const v = viewOf(acc);
+  return { rows: v.rows, cash: v.summary.cash, value: v.summary.value, unpriced: v.summary.unpriced + v.summary.unconverted };
 }
 let planOpener = null, planBtn = null;
 export function setPlanOpener(fn){ planOpener = typeof fn === "function" ? fn : null; if(planBtn) planBtn.hidden = !planOpener; }
@@ -1096,7 +1159,7 @@ export const portfolioBook = (acc = "all") => bookOf(acc);
     nothing is held. */
 export function portfolioValue(acc = "all"){
   if(!started || !txs().length) return null;
-  return portfolioView(bookOf(acc), figuresOf, { year: todayStr().slice(0, 4) }).summary.value;
+  return viewOf(acc).summary.value;
 }
 /** Item 35 (the position calculator's account size): that value for all accounts and, with two or more
     accounts in use, each of them: [{id, name, value, unpriced (positions without a price, not in the
@@ -1105,7 +1168,7 @@ export function portfolioValue(acc = "all"){
 export function portfolioAccounts(){
   if(!started || !txs().length) return [];
   const used = accounts().filter(a => txs().some(t => t.account === a.id));
-  const of = (id, name) => { const s = portfolioView(bookOf(id), figuresOf).summary; return { id, name, value: s.value, unpriced: s.unpriced }; };
+  const of = (id, name) => { const s = viewOf(id).summary; return { id, name, value: s.value, unpriced: s.unpriced + s.unconverted }; };
   return [of("all", "All accounts"), ...(used.length > 1 ? used.map(a => of(a.id, a.name || a.id)) : [])];
 }
 const changeFns = new Map();
@@ -1140,7 +1203,7 @@ export function resetPortfolioForTests(){
   started = false; shown = false; tab = null; dom = null; eqChart = null; tableEls = null; txAll = false;
   if(renderTimer){ clearTimeout(renderTimer); renderTimer = null; }
   clearRetry(); pendingFocus = null;
-  txVersion = 0; bookCache = new Map(); curveCache = { key: "", val: null }; sectors.clear(); lastAccount = null;
+  txVersion = 0; bookCache = new Map(); dollarCache = new Map(); fxRates.clear(); curveCache = { key: "", val: null }; sectors.clear(); lastAccount = null;
   forEachChart(inst => { const L = my(inst); L.sentPos = L.sentTrades = L.tradesKey = L.readout = null; });
   for(const k of Object.keys(portfolioStats)) portfolioStats[k] = 0;
 }

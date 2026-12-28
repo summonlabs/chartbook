@@ -131,6 +131,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             note(self.connection, True)         # a request line arrived (final audit STOP)
         if not super().parse_request():
             return False
+        try:
+            urllib.parse.urlsplit(self.path)
+        except ValueError:                      # "http://[": every route below splits it again
+            self.close_connection = True
+            self.send_json_error(400, "bad request target")
+            return False
         extra_host = getattr(self.server, "lan_host", None)
         kind = classify_host(self.headers.get("Host"), self.port, extra_host=extra_host)
         if kind == "ok":
@@ -479,6 +485,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if mgr is None or not state_change_allowed(self.headers, self.port, origin_override=self.lan_origin()):
             self.drop_unread_body()
             return self.send_json_error(403, "refused (header X-ChartDesk: 1, same origin)", no_store)
+        if not mgr.state.budget.take(self.client_address[0]):
+            return self.lan_too_many()
         body = self.read_body(1024, lan.HELLO_PATH)
         if body is None:
             return
@@ -492,6 +500,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         line_id, server_pub = res
         self.send_bytes(200, json.dumps({"id": line_id, "open": server_pub}).encode("utf-8"), JSON_CT, no_store)
 
+    def lan_too_many(self):
+        """429 before any cryptography: an address that is not linked asks too often (lan.Budget)."""
+        self.drop_unread_body()
+        self.send_json_error(429, "too many requests", {"Cache-Control": "no-store", "Retry-After": "1"})
+
     def _seal_reply(self, mgr, line_id, seq, status, body_bytes, headers=None):
         no_store = {"Cache-Control": "no-store"}
         head = json.dumps({"status": int(status), "headers": headers or {}}).encode("utf-8")
@@ -502,7 +515,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return self.send_bytes(200, sealed, "application/octet-stream", no_store)
 
     def _dispatch_lan_inner(self, method, target, inner_headers, body_bytes):
-        parts = urllib.parse.urlsplit(target or "/")
+        try:
+            parts = urllib.parse.urlsplit(target or "/")
+        except ValueError:
+            return 400, b'{"error": "bad_request"}', {}
         path = parts.path
         qs = parts.query
         if lan.is_host_only_path(path):
@@ -548,6 +564,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if known_line is None:
             self.drop_unread_body()
             return self.send_bytes(409, b"", "text/plain; charset=utf-8", no_store)
+        if not known_line and not mgr.state.budget.take(self.client_address[0]):
+            return self.lan_too_many()
         limit = lan.LARGE_BODY if known_line else lan.LITTLE_BODY
         body = self.read_body(limit, lan.SEALED_PATH)
         if body is None:
@@ -562,13 +580,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if 4 + hlen > len(plain):
                 raise ValueError("bad header length")
             head = json.loads(plain[4:4 + hlen].decode("utf-8"))
+            if not isinstance(head, dict):
+                raise ValueError("not an object")
             inner_body = plain[4 + hlen:]
             method = str(head.get("method") or "GET").upper()
             target = str(head.get("path") or "/")
             dev_key = str(head.get("key") or "")
             page = int(head.get("page") or 0)
             inner_headers = head.get("headers") if isinstance(head.get("headers"), dict) else {}
-        except (ValueError, TypeError, UnicodeDecodeError):
+        except (ValueError, TypeError, OverflowError, RecursionError):   # page: Infinity; thousands of brackets
             return self._seal_reply(mgr, line_id, seq, 400, b'{"error": "bad_request"}')
         if not lan.KEY_RE.fullmatch(dev_key):
             return self._seal_reply(mgr, line_id, seq, 400, b'{"error": "bad_device_key"}')
@@ -576,7 +596,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         admitted = mgr.state.is_admitted(dev_id)
         mgr.state.lines.mark_known(line_id, admitted)
         if not admitted:
-            k = mgr.state.knock(dev_id, page, self.headers.get("User-Agent", ""))
+            k = mgr.state.knock(dev_id, page, self.headers.get("User-Agent", ""), self.client_address[0])
             if k is None:
                 return self._seal_reply(mgr, line_id, seq, 403, b'{"error": "rejected"}')
             code, left = k
@@ -605,6 +625,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if parts.path == "/api/lan/status":
             if self.command != "GET":
+                self.drop_unread_body()
                 return self.send_json_error(405, "method not allowed", {"Allow": "GET", **no_store})
             fw = "fw=1" in (parts.query or "")
             return self.send_bytes(200, json.dumps(mgr.status(include_firewall=fw)).encode("utf-8"), JSON_CT, no_store)
@@ -618,23 +639,31 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             msg = json.loads(body.decode("utf-8")) if body else {}
             if not isinstance(msg, dict):
                 raise ValueError
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, RecursionError):
             return self.send_json_error(400, "invalid JSON body", no_store)
-        if parts.path == "/api/lan/config":
+        try:
+            return self.lan_admin_post(mgr, parts.path, msg)
+        except OSError as e:                    # lan.json could not be written (server/lan.py configure)
+            return self.send_json_error(500, "Chartbook could not save this change: " + str(e), no_store)
+
+    def lan_admin_post(self, mgr, path, msg):
+        """The POST routes of lan_admin_request, their request checked."""
+        no_store = {"Cache-Control": "no-store"}
+        if path == "/api/lan/config":
             enabled = bool(msg.get("enabled"))
             return self.send_bytes(200, json.dumps(mgr.configure(enabled)).encode("utf-8"), JSON_CT, no_store)
-        if parts.path == "/api/lan/admit":
+        if path == "/api/lan/admit":
             ok, err = mgr.state.admit(str(msg.get("id") or ""), msg.get("code"))
             if not ok:
                 return self.send_bytes(400, json.dumps({"error": err}).encode("utf-8"), JSON_CT, no_store)
             return self.send_bytes(200, json.dumps(mgr.status()).encode("utf-8"), JSON_CT, no_store)
-        if parts.path == "/api/lan/reject":
+        if path == "/api/lan/reject":
             mgr.state.reject(str(msg.get("id") or ""))
             return self.send_bytes(200, json.dumps(mgr.status()).encode("utf-8"), JSON_CT, no_store)
-        if parts.path == "/api/lan/forget":
+        if path == "/api/lan/forget":
             mgr.state.forget(str(msg.get("id") or ""))
             return self.send_bytes(200, json.dumps(mgr.status()).encode("utf-8"), JSON_CT, no_store)
-        if parts.path == "/api/lan/firewall":
+        if path == "/api/lan/firewall":
             ip = mgr.ip or lan.home_address()
             port = mgr.port or mgr.base_port
             return self.send_bytes(200, json.dumps(lan.allow_windows_firewall(ip, port)).encode("utf-8"), JSON_CT, no_store)
@@ -741,8 +770,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return static_file_allowed(path, self.directory) and not self.in_data_folder(path)
 
     def send_head(self):
-        path = self.translate_path(self.path)
-        if not static_path_allowed(self.path) or not self.public_file(path):
+        try:
+            path = self.translate_path(self.path)
+            found = ("\0" not in urllib.parse.unquote(self.path) and static_path_allowed(self.path)
+                     and self.public_file(path))
+        except ValueError:                  # a null byte (%00) or half a surrogate: no file has that name
+            found = False
+        if not found:
             self.not_found()
             return None
         if os.path.isdir(path):

@@ -2,14 +2,20 @@
 #
 # Implements:
 # - RFC 7748 X25519 Diffie-Hellman key agreement (rejects all-zero low-order shared secrets)
-# - RFC 8439 ChaCha20-Poly1305 AEAD (constant-time tag verification via hmac.compare_digest)
+# - RFC 8439 ChaCha20-Poly1305 AEAD: Python's own OpenSSL when it passes a self-test, else pure
+#   Python (constant-time tag verification via hmac.compare_digest)
 # - Tephra session derivation: SHA-256("chartdesk-lan 1 up|down" || shared || client_pub || server_pub)
 # - LineBook: ephemeral per-page sessions, max MOST=64 lines (evicts oldest unlinked first),
 #   sliding replay window BEHIND=1024 with strict nonce uniqueness.
+import ctypes
+import ctypes.util
+import glob
 import hashlib
 import hmac
+import os
 import secrets
 import struct
+import sys
 import threading
 import time
 
@@ -143,26 +149,163 @@ def _aead_mac_data(aad, ct):
     return aad + _pad16(aad) + ct + _pad16(ct) + struct.pack("<QQ", len(aad), len(ct))
 
 
-def aead_seal(key, nonce, plaintext, aad=b""):
-    """RFC 8439 ChaCha20-Poly1305 encrypt. Returns ciphertext || 16-byte tag."""
-    if len(key) != 32 or len(nonce) != 12:
-        raise ValueError("invalid key or nonce size")
+def py_aead_seal(key, nonce, plaintext, aad=b""):
+    """The pure-Python aead_seal: the fallback, and what the native one is checked against."""
     otk = chacha20_block(key, 0, nonce)[:32]
     ct = chacha20_xor(key, 1, nonce, plaintext)
     tag = _poly1305_tag(otk, _aead_mac_data(aad, ct))
     return ct + tag
 
 
-def aead_open(key, nonce, sealed, aad=b""):
-    """RFC 8439 ChaCha20-Poly1305 decrypt. Returns plaintext bytes or None if invalid."""
-    if len(key) != 32 or len(nonce) != 12 or len(sealed) < 16:
-        return None
+def py_aead_open(key, nonce, sealed, aad=b""):
+    """The pure-Python aead_open."""
     ct, tag = sealed[:-16], sealed[-16:]
     otk = chacha20_block(key, 0, nonce)[:32]
     exp = _poly1305_tag(otk, _aead_mac_data(aad, ct))
     if not hmac.compare_digest(tag, exp):
         return None
     return chacha20_xor(key, 1, nonce, ct)
+
+
+# ---------------- the same AEAD in Python's own OpenSSL ----------------
+# The pure-Python cipher takes seconds for a few MB and holds the GIL all along, so one large sealed
+# request stalled every other one. Python ships OpenSSL's libcrypto for its ssl module: called through
+# ctypes.CDLL, which releases the GIL. Used only after it answered exactly as the code above does
+# (_native_agrees); otherwise the pure-Python cipher stays.
+
+class NativeAead:
+    """ChaCha20-Poly1305 from a libcrypto (EVP_chacha20_poly1305)."""
+    SET_TAG, GET_TAG = 0x11, 0x10            # EVP_CTRL_AEAD_SET_TAG / _GET_TAG
+
+    def __init__(self, path):
+        """OSError when `path` does not load, AttributeError when it lacks a function."""
+        lib = ctypes.CDLL(path)
+        ptr, num, out_len = ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_int)
+
+        def fn(name, res, *args):
+            f = getattr(lib, name)
+            f.restype, f.argtypes = res, args
+            return f
+
+        self._new = fn("EVP_CIPHER_CTX_new", ptr)
+        self._free = fn("EVP_CIPHER_CTX_free", None, ptr)
+        self._ctrl = fn("EVP_CIPHER_CTX_ctrl", num, ptr, num, num, ptr)
+        self._clear_errors = fn("ERR_clear_error", None)
+        self._seal = tuple(fn(f"EVP_Encrypt{step}", num, *args) for step, args in (
+            ("Init_ex", (ptr, ptr, ptr, ctypes.c_char_p, ctypes.c_char_p)),
+            ("Update", (ptr, ptr, out_len, ctypes.c_char_p, num)),
+            ("Final_ex", (ptr, ptr, out_len))))
+        self._open = tuple(fn(f"EVP_Decrypt{step}", num, *args) for step, args in (
+            ("Init_ex", (ptr, ptr, ptr, ctypes.c_char_p, ctypes.c_char_p)),
+            ("Update", (ptr, ptr, out_len, ctypes.c_char_p, num)),
+            ("Final_ex", (ptr, ptr, out_len))))
+        self._cipher = fn("EVP_chacha20_poly1305", ptr)()
+        if not self._cipher:
+            raise OSError("libcrypto has no ChaCha20-Poly1305")
+        self._lib = lib                      # keeps the library loaded
+
+    def _run(self, steps, key, nonce, data, aad, out, tag=None):
+        """One message through a context of its own into `out`. True when every step succeeded;
+        with `tag` (opening) that includes the tag check."""
+        init, update, final = steps
+        ctx = self._new()
+        if not ctx:
+            raise MemoryError("EVP_CIPHER_CTX_new")
+        n, rest = ctypes.c_int(0), ctypes.create_string_buffer(32)
+        try:
+            ok = init(ctx, self._cipher, None, key, nonce) == 1
+            if ok and tag is not None:
+                ok = self._ctrl(ctx, self.SET_TAG, 16, tag) == 1
+            if ok and aad:
+                ok = update(ctx, None, ctypes.byref(n), aad, len(aad)) == 1
+            if ok and data:
+                ok = update(ctx, out, ctypes.byref(n), data, len(data)) == 1 and n.value == len(data)
+            ok = ok and final(ctx, rest, ctypes.byref(n)) == 1
+            if ok and tag is None:
+                ok = self._ctrl(ctx, self.GET_TAG, 16, ctypes.byref(out, len(data))) == 1
+            if not ok:
+                self._clear_errors()         # this thread's OpenSSL error queue is the ssl module's too
+            return ok
+        finally:
+            self._free(ctx)
+
+    def seal(self, key, nonce, plaintext, aad=b""):
+        data = bytes(plaintext)
+        out = ctypes.create_string_buffer(len(data) + 16)
+        if not self._run(self._seal, bytes(key), bytes(nonce), data, bytes(aad), out):
+            raise OSError("libcrypto could not encrypt")
+        return out.raw
+
+    def open(self, key, nonce, sealed, aad=b""):
+        data, tag = bytes(sealed[:-16]), bytes(sealed[-16:])
+        out = ctypes.create_string_buffer(max(1, len(data)))
+        if not self._run(self._open, bytes(key), bytes(nonce), data, bytes(aad), out, tag):
+            return None
+        return out.raw[:len(data)]
+
+
+def _libcrypto_paths():
+    """Where the libcrypto of this Python may be, best first."""
+    try:
+        import ssl
+        ext = getattr(ssl._ssl, "__file__", None)
+    except (ImportError, AttributeError):
+        ext = None
+    if os.name == "nt":                      # beside _ssl.pyd, in a virtual environment too
+        return sorted(glob.glob(os.path.join(glob.escape(os.path.dirname(ext)), "libcrypto-3*.dll"))) if ext else []
+    paths = [ext] if ext else []             # a look-up in _ssl also searches the libcrypto it is linked to
+    found = ctypes.util.find_library("crypto")
+    # macOS ends a process that loads the system's own unversioned libcrypto
+    if found and not (sys.platform == "darwin" and found.startswith("/usr/lib/")):
+        paths.append(found)
+    return paths
+
+
+def _native_agrees(native):
+    """True when `native` seals byte for byte as the pure-Python code, opens that, and refuses a
+    changed message, tag or aad."""
+    key, nonce = bytes(range(32)), bytes(range(12))
+    for size, aad in ((0, b""), (0, b"a"), (1, b""), (15, b"line 1"), (16, b"x" * 16), (64, b"x" * 17), (321, b"line 2")):
+        plain = bytes((i * 7 + size) & 255 for i in range(size))
+        sealed = py_aead_seal(key, nonce, plain, aad)
+        if native.seal(key, nonce, plain, aad) != sealed or native.open(key, nonce, sealed, aad) != plain:
+            return False
+        for bad in (bytes([sealed[0] ^ 1]) + sealed[1:], sealed[:-1] + bytes([sealed[-1] ^ 1])):
+            if native.open(key, nonce, bad, aad) is not None:
+                return False
+        if native.open(key, nonce, sealed, aad + b"!") is not None:
+            return False
+    return True
+
+
+def load_native():
+    """The first libcrypto that passes _native_agrees, or None (the pure-Python cipher is used)."""
+    for path in _libcrypto_paths():
+        try:
+            native = NativeAead(path)
+            if _native_agrees(native):
+                return native
+        except (OSError, AttributeError, MemoryError, ctypes.ArgumentError):
+            pass
+    return None
+
+
+_native = load_native()
+AEAD_BACKEND = "openssl" if _native is not None else "python"
+
+
+def aead_seal(key, nonce, plaintext, aad=b""):
+    """RFC 8439 ChaCha20-Poly1305 encrypt. Returns ciphertext || 16-byte tag."""
+    if len(key) != 32 or len(nonce) != 12:
+        raise ValueError("invalid key or nonce size")
+    return (_native.seal if _native is not None else py_aead_seal)(key, nonce, plaintext, aad)
+
+
+def aead_open(key, nonce, sealed, aad=b""):
+    """RFC 8439 ChaCha20-Poly1305 decrypt. Returns plaintext bytes or None if invalid."""
+    if len(key) != 32 or len(nonce) != 12 or len(sealed) < 16:
+        return None
+    return (_native.open if _native is not None else py_aead_open)(key, nonce, sealed, aad)
 
 
 # ---------------- Session framing & LineBook ----------------

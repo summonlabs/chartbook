@@ -2,9 +2,11 @@
 
     python tests/hyperliquid_test.py
 """
+import calendar
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -17,6 +19,7 @@ from server import api as sapi            # noqa: E402
 from server import hlhistory, intervals   # noqa: E402
 from server import hyperliquid as shl     # noqa: E402
 from server import upstream as sup        # noqa: E402
+from server.cache import TTLCache         # noqa: E402
 
 NOW = 1797300000                      # 2026-12-14 21:20 UTC
 DAY0 = NOW // 86400 * 86400
@@ -33,6 +36,9 @@ class FakeHL:
     def __init__(self):
         self.posts = []
         self.down = False
+        self.no_dex, self.no_coin, self.no_iv = set(), set(), set()     # those that do not answer (no_iv: no candles left)
+        self.until = None                 # no candle at or after it
+        self.trades = None                # recentTrades' answer
 
     def candle(self, t, c, v=10.0):
         return {"t": t * 1000, "T": t * 1000 + 1, "s": "x", "i": "1h", "o": str(c), "h": str(c + 1), "l": str(c - 1),
@@ -43,6 +49,20 @@ class FakeHL:
             return 800.0 if t < SPLIT else 100.0
         return 45000.0
 
+    def bar(self, coin, t, end):
+        """The candle of [t, end) as Hyperliquid sends it: never adjusted for a split inside."""
+        a, b = self.price(coin, t), self.price(coin, end - 1)
+        return dict(self.candle(t, a), h=str(max(a, b) + 1), l=str(min(a, b) - 1), c=str(b))
+
+    def months(self, r):
+        out, t = [], calendar.timegm((2025, 1, 1, 0, 0, 0))
+        while t * 1000 <= r["endTime"]:
+            end = shl.bar_end(t, "1M")
+            if t * 1000 >= r["startTime"]:
+                out.append(self.bar(r["coin"], t, end))
+            t = end
+        return out
+
     def __call__(self, body):
         if self.down:
             raise sup.UpstreamError("ConnectionError: refused")
@@ -51,7 +71,11 @@ class FakeHL:
         kind = q["type"]
         if kind == "perpDexs":
             return resp(200, [None, {"name": "xyz"}])
+        if kind == "recentTrades" and self.trades is not None:
+            return resp(200, self.trades)
         if kind == "metaAndAssetCtxs":
+            if q.get("dex", "") in self.no_dex:
+                raise sup.UpstreamError("timed out")
             if q.get("dex") == "xyz":
                 return resp(200, [{"universe": [{"name": "xyz:SNDK"}, {"name": "xyz:BTC"}]},
                                   [{"dayNtlVlm": "8e7", "markPx": "100.12", "prevDayPx": "99"},
@@ -60,11 +84,17 @@ class FakeHL:
                               [{"dayNtlVlm": "1e9", "markPx": "45000.5", "prevDayPx": "44000"}, {}]])
         if kind == "candleSnapshot":
             r = q["req"]
+            if r["coin"] in self.no_coin:
+                raise sup.UpstreamError("timed out")
+            if r["interval"] in self.no_iv:
+                return resp(200, [])
+            if r["interval"] == "1M":
+                return resp(200, self.months(r))
             step = shl.IV_S[r["interval"]]
             t0 = (r["startTime"] // 1000 + step - 1) // step * step
             out, t = [], t0
-            while t * 1000 <= r["endTime"]:
-                out.append(self.candle(t, self.price(r["coin"], t)))
+            while t * 1000 <= r["endTime"] and (self.until is None or t < self.until):
+                out.append(self.bar(r["coin"], t, t + step))
                 t += step
             return resp(200, out)
         return resp(400, {"error": "unknown"})
@@ -73,6 +103,7 @@ class FakeHL:
 class FakeYahoo:
     def __init__(self):
         self.calls = []
+        self.chart_status = 200
 
     def __call__(self, url):
         self.calls.append(url)
@@ -80,6 +111,8 @@ class FakeYahoo:
         q = dict(urllib.parse.parse_qsl(u.query))
         if u.path == "/v1/test/getcrumb":
             return sup.Response(200, b"AbCd3fGh1/k", {})
+        if u.path.startswith("/v8/finance/chart/") and self.chart_status != 200:
+            return resp(self.chart_status, {"chart": {"result": None, "error": {"code": "x"}}})
         if u.path.startswith("/v8/finance/chart/"):
             sym = urllib.parse.unquote(u.path.rsplit("/", 1)[1])
             events = {"splits": {str(SPLIT + 48000): {"date": SPLIT + 48000, "numerator": 8.0, "denominator": 1.0}}} \
@@ -116,9 +149,22 @@ def make():
     return app, y, h
 
 
+def make_at(start):
+    """make() on a clock of its own, the cache's too: -> (app, yahoo, hl, clock), clock[0] += seconds."""
+    y, h, clock = FakeYahoo(), FakeHL(), [start]
+    app = sapi.App(Client(y, h), root=None, yahoo_base="https://yahoo.test/", cookie_url="https://fc.test/",
+                   fred_base="https://fred.test/", clock=lambda: clock[0], warm_crumb=False, hl_base="https://hl.test/info",
+                   cache=TTLCache(clock=lambda: clock[0]))
+    return app, y, h, clock
+
+
 def call(app, route, qs):
     st, body, _ = app.handle(route, qs)
     return st, json.loads(body)
+
+
+def closes(d):
+    return d["chart"]["result"][0]["indicators"]["quote"][0]["close"]
 
 
 class Symbols(unittest.TestCase):
@@ -243,6 +289,153 @@ class Routes(unittest.TestCase):
             self.assertEqual((st, ts[1] - ts[0]), (200, s), iv)
 
 
+class Outages(unittest.TestCase):
+    """What one of the two not answering leaves of the other, and for how long."""
+
+    def test_a_mixed_list_keeps_its_yahoo_symbols_while_hyperliquid_is_down(self):
+        app, _, h = make()
+        h.down = True
+        st, d = call(app, "quote", "symbols=SPY,SNDKUSDC.P")
+        self.assertEqual((st, [r["symbol"] for r in d["quoteResponse"]["result"]]), (200, ["SPY"]))
+        st, d = call(app, "spark", "symbols=SNDKUSDC.P,SPY&range=1d&interval=5m")
+        self.assertEqual((st, set(d)), (200, {"SPY"}))
+        for route in ("quote", "spark"):
+            self.assertGreaterEqual(call(app, route, "symbols=SNDKUSDC.P")[0], 500, route)     # perps alone: the outage shows
+
+    def test_one_perp_without_candles_leaves_the_others(self):
+        app, _, h = make()
+        h.no_coin = {"BTC"}
+        st, d = call(app, "quote", "symbols=BTCUSDC.P,SNDKUSDC.P,SPY")
+        self.assertEqual((st, {r["symbol"] for r in d["quoteResponse"]["result"]}), (200, {"SNDKUSDC.P", "SPY"}))
+        st, d = call(app, "spark", "symbols=BTCUSDC.P,SNDKUSDC.P&range=1d&interval=5m")
+        self.assertEqual((st, set(d)), (200, {"SNDKUSDC.P"}))
+
+    def test_a_failed_split_list_is_asked_again_soon(self):
+        app, y, _, clock = make_at(NOW)
+        y.chart_status = 500
+        st, d = call(app, "chart", "symbol=SNDKUSDC.P&interval=1d&range=1mo")
+        self.assertEqual((st, closes(d)[0]), (200, 800.0))                    # as traded: nothing is known of a split
+        y.chart_status = 200
+        clock[0] += 6
+        st, d = call(app, "chart", "symbol=SNDKUSDC.P&interval=1d&range=1mo")
+        self.assertEqual((st, closes(d)[0]), (200, 100.0))
+
+    def test_a_dex_that_does_not_answer_is_not_unknown_for_an_hour(self):
+        qs = "symbol=SNDKUSDC.P&interval=1d&range=1mo"
+        app, _, h, clock = make_at(NOW)
+        h.no_dex = {"xyz"}
+        self.assertEqual(call(app, "chart", qs)[0], 404)
+        h.no_dex = set()
+        clock[0] += shl.TTL_PARTIAL + 1
+        self.assertEqual(call(app, "chart", qs)[0], 200)
+        h.no_dex = {"xyz"}                                                    # later: its last good list
+        clock[0] += shl.TTL_MARKETS + 1
+        self.assertEqual(call(app, "chart", qs)[0], 200)
+
+    def test_a_live_window_serves_its_last_answer(self):
+        app, _, h, clock = make_at(NOW)
+        h.until = DAY0 + 86400                                                # (the second window ends in 2286)
+        for qs in ("symbol=BTCUSDC.P&interval=5m&range=5d", f"symbol=BTCUSDC.P&interval=5m&period1={DAY0}&period2=9999999999"):
+            h.down = False
+            clock[0] += 100
+            st, first, _ = app.handle("chart", qs)
+            h.down = True
+            clock[0] += 70                                                    # another minute, another second: the same window
+            st, body, headers = app.handle("chart", qs)
+            self.assertEqual((st, headers["X-CD-Cache"], headers["X-CD-Age"]), (200, "stale", "70"), qs)
+            self.assertEqual(json.loads(body)["chart"]["result"][0]["timestamp"], json.loads(first)["chart"]["result"][0]["timestamp"])
+        self.assertEqual(app.handle("quote", "symbols=BTCUSDC.P")[2]["X-CD-Cache"], "stale")
+
+    def test_past_windows_are_kept_by_their_exact_end(self):
+        app, _, _ = make()
+        a = DAY0 - 86400
+        for end in (a, a + 300):                                              # (both in one TTL_PAST)
+            _, d = call(app, "chart", f"symbol=BTCUSDC.P&interval=5m&period1={a - 3600}&period2={end}")
+            self.assertEqual(d["chart"]["result"][0]["timestamp"][-1], end - 300)
+
+
+class Days(unittest.TestCase):
+    """The session's figures around 00:00 UTC."""
+
+    def test_the_poll_after_midnight_holds_the_days_last_bar(self):
+        app, _, _, _ = make_at(DAY0 + 5)
+        for iv, step in (("1m", 60), ("5m", 300), ("60m", 3600), ("4h", 14400)):
+            _, d = call(app, "chart", f"symbol=BTCUSDC.P&interval={iv}&range=1d")
+            self.assertEqual(d["chart"]["result"][0]["timestamp"], [DAY0 - step, DAY0], iv)
+
+    def test_open_is_todays(self):
+        app, _, h = make()
+        h.price = lambda coin, t: 45000.0 if t < DAY0 else 46000.0
+        r = call(app, "quote", "symbols=BTCUSDC.P")[1]["quoteResponse"]["result"][0]
+        self.assertEqual((r["regularMarketOpen"], r["regularMarketPreviousClose"]), (46000.0, 45000.0))
+        app, _, h = make()
+        h.until = DAY0                                                        # no trade yet today
+        r = call(app, "quote", "symbols=BTCUSDC.P")[1]["quoteResponse"]["result"][0]
+        self.assertEqual((r["regularMarketOpen"], r["regularMarketPreviousClose"]), (None, 45000.0))
+
+    def test_seed_names_its_trades(self):
+        app, _, h = make()
+        h.trades = [{"px": "45001", "sz": "2", "time": NOW * 1000 + 5, "tid": 12}, {"px": "45000", "sz": "1", "time": NOW * 1000, "tid": 11}]
+        for iv in ("tick", "1s"):
+            m = call(app, "chart", f"symbol=BTCUSDC.P&interval={iv}&range=1d")[1]["chart"]["result"][0]["meta"]
+            self.assertEqual(m["tickTids"], [11, 12], iv)
+        app, _, _ = make()                                                    # no trades: the day's price is none of them
+        m = call(app, "chart", "symbol=BTCUSDC.P&interval=tick&range=1d")[1]["chart"]["result"][0]["meta"]
+        self.assertEqual(m["tickTids"], [None])
+
+
+class Straddles(unittest.TestCase):
+    """Bars that hold a rebase, and months that only seem to."""
+    MK = {"coin": "xyz:SNDK", "dex": "xyz", "base": "SNDK"}
+
+    @staticmethod
+    def bar(t, o, h, l, c, v="10"):
+        return {"t": t * 1000, "o": str(o), "h": str(h), "l": str(l), "c": str(c), "v": v}
+
+    @staticmethod
+    def ohlc(r):
+        return tuple(float(r[k]) for k in "ohlc")
+
+    def hl(self, at, rows=None):
+        hl = make()[0].hl
+        hl.splits = lambda mk: [(at, 8.0)]
+        asked = []
+
+        def candles(coin, iv, start, end, ttl, live=None):
+            asked.append(iv)
+            return (rows or {}).get(iv, []), None
+        hl.candles = candles
+        return hl, asked
+
+    def test_months_end_where_the_next_begins(self):
+        day = lambda y, m, d: calendar.timegm((y, m, d, 0, 0, 0))
+        self.assertEqual([shl.bar_end(day(2026, m, 1), "1M") for m in (2, 11, 12)], [day(2026, 3, 1), day(2026, 12, 1), day(2027, 1, 1)])
+        hl, asked = self.hl(day(2026, 12, 1))                                 # the split on the 1st: November is all before it
+        r = hl.adjust([self.bar(day(2026, 11, 1), 800, 808, 792, 800)], self.MK, "1M")[0]
+        self.assertEqual((self.ohlc(r), r["v"], asked), ((100.0, 101.0, 99.0, 100.0), 80.0, []))
+
+    def test_month_with_a_split_is_rebuilt_from_its_days(self):
+        for gone in (set(), {"1h"}):                                          # (Hyperliquid keeps 5000 hours: older ones are gone)
+            app, _, h = make()
+            app.hl.splits = lambda mk: [(SPLIT, 8.0)]
+            h.no_iv = gone
+            st, d = call(app, "chart", "symbol=SNDKUSDC.P&interval=1mo&range=1y")
+            q = d["chart"]["result"][0]["indicators"]["quote"][0]
+            self.assertEqual((st, q["open"][-1], q["high"][-1], q["low"][-1], q["close"][-1]), (200, 100.0, 101.0, 99.0, 100.0), gone)
+            self.assertEqual((q["high"][-2], q["close"][-2]), (100.125, 100.0))
+
+    def test_close_from_before_the_split_is_adjusted(self):
+        t = calendar.timegm((2026, 12, 1, 0, 0, 0))
+        days = [self.bar(t + i * 86400, 800, 808, 792, 800) for i in range(3)]
+        hl, _ = self.hl(t + 9 * 86400, {"1d": days})                          # no trade since the rebase
+        self.assertEqual(self.ohlc(hl.adjust([self.bar(t, 800, 808, 792, 800)], self.MK, "1M")[0]), (100.0, 101.0, 99.0, 100.0))
+
+    def test_day_without_its_hours(self):
+        hl, asked = self.hl(DAY0 + 3600)
+        r = hl.adjust([self.bar(DAY0, 800, 816, 95, 98)], self.MK, "1d")[0]
+        self.assertEqual((self.ohlc(r), asked), ((100.0, 102.0, 95.0, 98.0), ["1h"]))
+
+
 class SavedHistory(unittest.TestCase):
     """server/hlhistory.py: the watchlists' perps' minutes, and the bars built from them."""
 
@@ -293,6 +486,40 @@ class SavedHistory(unittest.TestCase):
         self.assertEqual(d["chart"]["result"][0]["indicators"]["quote"][0]["open"][0], 100.0)
         self.assertIsNotNone(self.h.split_at("xyz:SNDK", SPLIT + 48000))        # remembered
 
+    def test_a_damaged_file_is_moved_aside_and_begun_again(self):
+        with open(self.h.path, "wb") as f:
+            f.write(b"this is not a database " * 200)
+        st, d = call(self.app, "chart", "symbol=BTCUSDC.P&interval=5m&range=5d")
+        self.assertEqual(st, 200)
+        self.assertEqual(self.h.save("BTC", self.minutes(DAY0, 3), NOW), 3)
+        self.assertEqual(self.h.last("BTC"), DAY0 + 120)
+        self.assertEqual(len([n for n in os.listdir(self.dir) if n.startswith("hl-history.corrupt-")]), 1)
+
+    def test_a_locked_file_never_fails_a_chart(self):
+        self.h.save("BTC", self.minutes(DAY0, 3), NOW)
+        self.h.close()
+        busy, hlhistory.BUSY_S = hlhistory.BUSY_S, 0.05
+        other = sqlite3.connect(self.h.path, isolation_level=None)
+        try:
+            other.execute("BEGIN EXCLUSIVE")
+            for sym in ("BTCUSDC.P", "SNDKUSDC.P"):                              # (SNDK: its split is looked up and kept too)
+                self.assertEqual(call(self.app, "chart", f"symbol={sym}&interval=5m&range=5d")[0], 200, sym)
+            self.assertIsNone(self.h.last("BTC"))
+            other.execute("ROLLBACK")
+        finally:
+            other.close()
+            hlhistory.BUSY_S = busy
+        self.h._retry_at = float("-inf")                                        # (RETRY_S later)
+        self.assertEqual(self.h.last("BTC"), DAY0 + 120)
+
+    def test_rows_without_finite_numbers(self):
+        rows = self.minutes(DAY0, 5)
+        rows[1]["c"], rows[2]["h"] = "NaN", None
+        self.assertEqual(self.h.save("BTC", rows, NOW), 3)
+        self.h._db.execute("INSERT INTO bars VALUES(1, ?, NULL, 1, 1, 1, 1)", ((DAY0 + 60) // 60,))      # one an older version kept
+        got = self.h.bars("BTC", 300, DAY0, DAY0 + 300)
+        self.assertEqual([(b["t"] // 1000, b["o"], b["h"], b["c"], b["v"]) for b in got], [(DAY0, 100.0, 105.0, 104.0, 3.0)])
+
 
 class Derived(unittest.TestCase):
     """server/intervals.py: 3m, 2h, 4h, 12h joined from Yahoo's rows."""
@@ -316,6 +543,15 @@ class Derived(unittest.TestCase):
         self.assertEqual(len(intervals.aggregate(self.result(ts, p), "2h")["timestamp"]), 4)
         # the closing print stays in the last bar
         self.assertEqual(intervals.aggregate(self.result(ts + [o + 23400], p), "2h")["timestamp"][-1], o + 21600)
+
+    def test_short_columns_end_in_empty_rows(self):
+        o = DAY0 + 52200
+        res = self.result([o + i * 3600 for i in range(7)], [[{"start": o, "end": o + 23400}]])
+        q = res["indicators"]["quote"][0]
+        q["volume"], q["close"] = q["volume"][:5], q["close"][:6]
+        del q["low"][6:]
+        b = intervals.aggregate(res, "4h")["indicators"]["quote"][0]
+        self.assertEqual((b["high"], b["close"], b["volume"]), ([104, 106], [103.5, 105.5], [40, 10]))
 
     def test_route_asks_yahoo_a_bar_more(self):
         app, y, _ = make()

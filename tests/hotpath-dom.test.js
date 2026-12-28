@@ -8147,6 +8147,7 @@ export default function(t){
   auditA3(t);                    // final audit A3: data correctness leftovers through the real modules (at the end of this file)
   auditA6(t);                    // final audit A6: the prior periods' levels from the daily bars, through the real loader (at the end of this file)
   auditStop(t);                  // final audit STOP fix round 1: js/stop.js on the page, two windows (at the end of this file)
+  optLabPage(t);                 // local: Options Lab on the page: chains that fail or come late, strategy edits, Saved, fullscreen (at the end)
 }
 /** The watchlist's price text for a 2-decimal price (the strip's own spark-priced chip). */
 const rowCellsPrice = v => fmtPrice(v, 2);
@@ -19013,5 +19014,269 @@ function auditStop(t){
         SH.unregisterCommand("app.stop");
       }
     })));
+  });
+}
+
+/* ---------------- local: Options Lab on the page (js/optlab.js, js/optlab-rail.js) ----------------
+   The real modules in the real drawer against a fake /api/options: chains of expirations 5, 33, 61 and 89 days out, priced
+   by the lab's own model at 4.5 % and 30 % (mid = the model's price), so every entry's right price is known. An answer can
+   be held back, fail (502), or say that the symbol has no options. */
+async function labPage(fn){
+  await withPage({}, async env => {
+    const S = await startSync(), OL = await import("../js/optlab.js"), DR = await import("../js/drawer.js"), OM = await import("../js/optlab-model.js");
+    const { fmtDay } = await import("../js/format.js");
+    const doc = env.dom.doc, keptSaved = S.getDoc().optStrategies, DAY = 86400, NY = -5 * 3600;
+    const app = doc.createElement("div"); app.id = "app"; doc.body.appendChild(app);
+    const area = doc.createElement("div"); area.id = "chartArea"; app.appendChild(area);
+    const now = Math.floor(Date.now() / 1000), today = Math.floor(now / DAY) * DAY;
+    const lab = {
+      exps: [5, 33, 61, 89].map(d => today + d * DAY), spot: { SPY: 600, AAPL: 200, NVQX: 180 }, at: now - 60, market: "REGULAR",
+      asked: [], fail: new Set(), none: new Set(), held: new Map(), irx: null, irxHeld: null,
+      grid: sym => { const s = lab.spot[sym], step = s >= 400 ? 5 : 2.5; return Array.from({ length: 49 }, (_, i) => s + (i - 24) * step); },
+      price: (sym, k, kind, exp) => OM.bsPrice(lab.spot[sym], k, (OM.expiryClose(exp, NY) - lab.at) / (365 * DAY), 0.045, 0, 0.3, kind),
+      /** Hold back the answers of `sym`'s expiration `exp` (null: the first one); -> the function that lets them go. */
+      hold(sym, exp){ const k = `${sym}|${exp ?? ""}`; let free; lab.held.set(k, new Promise(r => { free = r; })); return () => { lab.held.delete(k); free(); }; },
+      count: (sym, exp) => lab.asked.filter(x => x === `${sym}|${exp ?? ""}`).length,
+    };
+    const answer = (sym, exp) => {
+      const quote = { symbol: sym, regularMarketPrice: lab.spot[sym] ?? 50, regularMarketTime: lab.at, gmtOffSetMilliseconds: NY * 1000, marketState: lab.market };
+      const none = lab.none.has(sym), e = exp ?? lab.exps[0];
+      const side = kind => lab.grid(sym, e).map(strike => { const p = lab.price(sym, strike, kind, e), d = Math.min(0.01, p / 2);
+        return { strike, bid: p - d, ask: p + d, lastPrice: p, lastTradeDate: lab.at, volume: 100, openInterest: 100, impliedVolatility: 0.3, contractSize: "REGULAR" }; });
+      return { optionChain: { error: null, result: [{ underlyingSymbol: sym, quote, expirationDates: none ? [] : lab.exps,
+        options: none ? [] : [{ expirationDate: e, calls: side("call"), puts: side("put") }] }] } };
+    };
+    const base = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const u = new URL(String(url), LOCATION.href);
+      const reply = (status, body) => ({ status, ok: status < 300, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) });
+      if(u.pathname === "/api/quote"){ if(lab.irxHeld) await lab.irxHeld; return lab.irx == null ? reply(404, { error: "x" }) : reply(200, { quoteResponse: { result: [{ symbol: "^IRX", regularMarketPrice: lab.irx }] } }); }
+      if(u.pathname !== "/api/options") return base(url, init);
+      const sym = u.searchParams.get("symbol"), d = u.searchParams.get("date"), k = `${sym}|${d ?? ""}`;
+      lab.asked.push(k);
+      if(lab.held.has(k)) await lab.held.get(k);
+      return lab.fail.has(k) ? reply(502, { error: "upstream_error" }) : reply(200, answer(sym, d == null ? null : +d));
+    };
+    // (RAF.flush throws when the frames never settle: a repaint that asks for the next one forever)
+    const drain = async () => { for(let i = 0; i < 14; i++){ await new Promise(r => setImmediate(r)); RAF.flush(); } };
+    const root = () => OL.isOptLabFullscreen() ? env.$("#optlabFs") : env.$("#drawer"), all = sel => root().querySelectorAll(sel);
+    const button = text => all("button").find(b => b.textContent === text);
+    const press = text => { const b = button(text); if(!b) throw new Error("no button: " + text); click(b); RAF.flush(); };
+    const change = (el, value) => { el.value = value; fire(el, "change"); RAF.flush(); };
+    const field = label => all(".olab-af").find(w => w.children[0].textContent === label).querySelector("input");
+    const cell = (tr, sel) => tr.querySelector(sel);
+    const legs = () => all(".olab-legs tbody tr").map(tr => ({ side: cell(tr, ".olab-side-b").textContent, kind: cell(tr, ".olab-type-sel").value,
+      qty: +cell(tr, ".olab-qty").value, exp: +(cell(tr, ".olab-exp-sel")?.value ?? 0), k: +(cell(tr, ".olab-k-sel")?.value ?? 0), px: +cell(tr, ".olab-px").value, tr }));
+    const strikes = () => legs().map(l => l.k).join();
+    const pick = id => change(all(".olab-tpl-sel")[0], id);
+    /** The P&L ($) the heatmap reads out at the current price and Now. */
+    const nowPnl = () => Number(all(".olab-hm-readout .olab-ro-it").find(x => x.children[0].textContent === "P&L").children[1].textContent.replace("−", "-").replace(/[+$,]/g, ""));
+    Object.assign(state, { symbol: "SPY", candles: [], meta: null });
+    (await import("../js/quote-store.js")).clearQuotes();            // (no price from an earlier case)
+    (await import("../js/api.js")).resetSource();                    // (nor its server that was down)
+    const left = DR.openDrawer({ id: "left" }).body.parentNode; DR.closeDrawer(); left.remove();      // (nor its drawer, on a page that is gone)
+    OL.resetOptLabForTests();
+    S.getDoc().optStrategies = {};
+    try{
+      await fn({ env, lab, OL, S, OM, app, DAY, drain, root, all, button, press, change, field, legs, strikes, pick, nowPnl, day: fmtDay,
+        toasts: () => env.$("#toasts").textContent,
+        open: async (page = "build", symbol = "SPY") => { OL.openOptLab(page, { symbol }); await drain(); },
+        /** Build with the legs' table shown. */
+        openLegs: async (symbol = "SPY") => { OL.openOptLab("build", { symbol }); await drain(); if(!all(".olab-legs-wrap").length){ click(all("button").find(b => b.textContent.startsWith("Positions"))); RAF.flush(); } } });
+    }finally{
+      for(const k of [...lab.held.keys()]) lab.held.delete(k);
+      OL.closeOptLabFullscreen(); DR.closeDrawer();
+      for(const d of area.querySelectorAll("#drawer")) d.remove();      // (the next case's page gets a drawer of its own)
+      OL.resetOptLabForTests();
+      S.getDoc().optStrategies = keptSaved;
+    }
+  });
+}
+function optLabPage(t){
+  t.test("options lab: an expiration that fails is asked once however often the page repaints, says so with Retry in the Optimizer and shows no other expiration's cards; Retry asks again", async a => {
+    await labPage(async ({ lab, OL, open, drain, all, button, press }) => {
+      const e = lab.exps[2]; lab.fail.add(`SPY|${e}`);
+      await open("optimizer");
+      a.ok(all(".olab-rec-card").length > 0, "fixture: cards for the first expiration");
+      click(all(".olab-mday")[2]); await drain();
+      for(let i = 0; i < 5; i++){ OL.openOptLab("optimizer"); await drain(); }
+      a.eq(lab.count("SPY", e), 1, "one request (was: one more for every repaint, forever)");
+      a.eq(all(".olab-rec-card").length, 0, "no other expiration's cards under its date");
+      a.ok(/did not load/.test(all(".olab-rec-grid")[0].textContent) && button("Retry"), "the failure, with Retry");
+      lab.fail.clear(); press("Retry"); await drain();
+      a.eq(lab.count("SPY", e), 2); a.ok(all(".olab-rec-card").length > 0, "its cards"); a.ok(!button("Retry"));
+    });
+  });
+
+  t.test("options lab: the default Long Call waits for the selected expiration's own chain, and while another one loads or has failed no contract can be added; an added one has that chain's price and date", async a => {
+    await labPage(async ({ lab, open, openLegs, drain, all, press, legs }) => {
+      let free = lab.hold("SPY", lab.exps[1]);
+      await open();
+      a.ok(/Loading/.test(all(".olab-chain-note")[0].textContent), "the nearest chain is here, the selected one is not");
+      a.eq(all(".olab-tpl-sel").length, 0, "no strategy yet (was: a leg of the 5-day chain under 33 days)");
+      free(); await drain(); await openLegs();
+      const near = (x, y) => a.ok(Math.abs(x - y) < 0.011, `${x} is ${y}`);
+      a.eq(legs().length, 1); a.eq(legs()[0].exp, lab.exps[1]); near(legs()[0].px, lab.price("SPY", legs()[0].k, "call", lab.exps[1]));
+      // the 61-day chain, while it loads and after it failed
+      free = lab.hold("SPY", lab.exps[2]); lab.fail.add(`SPY|${lab.exps[2]}`);
+      click(all(".olab-mday")[2]); await drain();
+      const refuses = why => { a.eq(all(".olab-k").length, 0, why + ": no strikes to pick from"); press("Add +"); press("+ Buy Call"); a.eq(legs().length, 1, why + ": nothing added"); };
+      refuses("loading"); free(); await drain(); refuses("failed");
+      a.eq(lab.count("SPY", lab.exps[2]), 1);
+      lab.fail.clear(); press("Retry"); await drain();
+      click(all(".olab-k").find(b => b.textContent === "600"));
+      click(all(".olab-rail-pop button").find(b => b.textContent.startsWith("+ Buy Call"))); await drain();
+      a.eq(legs().length, 2); a.eq(legs()[1].k, 600); a.eq(legs()[1].exp, lab.exps[2]);
+      near(legs()[1].px, lab.price("SPY", 600, "call", lab.exps[2]));
+    });
+  });
+
+  t.test("options lab: a failed first request is an error with Retry, not simulated prices; only Yahoo's word that there are no options is", async a => {
+    await labPage(async ({ lab, open, drain, all, button, press }) => {
+      const tag = () => all(".olab-status-tag")[0].textContent;
+      lab.fail.add("SPY|");
+      await open();
+      a.eq(tag(), "Not loaded"); a.ok(/did not load/.test(all(".olab-chain-note")[0].textContent) && button("Retry"));
+      a.eq(lab.count("SPY"), 1, "asked once");
+      lab.fail.clear(); press("Retry"); await drain();
+      a.eq(tag(), "Live", "the real chain (was: simulated for the rest of the session)"); a.ok(button("Positions (1)"));
+      lab.none.add("NOPX"); await open("build", "NOPX");
+      a.eq(tag(), "Simulated");
+    });
+  });
+
+  t.test("options lab: a chain that comes late does not replace a strategy or symbol chosen since; a calendar built late keeps the commission; one without a later expiration says so and changes nothing", async a => {
+    await labPage(async ({ lab, openLegs, drain, all, press, change, field, legs, pick, toasts, day }) => {
+      await openLegs();
+      let free = lab.hold("SPY", lab.exps[2]);
+      pick("call-calendar"); await drain(); a.eq(legs().length, 1, "waiting for the far chain");
+      pick("iron-condor"); await drain(); a.eq(legs().length, 4);
+      free(); await drain();
+      a.eq(legs().length, 4, "the condor stays (was: replaced by the calendar)"); a.ok(legs().every(l => l.exp === lab.exps[1]));
+      // another symbol opened in the meantime
+      await openLegs("NVQX"); free = lab.hold("NVQX", lab.exps[2]); pick("call-calendar"); await drain();
+      await openLegs("AAPL"); free(); await drain();
+      a.eq(legs().length, 1, "AAPL keeps its own"); a.ok(Math.abs(legs()[0].k - 200) <= 10, "at its own price: " + legs()[0].k);
+      // the late branch carries over what the direct one does
+      press("▾ More"); change(field("Comm/ct"), "0.65");
+      free = lab.hold("AAPL", lab.exps[2]); pick("call-calendar"); await drain(); free(); await drain();
+      a.eq(legs().map(l => l.exp).join(), [lab.exps[1], lab.exps[2]].join()); a.eq(field("Comm/ct").value, "0.65");
+      change(field("Rate"), ""); a.eq(field("Rate").value, "4.5", "an emptied field is no change");
+      // the last expiration has none after it
+      const was = legs().map(l => `${l.k}@${l.exp}`).join();
+      click(all(".olab-mday")[3]); await drain(); pick("put-calendar"); await drain();
+      a.eq(legs().map(l => `${l.k}@${l.exp}`).join(), was, "unchanged"); a.ok(toasts().includes(`needs an expiration after ${day(lab.exps[3])}`), toasts());
+    });
+  });
+
+  t.test("options lab: another expiration in the legs' table takes that chain's nearest strike and price, or changes nothing when it does not load; call to put keeps quantity, strike and date; an emptied price stays", async a => {
+    await labPage(async ({ lab, openLegs, drain, change, legs, OM }) => {
+      const grid = lab.grid, near = (x, y) => a.ok(Math.abs(x - y) < 0.011, `${x} is ${y}`);
+      lab.grid = (sym, e) => e === lab.exps[2] ? Array.from({ length: 11 }, (_, i) => 500 + i * 20) : grid(sym);
+      await openLegs();
+      const set = (sel, v) => change(legs()[0].tr.querySelector(sel), v);
+      set(".olab-k-sel", "605"); a.eq(legs()[0].k, 605);
+      set(".olab-exp-sel", String(lab.exps[2])); await drain();
+      a.eq(legs()[0].exp, lab.exps[2]); a.eq(legs()[0].k, 600, "a listed strike"); near(legs()[0].px, lab.price("SPY", 600, "call", lab.exps[2]));
+      lab.fail.add(`SPY|${lab.exps[3]}`); const px = legs()[0].px;
+      set(".olab-exp-sel", String(lab.exps[3])); await drain();
+      a.eq(legs()[0].exp, lab.exps[2], "the old expiration is back"); a.eq(legs()[0].px, px); a.eq(lab.count("SPY", lab.exps[3]), 1);
+      set(".olab-qty", "500"); a.eq(legs()[0].qty, 500); set(".olab-qty", "99999"); a.eq(legs()[0].qty, OM.MAX_LEG_QTY); set(".olab-qty", "3");
+      set(".olab-type-sel", "put");
+      const l = legs()[0]; a.eq([l.kind, l.qty, l.k, l.exp].join(), ["put", 3, 600, lab.exps[2]].join()); near(l.px, lab.price("SPY", 600, "put", lab.exps[2]));
+      set(".olab-px", ""); a.eq(legs()[0].px, l.px, "not $0");
+    });
+  });
+
+  t.test("options lab: Narrow, Widen and Shift keep a spread what it is: strikes never meet or cross, the body stays, and all legs move or none", async a => {
+    await labPage(async ({ openLegs, drain, change, press, legs, strikes, pick }) => {
+      await openLegs(); press("▾ More");
+      const strike = (i, k) => change(legs()[i].tr.querySelector(".olab-k-sel"), String(k)), times = (text, n) => { for(let i = 0; i < n; i++) press(text); };
+      pick("bull-call-spread"); await drain(); strike(1, 610); strike(0, 605);
+      press("Narrow"); a.eq(strikes(), "605,610", "no room (was: 610,605)"); a.eq(legs().map(l => l.side).join(), "Buy,Sell");
+      press("Widen"); a.eq(strikes(), "600,615"); press("Narrow"); a.eq(strikes(), "605,610");
+      strike(1, 635); times("Shift ▶", 20); a.eq(strikes(), "690,720", "stopped together at the last strike");
+      times("◀ Shift", 17); a.eq(strikes(), "605,635", "and back");
+      pick("long-call-butterfly"); await drain(); a.eq(strikes(), "590,600,610", "fixture");
+      press("Widen"); a.eq(strikes(), "585,600,615", "symmetric"); times("Narrow", 5); a.eq(strikes(), "595,600,605", "as far as it goes");
+      pick("long-straddle"); await drain(); press("Widen"); a.eq(strikes(), "600,600", "a straddle has no wings (was: 605,605)");
+    });
+  });
+
+  t.test("options lab: while a strike is dragged the figures and the heatmap show it there, and a drag taken away puts them back", async a => {
+    await labPage(async ({ openLegs, all, legs }) => {
+      await openLegs();
+      const seen = () => all(".olab-stats5")[0].textContent + all(".olab-hm")[0].textContent, was = seen(), k = legs()[0].k;
+      const chip = all(".olab-chip")[0], send = (type, o = {}) => { for(const f of [...(chip.listeners[type] || [])]) f({ type, button: 0, pointerId: 1, clientX: 0, clientY: 0, preventDefault(){}, stopPropagation(){}, ...o }); RAF.flush(); };
+      const heat = all(".olab-hm")[0].textContent;
+      send("pointerdown"); send("pointermove", { clientX: 108 });
+      a.ok(seen() !== was && all(".olab-hm")[0].textContent !== heat, "the heatmap too (was: only the figures)");
+      send("pointercancel"); a.eq(seen(), was); a.eq(legs()[0].k, k);
+    });
+  });
+
+  t.test("options lab: Now is worth what was paid: a Treasury rate that comes after the chains, and a market closed for two days, make no loss", async a => {
+    await labPage(async ({ lab, openLegs, open, drain, all, press, field, nowPnl, pick }) => {
+      let free; lab.irxHeld = new Promise(r => { free = r; }); lab.irx = 3.6;
+      await openLegs(); pick("synthetic-long"); await drain(); press("▾ More");
+      a.eq(field("Rate").value, "4.5"); a.ok(Math.abs(nowPnl()) <= 1, "at 4.5 %: " + nowPnl());
+      free(); await drain();
+      a.eq(field("Rate").value, "3.6"); a.ok(Math.abs(nowPnl()) <= 1, "at 3.6 %: " + nowPnl());
+      lab.at -= 2 * 86400; lab.market = "CLOSED";
+      await open("build", "AAPL");
+      a.eq(all(".olab-status-tag")[0].textContent, "Closed"); a.ok(Math.abs(nowPnl()) <= 1, "closed: " + nowPnl());
+    });
+  });
+
+  t.test("options lab: Save as under another name keeps the first one, the same name updates in place, a typed name outlives a repaint, and Chart lines off is off for the saved copy too", async a => {
+    await labPage(async ({ OL, S, openLegs, open, all, press, change, legs, drain }) => {
+      const saved = () => Object.values(S.getDoc().optStrategies), byName = n => saved().find(s => s.name === n);
+      const input = () => all(".olab-save-form input")[0], submit = () => { for(const f of all(".olab-save-form")[0].listeners.submit) f({ preventDefault(){} }); RAF.flush(); };
+      const saveAs = n => { press("Save"); input().value = n; submit(); };
+      await openLegs(); saveAs("Alpha"); a.eq(saved().length, 1);
+      change(legs()[0].tr.querySelector(".olab-qty"), "3");
+      press("Save"); input().value = "Beta"; OL.openOptLab("build"); await drain();
+      a.eq(input().value, "Beta", "the draft (was: the strategy's name again)"); submit();
+      a.eq(saved().length, 2, "a second strategy"); a.eq(byName("Alpha").legs[0].qty, 1, "the first as it was"); a.eq(byName("Beta").legs[0].qty, 3);
+      change(legs()[0].tr.querySelector(".olab-qty"), "4"); saveAs("Beta"); a.eq(saved().length, 2); a.eq(byName("Beta").legs[0].qty, 4);
+      const lines = on => { const c = all(".olab-top .olab-chk input")[0]; c.checked = on; fire(c, "change"); RAF.flush(); };
+      lines(true); a.ok(OL.optlabChartLevels("SPY").length > 0); a.eq(byName("Beta").showOnChart, true);
+      lines(false); a.eq(OL.optlabChartLevels("SPY").length, 0, "off (was: the saved copy's lines)"); a.eq(byName("Beta").showOnChart, false);
+      byName("Beta").showOnChart = true; a.eq(OL.optlabChartLevels("SPY").length, 0, "the strategy worked on speaks for its copy");
+      await open("saved"); const rows = () => all(".olab-opt-tbl tbody tr").length;
+      a.eq(rows(), 2); press("Dup"); a.eq(rows(), 3, "listed at once");
+    });
+  });
+
+  t.test("options lab: Saved shows no risk for a symbol whose price is not known; opening it there drops the Optimizer's target for the old symbol; a budget is a positive number, 0 or nothing", async a => {
+    await labPage(async ({ lab, S, open, drain, all, press, change }) => {
+      S.getDoc().optStrategies = { x: { id: "x", symbol: "NVQX", name: "Short put", templateId: "custom", savedAt: 1, showOnChart: false, fillMode: "mid", commission: 0, rate: 0.045, divYield: 0,
+        legs: [{ id: "l1", kind: "put", side: -1, qty: 1, strike: 170, expiry: lab.exps[1], price: 2.5, iv: 0.3, ivOffset: 0, enabled: true }] } };
+      await open("optimizer");
+      change(all(".olab-target-in")[0], "650"); await drain(); a.eq(all(".olab-target-in")[0].value, "650");
+      const budget = () => all(".olab-budget-in")[0], cards = () => all(".olab-rec-card").length, msg = () => all(".olab-budget-msg")[0];
+      a.ok(cards() > 0, "fixture");
+      change(budget(), "-5"); await drain(); a.ok(!msg().hidden && /negative/.test(msg().textContent)); a.ok(cards() > 0, "the results stay");
+      change(budget(), "0"); await drain(); a.ok(msg().hidden); a.eq(cards(), 0); a.ok(/budget of \$0/.test(all(".olab-rec-grid")[0].textContent));
+      change(budget(), ""); await drain(); a.ok(cards() > 0, "no limit");
+      press("Saved"); press("All symbols");
+      const tds = () => all(".olab-opt-tbl tbody tr")[0].children.map(c => c.textContent);
+      a.eq(tds()[2], "CR $250", "what it was sold for is known"); a.eq(tds().slice(3, 6).join(), "—,—,—", "its risk is not (was: worked out at $100)");
+      press("Open"); await drain(); press("Optimizer"); await drain();
+      a.ok(+all(".olab-target-in")[0].value < 300, "NVQX's own target: " + all(".olab-target-in")[0].value);
+      press("Saved"); a.ok(tds().slice(3, 6).every(x => x !== "—"), "known once its chain is here: " + tds().join());
+    });
+  });
+
+  t.test("options lab: the fullscreen studio takes focus and makes the page under it inert; Escape gives the page and focus back", async a => {
+    await labPage(async ({ env, OL, app, drain }) => {
+      const M = await import("../js/modal.js"), probe = env.dom.doc.createElement("div"); env.dom.doc.body.appendChild(probe);
+      M.modalOpened(probe); M.modalClosed(probe);              // (forgets the layers of earlier cases' pages)
+      const opener = env.dom.doc.createElement("button"); app.appendChild(opener); opener.focus();
+      OL.openOptLabFullscreen("build", { symbol: "SPY" }); await drain();
+      a.eq(app.inert, true, "nothing behind it can be reached"); a.ok(env.$("#optlabFs").contains(env.dom.active), "focus is in it");
+      OL.handleOptLabEscape();
+      a.ok(!OL.isOptLabFullscreen()); a.eq(app.inert, false); a.ok(env.dom.active === opener, "focus back on what opened it");
+    });
   });
 }

@@ -59,7 +59,7 @@ async function forgetDevice(id, name, onDone){
     lastStatus = r.data;
     toast(`Removed ${name}`, 2400, { id: "lan-forget" });
     onDone?.();
-  }
+  } else if(r.data?.error) toast(r.data.error, 4000, { id: "lan-forget" });
 }
 
 function tickKnockLeft(){
@@ -99,6 +99,9 @@ async function tryAdmit(typed){
       toast("Device linked", 2400, { id: "lan-admit" });
       renderKnockDialog(lastStatus.knocks);
       paintPanel();
+    } else if(r.status >= 500){
+      toast(r.data?.error || "The device could not be linked", 4000, { id: "lan-admit" });
+      knockInp?.focus?.();
     } else {
       knockWrong = true;
       paintKnockHint();
@@ -170,12 +173,19 @@ function renderKnockDialog(knocks){
   if(typeof requestAnimationFrame === "function") requestAnimationFrame(() => knockInp?.focus?.());
 }
 
+/** The switch was not saved: say why, and show what the server does now (off stops it even then). */
+async function configFailed(r){
+  fwError = r.data?.error || "Chartbook could not save this change.";
+  await fetchStatus();
+}
+
 async function switchRemote(on){
   fwError = "";
   if(!on){
     asking = false;
     const r = await storeApi("POST", "/api/lan/config", { body: JSON.stringify({ enabled: false }) });
     if(r.status === 200 && r.data) lastStatus = r.data;
+    else await configFailed(r);
     hideKnock();
     paintPanel();
     return;
@@ -184,7 +194,8 @@ async function switchRemote(on){
   paintPanel();
   const r = await storeApi("POST", "/api/lan/config", { body: JSON.stringify({ enabled: true }) });
   if(r.status === 200 && r.data) lastStatus = r.data;
-  if(lastStatus?.running && lastStatus.url){
+  else await configFailed(r);
+  if(!fwError && lastStatus?.running && lastStatus.url){
     paintPanel();
     const fw = await storeApi("POST", "/api/lan/firewall", { body: "{}" });
     if(fw.status === 200 && fw.data?.error) fwError = fw.data.error;

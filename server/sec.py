@@ -7,6 +7,7 @@
 # www.sec.gov's own ticker list is never asked: it refuses a client that sends no contact address.
 import datetime
 import json
+import math
 import re
 import urllib.parse
 
@@ -24,6 +25,13 @@ FILINGS_KEPT = 400
 MAX_CIKS = 3
 MAX_ANNUAL, MAX_QUARTERS = 20, 48
 CIK_RE = re.compile(r"_(\d{1,10})$")
+# The reports whose figures the statements are made of, each with its amendments (/A). A proxy statement (DEF 14A) gives
+# net income too, under rules of its own. A year comes from a yearly report: a 10-Q may give the last 12 months.
+ANNUAL_FORMS = ("10-K", "20-F", "40-F")
+PERIODIC_FORMS = (*ANNUAL_FORMS, "10-Q")
+YEAR_DAYS = (340, 385)      # first day to last
+QUARTER_DAYS = (75, 119)    # 12 to 17 weeks: a 52-week year of 12, 12, 12 and 16 weeks has a long quarter
+END_SLACK = 7               # days between two ends of one period (a 52-week year's own end, and the month's)
 
 # ---- statement lines: id -> (what it is, tags in order of preference; us-gaap and ifrs-full names never clash here)
 #   flow  an amount over a period (a quarter is worked out from year-to-date figures when it is not reported)
@@ -111,15 +119,22 @@ def split_factor(filed, splits):
     return f
 
 
-def tag_periods(rows, kind, splits):
-    """One tag's facts -> ({end: value} for years, {end: value} for quarters). The fact filed last wins (a restatement)."""
+def tag_periods(rows, kind, splits, worked=None):
+    """One tag's facts -> ({end: value} for years, {end: value} for quarters). The fact filed last wins (a restatement).
+    `worked`: a set that takes the ends of the quarters worked out by subtraction."""
     latest = {}
     for r in rows:
         v, end = r.get("val"), r.get("end")
         if not isinstance(v, (int, float)) or isinstance(v, bool) or not end:
             continue
-        if kind != "at" and not r.get("start"):
+        form = str(r.get("form") or "").removesuffix("/A")
+        if form not in PERIODIC_FORMS:
             continue
+        if kind != "at":
+            if not r.get("start"):
+                continue
+            if form not in ANNUAL_FORMS and YEAR_DAYS[0] <= _day(end) - _day(r["start"]) <= YEAR_DAYS[1]:
+                continue
         key = (r.get("start") if kind != "at" else None, end)
         old = latest.get(key)
         if old is None or r.get("filed", "") >= old[0]:
@@ -132,20 +147,70 @@ def tag_periods(rows, kind, splits):
     years, quarters, by_start = {}, {}, {}
     for (start, end), (_, v) in latest.items():
         n = _day(end) - _day(start)
-        if 340 <= n <= 385:
+        if YEAR_DAYS[0] <= n <= YEAR_DAYS[1]:
             years[end] = v
-        if 75 <= n <= 105:
+        if QUARTER_DAYS[0] <= n <= QUARTER_DAYS[1]:
             quarters[end] = v
-        if n <= 385:
+        if n <= YEAR_DAYS[1]:
             by_start.setdefault(start, []).append((end, v))
     if kind != "avg":
         # year to date less the year to date a quarter earlier (a cash flow statement's only form; every fourth quarter)
         for rows_ in by_start.values():
             rows_.sort()
             for (e0, v0), (e1, v1) in zip(rows_, rows_[1:]):
-                if 75 <= _day(e1) - _day(e0) <= 105 and e1 not in quarters:
+                if QUARTER_DAYS[0] <= _day(e1) - _day(e0) <= QUARTER_DAYS[1] and e1 not in quarters:
                     quarters[e1] = v1 - v0
+                    if worked is not None:
+                        worked.add(e1)
     return years, quarters
+
+
+def merge_ends(src, ends):
+    """The periods of `ends`, oldest first: [(end, lines)]. Ends up to END_SLACK days apart are one period: the end with the
+    most lines (the later of two alike), and from the others only the lines it lacks. A balance sheet or a cash flow statement
+    dated that near joins it too; a lone figure of another day does not."""
+    day = {e: _day(e) for e in src}
+    groups = []
+    for e in sorted(ends):
+        if groups and day[e] - day[groups[-1][0]] <= END_SLACK:
+            groups[-1].append(e)
+        else:
+            groups.append([e])
+    out = []
+    for g in groups:
+        end = max(g, key=lambda e: (len(src[e]), e))
+        lines = dict(src[end])
+        near = [e for e in src if e != end and (e in g or (e not in ends and abs(day[e] - day[end]) <= END_SLACK
+                                                           and ("assets" in src[e] or "cfo" in src[e])))]
+        for e in sorted(near, key=lambda e: (abs(day[e] - day[end]), e)):
+            for line, v in src[e].items():
+                lines.setdefault(line, v)
+        out.append((end, lines))
+    return out
+
+
+def _share_power(p):
+    """The power of ten (0, 3, 6, -3, -6) the share count is away from net income / earnings per share, or None when the period
+    cannot tell."""
+    if p.get("_worked") or not (p.get("shares") and p.get("eps") and p.get("netinc")):
+        return None
+    away = math.log10(abs(p["shares"] * p["eps"] / p["netinc"]))
+    power = 3 * round(away / 3)
+    return power if abs(power) in (3, 6) and abs(away - power) < 0.4 else 0
+
+
+def fix_shares(periods):
+    """Share counts filed in thousands or millions as if they were shares (or the other way), put right in place. A count that
+    fits the other periods' as it is stays: there the earnings per share or the net income is the one off."""
+    powers = [_share_power(p) for p in periods]
+    good = sorted(p["shares"] for p, n in zip(periods, powers) if n == 0 and p["shares"] > 0)
+    usual = good[len(good) // 2] if good else None
+    for p, n in zip(periods, powers):
+        if not n or p["shares"] < 0:
+            continue
+        right = p["shares"] / 10 ** n if n > 0 else p["shares"] * 10 ** -n
+        if usual is None or abs(math.log10(right / usual)) < abs(math.log10(p["shares"] / usual)):
+            p["shares"] = right
 
 
 def _derive(p):
@@ -157,7 +222,8 @@ def _derive(p):
         p["liabilities"] = p["assets"] - p["equity"]
     if g("cfo") is not None and g("capex") is not None:
         p["fcf"] = p["cfo"] - p["capex"]
-    if g("shares") is None and g("eps") and g("netinc") is not None:
+    # (not from an EPS worked out by subtraction: the quarters' EPS do not add up to the year's)
+    if g("shares") is None and g("eps") and g("netinc") is not None and not g("_worked"):
         p["shares"] = p["netinc"] / p["eps"]
     cur = g("_debtcur")
     if cur is None and (g("_ltcur") is not None or g("_short") is not None):
@@ -179,13 +245,13 @@ def _derive(p):
 
 def statements(doc, splits=()):
     """companyfacts JSON -> {name, cik, currency, annual: [...], quarterly: [...]}, oldest first. A period is one the
-    net income or revenue is given for; balance sheet lines join it by its last day."""
+    net income or revenue is given for; balance sheet lines join it by its last day (merge_ends)."""
     facts = doc.get("facts")
     if not isinstance(facts, dict):
         raise ValueError("not a companyfacts answer")
     cur = main_currency(facts)
     years, quarters = {}, {}
-    ends_y, ends_q = set(), set()
+    ends_y, ends_q, eps_worked = set(), set(), set()
     for line, (kind, tags) in LINES.items():
         ys, qs = {}, {}
         for tag in tags.split():
@@ -193,7 +259,10 @@ def statements(doc, splits=()):
                 rows = (((facts.get(tax) or {}).get(tag) or {}).get("units") or {}).get(_unit(kind, cur))
                 if not rows:
                     continue
-                y, q = tag_periods(rows, kind, splits)
+                worked = set()
+                y, q = tag_periods(rows, kind, splits, worked)
+                if line == "eps":
+                    eps_worked |= {end for end in worked if end not in qs}
                 for into, got in ((ys, y), (qs, q)):
                     for end, v in got.items():
                         into.setdefault(end, v)         # the first tag that has the period
@@ -204,15 +273,19 @@ def statements(doc, splits=()):
             years.setdefault(end, {})[line] = v
         for end, v in qs.items():
             quarters.setdefault(end, {})[line] = v
+    for end in eps_worked:
+        quarters[end]["_worked"] = True
 
     def table(src, ends, keep):
-        return [{"end": e, **_derive(dict(src[e]))} for e in sorted(ends)[-keep:]]
+        periods = merge_ends(src, ends)[-keep:]
+        fix_shares([p for _, p in periods])
+        return [{"end": e, **_derive(p)} for e, p in periods]
     return {"name": doc.get("entityName") or "", "cik": int(doc.get("cik") or 0), "currency": cur,
             "annual": table(years, ends_y, MAX_ANNUAL), "quarterly": table(quarters, ends_q, MAX_QUARTERS)}
 
 
 def filings(doc):
-    """submissions JSON -> {name, cik, industry, filings: [{form, date, period, items, title, url}]}, newest first."""
+    """submissions JSON -> {name, cik, industry, filings: [{form, date, accepted, period, items, title, url}]}, newest first."""
     r = (doc.get("filings") or {}).get("recent") or {}
     cik, out = int(doc.get("cik") or 0), []
     col = lambda name, i: (r.get(name) or [None] * (i + 1))[i] or ""
@@ -221,8 +294,8 @@ def filings(doc):
         if not re.fullmatch(r"\d{10}-\d{2}-\d{6}", acc):
             continue
         base = f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc.replace('-', '')}/"
-        out.append({"id": acc, "form": form, "date": col("filingDate", i), "period": col("reportDate", i), "items": col("items", i),
-                    "title": col("primaryDocDescription", i),
+        out.append({"id": acc, "form": form, "date": col("filingDate", i), "accepted": col("acceptanceDateTime", i),
+                    "period": col("reportDate", i), "items": col("items", i), "title": col("primaryDocDescription", i),
                     "url": base + urllib.parse.quote(primary, safe="/") if primary else base + acc + "-index.htm"})
     return {"name": doc.get("name") or "", "cik": cik, "industry": doc.get("sicDescription") or "", "filings": out}
 
@@ -242,7 +315,8 @@ def merge_facts(docs):
 def merge_filings(docs):
     lists = [filings(d) for d in docs]
     seen = {f["id"]: f for x in reversed(lists) for f in x["filings"]}
-    return {**lists[0], "filings": sorted(seen.values(), key=lambda f: (f["date"], f["id"]), reverse=True)[:FILINGS_KEPT]}
+    # within a day by the time the SEC took it in: a number starts with the filing agent's, so it says nothing of the order
+    return {**lists[0], "filings": sorted(seen.values(), key=lambda f: (f["date"], f["accepted"], f["id"]), reverse=True)[:FILINGS_KEPT]}
 
 
 # ---- the market screener ----
@@ -304,13 +378,16 @@ class Sec:
         self.app, self.base = app, base
 
     def _inner(self, route, **params):
-        """One of the app's own routes -> its JSON, or None when the source says there is none."""
+        """One of the app's own routes -> its JSON, or None when the source says there is none (404 only: any other error is
+        no answer, and nothing is worked out or kept from it)."""
         st, body, _ = self.app.handle(route, urllib.parse.urlencode(params), perps=False)
         if st == 503:
             raise CrumbUnavailable("no crumb (crumbless mode)")
-        if st >= 500 or st in (408, 429):
+        if st == 404:
+            return None
+        if not 200 <= st < 300:
             raise UpstreamError(f"Yahoo answered HTTP {st}")
-        return json.loads(body) if 200 <= st < 300 else None
+        return json.loads(body)
 
     def cik(self, sym):
         """The symbol's SEC numbers, newest first, with commas: two after a move to a new parent company (Exxon, 2026)."""

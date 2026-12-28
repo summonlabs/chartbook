@@ -33,7 +33,7 @@ const chartSymbol = () => (activeChart()?.model ?? state).symbol;
 import { normPrefs, PREF_DEFAULTS } from "./prefs.js";
 import { registerSetting } from "./settings.js";
 import { setPref } from "./toolbar.js";
-import { COINBASE_WS, TICK_MIN_MS, SUBMIN_TICK_MS, STALL_MS, CONNECT_MS, HEALTHY_MS, OPEN_GAP_MS, SETTLE_MS, subscribeMessage, unsubscribeMessage, parseMessage, outOfOrder,
+import { COINBASE_WS, TICK_MIN_MS, SUBMIN_TICK_MS, STALL_MS, CONNECT_MS, HEALTHY_MS, OPEN_GAP_MS, SETTLE_MS, subscribeMessage, unsubscribeMessage, parseMessage, gateTick, outOfOrder,
          createTickGate, reconnectDelay, streamWant, streamLine } from "./stream-model.js";
 
 import { hlFollow, hlLive, hlTick, hlView, resetHlForTests } from "./hl-stream.js";   // local: the perps' candles (Hyperliquid)
@@ -280,7 +280,7 @@ function onMessage(data){
       if(m.seq != null) st.lastSeq = m.seq;
       streamStats.ticks++;
       st.subscribed = true; clear("connectTimer");
-      st.gate.add({ price: m.price, size: m.size || 0, tid: m.tid ?? null, ts: m.ts, at: now });
+      st.gate.add(gateTick(m, now));
       scheduleFlush(now);
       return;
     default: return;                                             // heartbeats keep the socket alive (armStall above)
@@ -320,7 +320,7 @@ function extraTick(m, now){
   if(outOfOrder(m.seq, x.lastSeq)){ streamStats.ordered++; return; }
   if(m.seq != null) x.lastSeq = m.seq;
   streamStats.ticks++;
-  x.gate.add({ price: m.price, ts: m.ts, at: now });
+  x.gate.add(gateTick(m, now));
   if(x.timer != null) return;
   const w = x.gate.wait(now);
   if(w <= 0) flushExtra(m.product);

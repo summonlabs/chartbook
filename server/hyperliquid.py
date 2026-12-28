@@ -22,9 +22,10 @@
 # Intervals 2m, 90m, 5d and 3mo do not exist (400). Volume is in the base asset (contracts). Hyperliquid's own weeks run
 # Thursday to Thursday: W is built from its daily candles, Monday to Sunday.
 import calendar
+import collections
 import json
+import math
 import re
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -34,6 +35,7 @@ from .upstream import UpstreamError
 HL_INFO = "https://api.hyperliquid.xyz/info"
 PERP_RE = re.compile(r"^([A-Za-z0-9]{1,14}?)(USDC|USDT|USDH|USDE|USD)\.P$", re.IGNORECASE)
 TTL_MARKETS = 3600
+TTL_PARTIAL = 30      # the markets while a dex does not answer: asked again soon, so its perps are not "unknown" for an hour
 TTL_LIVE = 4          # as Yahoo's chart / quote
 TTL_PAST = 600
 TTL_SPARK = 60
@@ -65,6 +67,14 @@ def weeks(days):
         else:
             out.append({"t": at, "o": o, "h": h, "l": l, "c": c, "v": v or 0})
     return out
+
+
+def bar_end(t, iv):
+    """The epoch second the bar of Hyperliquid interval `iv` that begins at `t` ends (a month: where the next begins)."""
+    if iv != "1M":
+        return t + IV_S.get(iv, 86400)
+    d = time.gmtime(t)
+    return calendar.timegm((d.tm_year + d.tm_mon // 12, d.tm_mon % 12 + 1, 1, 0, 0, 0))
 
 
 def is_perp(sym):
@@ -103,6 +113,9 @@ def place_perps(text, perps, quotes):
     return ([first] if first else []) + out + list(left.values())
 
 
+Keep = collections.namedtuple("Keep", "value ttl")       # Hyperliquid._cached: a value kept `ttl` seconds
+
+
 class Hyperliquid:
     def __init__(self, client, cache, clock=time.time, base=HL_INFO, log=None, yahoo_splits=None,
                  history=None):
@@ -111,7 +124,7 @@ class Hyperliquid:
         self.yahoo_splits = yahoo_splits
         self.history = history           # server/hlhistory.py History, or None: nothing saved
         self.log = log or (lambda line: None)
-        self._lock = threading.Lock()
+        self._dex_good = {}             # dex -> its markets as it last answered (_safe_dex)
 
     # -- upstream --
     def _post(self, payload):
@@ -124,9 +137,13 @@ class Hyperliquid:
             raise UpstreamError("Hyperliquid sent a body Chartbook cannot read") from None
 
     def _cached(self, key, ttl, make):
-        """make() -> python value; cached as JSON in the shared TTL cache (stale served on failure)."""
+        """make() -> python value, or Keep(value, seconds) for one kept shorter than `ttl`; cached as JSON in the shared
+        TTL cache (stale served on failure)."""
         def load():
-            return 200, json.dumps(make(), separators=(",", ":")).encode("utf-8")
+            v, keep = make(), ttl
+            if isinstance(v, Keep):
+                v, keep = v
+            return 200, json.dumps(v, separators=(",", ":")).encode("utf-8"), keep
         s = self.cache.fetch(("hl",) + key, ttl, load)
         if not 200 <= s.status < 300:
             raise UpstreamError(json.loads(s.body).get("detail") or "Hyperliquid unavailable")
@@ -152,17 +169,20 @@ class Hyperliquid:
             dexes = [""] + [d["name"] for d in self._post({"type": "perpDexs"}) if isinstance(d, dict) and d.get("name")]
             with ThreadPoolExecutor(max_workers=4) as ex:
                 parts = list(ex.map(self._safe_dex, dexes))
-            if not parts[0]:
+            if not parts[0][0]:
                 raise UpstreamError("Hyperliquid's main dex did not answer")
-            return [m for p in parts for m in p]
+            rows = [m for p, _ in parts for m in p]
+            return rows if all(ok for _, ok in parts) else Keep(rows, TTL_PARTIAL)
         return self._cached(("markets",), TTL_MARKETS, make)[0]
 
     def _safe_dex(self, dex):
+        """(the dex's markets, True), or as it last answered (none: []) and False."""
         try:
-            return self._dex_ctx(dex)
+            rows = self._dex_good[dex] = self._dex_ctx(dex)
+            return rows, True
         except (UpstreamError, ValueError, TypeError, AttributeError):
             self.log(f"[hyperliquid] dex {dex or 'main'} unavailable")
-            return []
+            return self._dex_good.get(dex, []), False
 
     def resolve(self, sym):
         m = PERP_RE.match(sym or "")
@@ -195,12 +215,17 @@ class Hyperliquid:
         return f"{mk['base']} perpetual (Hyperliquid{' ' + mk['dex'] if mk['dex'] else ''})"
 
     # -- candles --
-    def candles(self, coin, iv, start_s, end_s, ttl):
+    def candles(self, coin, iv, start_s, end_s, ttl, live=None):
+        """Raw candles of [start_s, end_s] -> (rows, Served). `live` names a window that ends now and so moves every
+        second ("5d", "day"): one cache key for all its moments, so that its last answer is there to serve stale when
+        Hyperliquid does not answer. Any other window is kept under its exact start and end."""
+        start_s, end_s = int(start_s), int(end_s)
+
         def make():
             return self._post({"type": "candleSnapshot", "req": {"coin": coin, "interval": iv,
-                                                                  "startTime": int(start_s * 1000), "endTime": int(end_s * 1000)}})
-        start_s = int(start_s) // 60 * 60            # a live window moves every second: one key per minute / TTL
-        rows, served = self._cached(("candles", coin, iv, start_s, int(end_s) // max(1, ttl)), ttl, make)
+                                                                  "startTime": start_s * 1000, "endTime": end_s * 1000}})
+        window = ("live", live) if live is not None else (start_s, end_s)
+        rows, served = self._cached(("candles", coin, iv) + window, ttl, make)
         return [r for r in rows if isinstance(r, dict)], served
 
     # -- the saved history --
@@ -215,14 +240,16 @@ class Hyperliquid:
                                                               "startTime": int(start) * 1000, "endTime": int(now * 1000)}})
         return self.history.save(mk["coin"], [r for r in rows if isinstance(r, dict)], now)
 
-    def _window(self, coin, hiv, start, end, ttl, now, chunk):
-        """Raw candles of [start, end]: Hyperliquid's, the saved ones before its first. -> (rows, Served)."""
+    def _window(self, coin, hiv, start, end, ttl, now, chunk, live=None):
+        """Raw candles of [start, end]: Hyperliquid's, the saved ones before its first. -> (rows, Served). `live`:
+        candles' name of a window that ends now."""
         step = IV_S[hiv]
         if hiv == "1w":
-            rows, served = self.candles(coin, "1d", max(0, week_start(max(0, start))), end, ttl)
+            rows, served = self.candles(coin, "1d", max(0, week_start(max(0, start))), end, ttl,
+                                        live and ("1w", live))
             return rows, served
         first = max(0, int(start), int(now) - step * (MAX_CANDLES + 2))     # nothing older is there to ask for
-        rows, served = self.candles(coin, hiv, first, end, ttl) if first < end else ([], Served(200, b"", "hit", 0.0))
+        rows, served = self.candles(coin, hiv, first, end, ttl, live) if first < end else ([], Served(200, b"", "hit", 0.0))
         if self.history is None or step >= 43200:
             return rows, served
         upto = int(rows[0]["t"]) // 1000 if rows else end
@@ -240,7 +267,7 @@ class Hyperliquid:
 
     def _day_aged(self, coin, now):
         day0 = int(now // 86400) * 86400
-        rows, served = self.candles(coin, "1d", day0 - 3 * 86400, now, TTL_LIVE)
+        rows, served = self.candles(coin, "1d", day0 - 3 * 86400, now, TTL_LIVE, "day")
         mk = next((m for m in self.markets() if m["coin"] == coin), None)
         return (self.adjust(rows, mk, "1d") if mk else rows), served.age
 
@@ -262,6 +289,7 @@ class Hyperliquid:
 
     def _rebase_kept(self, coin, ts, ratio):
         """_rebase, remembered in the saved history (the hours around an old split are gone from Hyperliquid)."""
+        # (a history that cannot be read answers None and [], server/hlhistory.py: Hyperliquid's own candles then)
         kept = self.history.split_at(coin, ts) if self.history is not None else None
         if kept is not None:
             return kept
@@ -290,31 +318,48 @@ class Hyperliquid:
         sp = self.splits(mk)
         if not sp or not rows:
             return rows
-        span = IV_S.get(iv, 86400)
         out = []
         for r in rows:
             t = int(r["t"]) // 1000
-            f = 1.0
-            for at, ratio in sp:
-                if t + span <= at:
-                    f *= ratio
-                elif t < at:          # a bar that holds the rebase: rebuild it from adjusted hourly bars
-                    r = self._straddle(mk, r, t, span) or r
-            if f != 1.0:
-                r = dict(r, o=_f(r["o"]) / f, h=_f(r["h"]) / f, l=_f(r["l"]) / f, c=_f(r["c"]) / f, v=_f(r["v"]) * f)
+            end = bar_end(t, iv)
+            if any(t < at < end for at, _ in sp):      # a bar that holds the rebase
+                r = self._straddle(mk, r, t, end, iv, sp)
+            else:
+                f = self._factor(sp, end)
+                if f != 1.0:
+                    r = dict(r, o=_f(r["o"]) / f, h=_f(r["h"]) / f, l=_f(r["l"]) / f, c=_f(r["c"]) / f, v=_f(r["v"]) * f)
             out.append(r)
         return out
 
-    def _straddle(self, mk, r, t, span):
-        try:
-            hrs, _ = self.candles(mk["coin"], "1h", t, t + span, TTL_PAST)
-        except UpstreamError:
-            return None
-        hrs = self.adjust([h for h in hrs if t <= int(h["t"]) // 1000 < t + span], mk, "1h")
-        if not hrs:
-            return None
-        return dict(r, o=_f(hrs[0]["o"]), h=max(_f(h["h"]) for h in hrs), l=min(_f(h["l"]) for h in hrs),
-                    c=_f(r["c"]), v=sum(_f(h["v"]) or 0 for h in hrs))
+    @staticmethod
+    def _factor(sp, end):
+        """What a price of a bar that ended at `end` is divided by: the ratios of the splits since."""
+        return math.prod(ratio for at, ratio in sp if end <= at)
+
+    def _straddle(self, mk, r, t, end, iv, sp):
+        """Bar `r` of [t, end) that holds a rebase, adjusted: rebuilt from its adjusted days (a month) or hours. Its close
+        is `r`'s own (the newest), on the basis of the last of those: a bar whose last trade came before the rebase
+        closed at the old price. Without them (Hyperliquid keeps 5000 hours) from `r` alone: the open is of before the
+        rebase, the close of after it, and the extreme the ratio moved away from is the old price's."""
+        step = "1d" if iv == "1M" else "1h"
+        part = []
+        if iv != step:
+            now = self.clock()
+            try:
+                raw, _ = self.candles(mk["coin"], step, t, end, TTL_LIVE if end > now else TTL_PAST)
+                part = [x for x in raw if t <= int(x["t"]) // 1000 < end]
+            except UpstreamError:
+                pass
+        c = _f(r["c"])
+        if part and int(part[0]["t"]) // 1000 < min(at for at, _ in sp if t < at < end):     # (else those before it are gone)
+            last = int(part[-1]["t"]) // 1000
+            part = self.adjust(part, mk, step)
+            return dict(r, o=_f(part[0]["o"]), h=max(_f(x["h"]) for x in part), l=min(_f(x["l"]) for x in part),
+                        c=c / self._factor(sp, bar_end(last, step)), v=sum(_f(x["v"]) or 0 for x in part))
+        before, after = self._factor(sp, t + 1), self._factor(sp, end)
+        o, c = _f(r["o"]) / before, c / after
+        h, l = _f(r["h"]) / max(before, after), _f(r["l"]) / min(before, after)
+        return dict(r, o=o, h=max(o, h, c), l=min(o, l, c), c=c, v=_f(r["v"]) * after)
 
     # -- Yahoo-shaped answers --
     def _meta(self, sym, mk, now, days, price_hint, extra=None):
@@ -375,8 +420,9 @@ class Hyperliquid:
             # Fallback seed from latest day price so the chart always has a valid starting point
             last_px = _f(days[-1]["c"]) if days else _f(mk.get("mark"))
             if last_px and last_px > 0:
-                trades = [{"price": last_px, "size": 0.0, "ts_ms": int(now * 1000), "tid": 0}]
+                trades = [{"price": last_px, "size": 0.0, "ts_ms": int(now * 1000), "tid": None}]
         extra = {
+            "tickTids": [t["tid"] for t in trades],     # the trades the page's stream must not add again (stream-model.js)
             "dataGranularity": iv,
             "range": "1d",
             "validRanges": ["1d"],
@@ -436,12 +482,17 @@ class Hyperliquid:
             else:
                 start = now - RANGE_S.get(rng, 86400)
                 if rng == "1d" and IV_S[hiv] < 86400:
-                    start = int(now // 86400) * 86400
-            end, ttl = now, TTL_LIVE
+                    # today's session, and always the bar before the forming one: the first poll after 00:00 UTC brings
+                    # the final figures of the day's last bar (candles.js liveRangeFor polls range=1d)
+                    step = IV_S[hiv]
+                    start = min(int(now // 86400) * 86400, int(now // step) * step - step)
+            end, ttl, live = now, TTL_LIVE, rng
         else:
             start, end = p1, p2
             ttl = TTL_LIVE if p2 + IV_S[hiv] + 600 >= now else TTL_PAST
-        raw, served = self._window(mk["coin"], hiv, start, end, ttl, now, rng is None)
+            step = min(IV_S[hiv], 86400)
+            live = ("from", p1) if p2 > now // step * step else None      # it holds the bar that is forming now
+        raw, served = self._window(mk["coin"], hiv, start, end, ttl, now, rng is None, live)
         rows = weeks(self.adjust(raw, mk, "1d")) if hiv == "1w" else self.adjust(raw, mk, hiv)
         if rng is None:          # (an older chunk may reach back past `start`: _window's hole)
             rows = [r for r in rows if (hiv != "1w" or start <= int(r["t"]) // 1000) and int(r["t"]) // 1000 < end]
@@ -455,44 +506,60 @@ class Hyperliquid:
         body = {"chart": {"result": [{"meta": meta, "timestamp": ts, "indicators": {"quote": [q]}}], "error": None}}
         return Served(200, json.dumps(body).encode("utf-8"), served.cache, served.age)
 
-    def quote_rows(self, syms, now):
-        out = []
-        for sym in syms:
-            mk = self.resolve(sym)
-            if mk is None:
-                continue
-            days, age = self._day_aged(mk["coin"], now)
-            m = self._meta(sym, mk, now, days, self._hint(days, mk))
-            price, prev = m["regularMarketPrice"], m["previousClose"]
-            ch = price - prev if price is not None and prev is not None else None
-            out.append({"symbol": sym, "quoteType": "CRYPTOCURRENCY", "typeDisp": "Perpetual", "currency": "USD",
-                        "marketState": "REGULAR", "exchange": "HL", "fullExchangeName": "Hyperliquid",
-                        "exchangeTimezoneName": "UTC", "exchangeTimezoneShortName": "UTC", "gmtOffSetMilliseconds": 0,
-                        "shortName": m["shortName"], "longName": m["longName"], "priceHint": m["priceHint"],
-                        "regularMarketPrice": price, "regularMarketPreviousClose": prev,
-                        "regularMarketChange": ch, "regularMarketChangePercent": (100 * ch / prev) if ch is not None and prev else None,
-                        "regularMarketDayHigh": m["regularMarketDayHigh"], "regularMarketDayLow": m["regularMarketDayLow"],
-                        "regularMarketVolume": m["regularMarketVolume"], "regularMarketOpen": prev,
-                        "regularMarketTime": int(now - age), "hasPrePostMarketData": False, "tradeable": False})
+    def _each(self, syms, row):
+        """row(sym, market) of every symbol of `syms` that has one: a perp whose candles did not come is left out, as Yahoo
+        leaves a bad symbol out of a list. The failure is raised only when it left nothing at all. Several at a time: while
+        Hyperliquid hangs, each one waits for the request's timeout before its last answer is served."""
+        def one(sym):
+            try:
+                mk = self.resolve(sym)
+                return (row(sym, mk) if mk is not None else None), None
+            except (UpstreamError, ValueError, KeyError, TypeError) as e:
+                self.log(f"[hyperliquid] {sym}: {type(e).__name__}: {e}")
+                return None, e
+        if len(syms) > 1:
+            with ThreadPoolExecutor(max_workers=8) as ex:
+                got = list(ex.map(one, syms))
+        else:
+            got = [one(s) for s in syms]
+        out = [r for r, _ in got if r is not None]
+        failed = next((e for _, e in got if e is not None), None)
+        if failed is not None and not out:
+            raise failed
         return out
 
+    def quote_rows(self, syms, now):
+        def row(sym, mk):
+            days, age = self._day_aged(mk["coin"], now)
+            m = self._meta(sym, mk, now, days, self._hint(days, mk))
+            today = next((r for r in days if int(r["t"]) // 1000 == int(now // 86400) * 86400), None)
+            price, prev = m["regularMarketPrice"], m["previousClose"]
+            ch = price - prev if price is not None and prev is not None else None
+            return {"symbol": sym, "quoteType": "CRYPTOCURRENCY", "typeDisp": "Perpetual", "currency": "USD",
+                    "marketState": "REGULAR", "exchange": "HL", "fullExchangeName": "Hyperliquid",
+                    "exchangeTimezoneName": "UTC", "exchangeTimezoneShortName": "UTC", "gmtOffSetMilliseconds": 0,
+                    "shortName": m["shortName"], "longName": m["longName"], "priceHint": m["priceHint"],
+                    "regularMarketPrice": price, "regularMarketPreviousClose": prev,
+                    "regularMarketChange": ch, "regularMarketChangePercent": (100 * ch / prev) if ch is not None and prev else None,
+                    "regularMarketDayHigh": m["regularMarketDayHigh"], "regularMarketDayLow": m["regularMarketDayLow"],
+                    "regularMarketVolume": m["regularMarketVolume"], "regularMarketOpen": _f(today["o"]) if today else None,
+                    "regularMarketTime": int(now - age), "hasPrePostMarketData": False, "tradeable": False}
+        return self._each(syms, row)
+
     def spark_rows(self, syms, rng, iv, now):
-        out = {}
         hiv = HL_IV.get(iv, "5m")
-        for sym in syms:
-            mk = self.resolve(sym)
-            if mk is None:
-                continue
+
+        def row(sym, mk):
             start = int(now // 86400) * 86400 if rng == "1d" else now - RANGE_S.get(rng, 86400)
-            rows, _ = self.candles(mk["coin"], hiv, start, now, TTL_SPARK)
+            rows, _ = self.candles(mk["coin"], hiv, start, now, TTL_SPARK, ("spark", rng))
             rows = self.adjust(rows, mk, hiv)
             days = self._day(mk["coin"], now)
             m = self._meta(sym, mk, now, days, 2)
-            out[sym] = {"timestamp": [int(r["t"]) // 1000 for r in rows], "symbol": sym, "start": int(start),
-                        "end": int(start) + 86340, "dataGranularity": IV_S[hiv],
-                        "previousClose": m["previousClose"], "chartPreviousClose": m["previousClose"],
-                        "close": [_f(r["c"]) for r in rows]}
-        return out
+            return {"timestamp": [int(r["t"]) // 1000 for r in rows], "symbol": sym, "start": int(start),
+                    "end": int(start) + 86340, "dataGranularity": IV_S[hiv],
+                    "previousClose": m["previousClose"], "chartPreviousClose": m["previousClose"],
+                    "close": [_f(r["c"]) for r in rows]}
+        return {r["symbol"]: r for r in self._each(syms, row)}
 
 
 # ---- the /api hook (server/api.py App.handle calls this first) ----
@@ -548,19 +615,24 @@ def handle(app, route, qs, yahoo):
         if not perps:
             return None
         rest = [s for s in syms if not is_perp(s)]
-        if route == "quote":
-            mine = hl.quote_rows(perps, now)
-        else:
-            mine = hl.spark_rows(perps, q.get("range", "1d"), q.get("interval", "5m"), now)
-        st, body, headers = 200, None, {"X-CD-Cache": "miss", "X-CD-Age": "0"}
+        try:
+            mine = hl.quote_rows(perps, now) if route == "quote" else \
+                hl.spark_rows(perps, q.get("range", "1d"), q.get("interval", "5m"), now)
+        except (UpstreamError, ValueError, KeyError, TypeError):
+            if not rest:
+                raise
+            mine = [] if route == "quote" else {}      # Hyperliquid is down: the list's Yahoo symbols are answered all the same
+        # perps alone: how old the oldest row is (older than TTL_LIVE and a second of rounding: its last good answer)
+        age = max((now - r["regularMarketTime"] for r in mine), default=0) if route == "quote" else 0
+        st, body, headers = 200, None, {"X-CD-Cache": "stale" if age > TTL_LIVE + 1 else "miss", "X-CD-Age": str(int(age))}
         theirs = None
         if rest:
             q2 = urllib.parse.urlencode([(k, ",".join(rest) if k == key else v) for k, v in pairs])
             st, body, headers = yahoo(q2)
             if 200 <= st < 300:
                 theirs = json.loads(body)
-            elif is_failure(st):
-                return st, body, headers      # Yahoo is down: the feed health must see it
+            elif is_failure(st) or not mine:
+                return st, body, headers      # Yahoo is down: the feed health must see it (or no symbol has data)
         if route == "quote":
             res = (theirs or {}).get("quoteResponse", {}).get("result") or []
             d = {"quoteResponse": {"result": res + mine, "error": None}}

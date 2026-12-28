@@ -465,6 +465,22 @@ function foldLiveLast(held, fresh){
   out[n - 1] = { ...h, high: Math.max(h.high, b.high), low: Math.min(h.low, b.low), close: b.close };
   return out;
 }
+/** Local: a tick chart's answer `fresh` for the trades held `held`. A tick bar's `time` is only its place in its own answer
+    (1, 2, 3 ...), so two answers never meet by it: a trade is the same one by its id (`tid`). One without an id is a quote's
+    last price stamped with its second (server/api.py's seed): it counts only when it is later than every trade held. ->
+    `fresh` when nothing is held, `held` itself when the answer brings no other trade, else the trades of both by their
+    moment (`ts`), numbered on from the first one held (so trades that only follow leave every number held as it is). */
+export function mergeTicks(held, fresh){
+  const hs = held || [], fr = fresh || [];
+  if(!hs.length || !fr.length) return fr;
+  const ids = new Set(hs.map(b => b.tid).filter(id => id != null)), last = hs[hs.length - 1];
+  const add = fr.filter(b => b.tid != null ? !ids.has(b.tid) : Math.floor(b.ts) > Math.floor(last.ts));
+  if(!add.length) return hs;
+  const all = hs.concat(add);
+  if(add[0].ts < last.ts) all.sort((a, b) => a.ts - b.ts);          // (stable: of one moment, the one held first)
+  const first = hs[0].time;
+  return all.map((b, i) => b.time === first + i ? b : { ...b, time: first + i });
+}
 /** Final audit A10 fix round 1: what Yahoo's answer `fresh` (parsed bars of v8 result `r`, for `interval`) leaves of the
     bars held for the same data (`held`: a chart's bars, a memory copy's, a bar-cache record's, a tab's daily history;
     `heldMeta` theirs): a coin's restamped new day as a bar of the live price (candles.js uncarryDay), a live last bar
@@ -478,6 +494,7 @@ function foldLiveLast(held, fresh){
     answer's first are the caller's: joinHistory, joinBars). */
 export function keepAnswer(held, fresh, r, interval, heldMeta = null){
   const hs = held || [];
+  if(interval === "tick") return mergeTicks(hs, fresh);
   let fr = uncarryDay(fresh, hs, r?.meta, interval);
   if(!hs.length || !fr || !fr.length) return fr;
   fr = foldLiveLast(hs, fr);

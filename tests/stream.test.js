@@ -3,7 +3,7 @@
    Coinbase's documentation gives and one live connection sent on 2026-11-26 (copied below as they came). The socket
    itself is driven through the real loader with a fake socket in tests/hotpath-dom.test.js. */
 import { COINBASE_WS, TICK_MIN_MS, RETRY_STEPS, HOLD_MS, STREAM_POLL_MS, productFor, subscribeMessage, isoSeconds, parseMessage,
-         outOfOrder, tickSlot, foldTicks, holdTicks, heldOver, overlayBar, settleClosed, barEnd, createTickGate, reconnectDelay, streamWant, streamLine } from "../js/stream-model.js";
+         gateTick, outOfOrder, tickSlot, foldTicks, holdTicks, heldOver, overlayBar, settleClosed, barEnd, createTickGate, reconnectDelay, streamWant, streamLine } from "../js/stream-model.js";
 import { mergeLive, sameLiveTick, parseCandles } from "../js/candles.js";
 import { formingFrom } from "../js/bar-store-model.js";
 import { pickSource } from "../js/alerts-model.js";
@@ -57,6 +57,19 @@ export default function(t){
     a.eq(parseMessage('{"type":"ticker","product_id":"BTC-USD","price":"60000","time":"later"}').kind, "bad", "no time");
     a.eq(parseMessage('{"type":"status"}').kind, "other", "a new message type: ignored");
     a.eq([outOfOrder(5, 6), outOfOrder(6, 6), outOfOrder(7, 6), outOfOrder(null, 6), outOfOrder(5, null)].join(), "true,true,false,false,false");
+  });
+
+  t.test("local: gateTick: the buffered tick of any pair on the socket (the chart's, another cell's) keeps the trade's size and id", a => {
+    a.eq(json(gateTick(parseMessage(LIVE_TICK), 5000)), json({ price: 60603.53, size: 0.0002413, tid: 1148756210, ts: isoSeconds("2026-11-27T00:48:05.326096Z"), at: 5000 }));
+    a.eq(json(gateTick({ price: 1, ts: 2 }, 3)), json({ price: 1, size: 0, tid: null, ts: 2, at: 3 }), "without them");
+  });
+
+  t.test("local: mergeLive: a live bar with volume (a 1s bar folded from its trades) brings it; one without (a ticker's, Yahoo's live row) leaves the bar's own", a => {
+    const cs = [B5(U(15, 0), 10, 11, 9, 10, 5)];
+    mergeLive(cs, [B5(U(15, 0), 12, 12, 8, 12, 9, { live: true })]);
+    a.eq(json(cs[0]), json(B5(U(15, 0), 10, 12, 8, 12, 9)));
+    mergeLive(cs, [B5(U(15, 0), 11, 11, 11, 11, 0, { live: true })]);
+    a.eq(cs[0].volume, 9); a.eq(cs[0].close, 11);
   });
 
   t.test("item 26: tickSlot puts a trade on the interval's grid as Yahoo's live row is: the forming bar while it lasts, the grid's next bar after it (a quiet spell skips bars); D/W/M by the UTC day, Monday, the 1st", a => {

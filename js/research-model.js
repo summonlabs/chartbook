@@ -1,5 +1,5 @@
 /* ---------------- company research: statements, ratios, comparison, fair value, filings (local) ----------------
-   Pure (no DOM, no requests). Reads the server's /api/company answer (server/sec.py): {name, currency,
+   Pure (no requests; the DOM only in keepFocus). Reads the server's /api/company answer (server/sec.py): {name, currency,
    annual: [{end, revenue, netinc, ...}], quarterly: [...]}, oldest first, amounts in the filing's own
    currency and per-share figures adjusted for later splits. js/research.js shows what these return.
    A figure the company does not file is null everywhere, never 0. */
@@ -71,18 +71,20 @@ export function statementTable(company, statementId, period = "annual", max = 20
 }
 
 /** The last four quarters added up (balance sheet: the last one's), or the latest year when the quarters are not
-    there (a foreign company files years only) or the year is as new. {end, annual: bool, ...lines}, or null. */
+    there (a foreign company files years only) or the year is as new. {end, annual: bool, ...lines}, or null. The first
+    quarter's end to the last's is 36 to 41 weeks (quarters of 12 to 17); less is one quarter twice, more is one missing. */
 export function latestYear(company){
-  const a = company?.annual || [], year = a[a.length - 1] || null, l = (company?.quarterly || []).slice(-4);
-  const whole = l.length === 4 && daysBetween(l[0].end, l[3].end) < 300;
+  const a = company?.annual || [], year = a[a.length - 1] || null, qs = company?.quarterly || [], l = qs.slice(-4);
+  const span = l.length === 4 ? daysBetween(l[0].end, l[3].end) : 0;
+  const whole = span >= 245 && span < 300 && l.every((p, i) => !i || daysBetween(l[i - 1].end, p.end) > 60);
   if(!whole || (year && year.end >= l[3].end)) return year ? { ...year, annual: true } : null;
   const out = { ...l[3], annual: false };
   for(const k of FLOWS){
     const vs = l.map(p => p[k]);
     if(vs.every(fin)) out[k] = vs.reduce((s, v) => s + v, 0); else delete out[k];
   }
-  // a line filed only once a year: the year's
-  if(year && daysBetween(year.end, out.end) < 370) for(const k of FLOWS) if(!fin(out[k]) && fin(year[k])) out[k] = year[k];
+  // a line filed only once a year: the year's. One that some quarter has stays out: a ratio is never of two periods
+  if(year && daysBetween(year.end, out.end) < 370) for(const k of FLOWS) if(!fin(out[k]) && fin(year[k]) && !qs.some(p => fin(p[k]))) out[k] = year[k];
   return out;
 }
 /** The yearly growth between the latest year and the one `n` years before it (a fraction), or null. */
@@ -121,12 +123,11 @@ export function multiplesAt(p, cap, fx = 1){
     -> {company, last, price, cap, shares, fx, now: {ratios, multiples, growth}, past: [{end, ...}]} */
 export function companyFigures(company, quote, { bars = null, fx = 1 } = {}){
   const last = latestYear(company), price = num(quote?.price), cap = num(quote?.marketCap), annual = company?.annual || [];
-  const a0 = annual[annual.length - 1], a5 = annual[annual.length - 6];
+  const a0 = annual[annual.length - 1];
   const shares = over(cap, price), ref = num(a0?.shares) ?? num(last?.shares);
   const now = { ...ratiosOf(last), ...multiplesAt(last, cap, fx), revg: cagr(company, "revenue", 1), revg5: cagr(company, "revenue", 5), nig5: cagr(company, "netinc", 5),
-                fcfg5: cagr(company, "fcf", 5), payout: over(last?.divpaid, last?.netinc), ndebitda: null, buyback: null };
+                fcfg5: cagr(company, "fcf", 5), payout: over(last?.divpaid, last?.netinc), ndebitda: null, buyback: cagr(company, "shares", 5) };
   if(last && fin(last.debt) && fin(last.opinc) && fin(last.da)) now.ndebitda = over(last.debt - (last.cash ?? 0) - (last.stinv ?? 0), last.opinc + last.da);
-  if(a5?.shares > 0 && fin(a0?.shares)) now.buyback = (a0.shares / a5.shares) ** (1 / 5) - 1;
   const past = annual.map((p, i) => {
     const c = closeOn(bars, p.end), sh = shares == null ? null : shares * (fin(p.shares) && ref > 0 ? p.shares / ref : 1);
     return { end: p.end, ...ratiosOf(p), ...multiplesAt(p, c != null && sh != null ? c * sh : null, fx), revg: yoyOf(annual, i, "revenue") };
@@ -259,21 +260,25 @@ export const FILING_GROUPS = [
 ];
 /** The filings an alert is for. */
 export const alertForm = form => /^(10-[KQ]|20-F|40-F|8-K|6-K|SC 13D|SCHEDULE 13D)/.test(form);
-/** What is new since the newest filing seen (`seen`: {date, id}): the alerting filings after it, newest first. None
-    seen yet: nothing is new. */
+/** What is new since the last check (`seen`: {date, id, ids}: the newest day, its newest filing and all its alerting
+    ones): the alerting filings of a later day, and those of that day not among `ids`, newest first. A `seen` saved before
+    `ids` were kept: those listed above its filing. None seen yet: nothing is new. */
 export function newFilings(list, seen){
   if(!seen) return [];
-  const i = list.findIndex(f => f.id === seen.id);
-  return (i >= 0 ? list.slice(0, i) : list.filter(f => f.date > seen.date)).filter(f => alertForm(f.form));
+  const i = list.findIndex(f => f.id === seen.id), ids = Array.isArray(seen.ids) ? seen.ids : null;
+  const fresh = ids ? list.filter(f => f.date > seen.date || (f.date === seen.date && !ids.includes(f.id)))
+    : i >= 0 ? list.slice(0, i) : list.filter(f => f.date > seen.date);
+  return fresh.filter(f => alertForm(f.form));
 }
 /** One company's check (js/filing-alerts.js): the alert history entries of its new filings (none already in the
-    history: `logged`, their alertIds) and the newest filing to count from next time ({id, date}; the one held when
-    the list is empty). */
+    history: `logged`, their alertIds) and what to count from next time ({id, date, ids}: newFilings' `seen`; the one
+    held when the list is empty). */
 export function filingCheck(sym, list, seen, logged = new Set(), now = Date.now()){
   const l = Array.isArray(list) ? list.filter(f => f && typeof f.id === "string" && typeof f.date === "string") : [];
   const entries = newFilings(l, seen).filter(f => !logged.has("filing:" + f.id))
     .map(f => ({ at: now, alertId: "filing:" + f.id, symbol: sym, kind: "filing", text: filingText(sym, f), price: null, value: null, note: "" }));
-  return { entries, seen: l.length ? { id: l[0].id, date: l[0].date } : seen || null };
+  const top = l[0];
+  return { entries, seen: top ? { id: top.id, date: top.date, ids: l.filter(f => f.date === top.date && alertForm(f.form)).map(f => f.id) } : seen || null };
 }
 export const filingText = (sym, f) => `${sym} filed ${/^8/.test(f.form) ? "an" : "a"} ${f.form}: ${itemWords(f.items) || formWords(f.form).toLowerCase() || "new filing"}`;
 
@@ -292,6 +297,20 @@ export function insiderTrades(summary){
 /** The chart's insider markers: the open-market trades, each on its day. */
 export const insiderMarks = trades => trades.filter(x => x.side).map(x => ({ kind: x.side === "buy" ? "ibuy" : "isell", ts: x.ts, local: dayMs(x.day) / 1000,
   name: x.name, role: x.role, shares: x.shares, price: x.price, value: x.value }));
+
+/* ---------------- the keyboard's place ---------------- */
+const nameOf = e => e.dataset?.f || e.getAttribute("aria-label") || (e.closest("label") || e).textContent;
+/** Run `fill`, which builds `host`'s controls again (js/research.js). When one of them had the keyboard (`active()`), its
+    like among the new ones gets it: the same key (dataset.f, for words that change) or else the same words, and the same
+    place among those. Focus that `fill` moved out of `host` is left there. */
+export function keepFocus(host, fill, active = () => document.activeElement){
+  const had = active(), name = had && had !== host && host.contains(had) ? nameOf(had) : null;
+  const like = () => [...host.querySelectorAll("button, input, select, a")].filter(e => nameOf(e) === name), at = name == null ? -1 : like().indexOf(had);
+  fill();
+  if(at < 0) return;
+  const now = active(), l = like();
+  if(!now || now === had || now.isConnected === false || now.tagName === "BODY") (l[at] || l[0])?.focus?.();
+}
 
 /* ---------------- the market screener ---------------- */
 /** The filters (ids as server/sec.py SCREEN_FIELDS). Units as Yahoo screens them: percent, multiples, dollars. */

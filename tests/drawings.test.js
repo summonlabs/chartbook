@@ -18,7 +18,41 @@ const H_TIMES = [...sessionHours("2026-10-30"), ...sessionHours("2026-11-02"), .
 
 const NY = { tz: "America/New_York", gmtoffset: -18000, now: 1794600000 };   // Sat 2026-11-14
 
+/** A chart instance with bars `candles`, as js/drawings.js reads one: the library's coordinates are 10 px a bar. */
+function fakeChart(interval, candles, meta){
+  const layers = new Map(), model = { symbol: "QXTICK", interval, candles, meta, loadSeq: 1, loadedSeq: 1 };
+  const at = i => i >= 0 && i < model.candles.length ? model.candles[i].time : null;
+  return { id: "main", model, disposed: false, layer(key, make){ if(!layers.has(key)) layers.set(key, make(this)); return layers.get(key); },
+           view: { xToTime: x => at(Math.round(x / 10)), xToIndex: x => x / 10, factorAt: () => 1 } };
+}
+
 export default function(t){
+  t.test("local: a tick chart's anchors are stored as the trades' moments (exchange time) and come back to their trades: on the bars, beside them, after the oldest went, on another interval", async a => {
+    const { timeAtX, projectBar, anchorLogical, shiftAnchor } = await import("../js/drawings.js");
+    const T = 1794578400, OFF = -18000, meta = { symbol: "QXTICK", gmtoffset: OFF };       // (no zone name: the fixed offset)
+    const cs = Array.from({ length: 50 }, (_, i) => ({ time: i + 1, ts: T + i * 0.25, open: 1, high: 1, low: 1, close: 1, volume: 1 }));
+    const inst = fakeChart("tick", cs, meta);
+    const p = timeAtX(inst, 200);                                  // the 21st trade
+    a.eq(p.bar, 21); a.near(p.t, T + 5 + OFF, 1e-6, "its moment, not its number");
+    a.eq(projectBar(inst, p.t), 21); a.eq(anchorLogical(inst, p.t), 20);
+    a.eq(projectBar(inst, p.t + 0.1), 21, "between two trades: the one before"); a.eq(projectBar(inst, 21), null, "a number is no moment");
+    for(const x of [-30, 520]){                                    // beside the bars, both ways
+      const q = timeAtX(inst, x);
+      a.eq(q.bar, null); a.near(anchorLogical(inst, q.t), x / 10, 1e-5);
+    }
+    a.near(shiftAnchor(inst, p.t, 3), p.t + 0.75, 1e-6); a.near(anchorLogical(inst, shiftAnchor(inst, p.t, 40)), 60, 1e-5);
+    // ten older trades gone, one more come: the same trade
+    inst.model.candles = [...cs.slice(10), { ...cs[49], time: 51, ts: T + 12.5 }];
+    a.eq(projectBar(inst, p.t), 21); a.eq(anchorLogical(inst, p.t), 10);
+    // a minute chart has it in its minute, and a minute's anchor is on the tick chart's trades
+    const minute = T - T % 60 + OFF;
+    a.eq(projectAnchor(p.t, [minute - 60, minute, minute + 60], "1m"), minute);
+    a.eq(projectBar(inst, T + 10 + OFF), 41);
+    // several trades of one moment: the first of them
+    inst.model.candles = [1, 2, 3, 4].map(k => ({ ...cs[0], time: k, ts: T + (k > 1 ? 1 : 0) }));
+    a.eq(projectBar(inst, timeAtX(inst, 20).t), 2);
+  });
+
   t.test("toLocalEpoch accepts every chart time form", a => {
     a.eq(toLocalEpoch(1793352600), 1793352600);
     a.eq(toLocalEpoch("2026-11-13"), Date.UTC(2026,10,13)/1000);

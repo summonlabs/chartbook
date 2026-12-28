@@ -145,8 +145,8 @@ registerKind("macd", { name: "MACD", short: "MACD", group: "momentum", place: "p
 const LEN = (def, label = "Length", max = 1000, min = 1) => ({ key: "n", label, def, min, max, step: 1 });
 const MA_TONES = ["sma20", "sma50", "sma200", "ema9", "ema21", "vwap", "macdSignal", "rsi"];
 const GUIDE = (price, style = "dashed") => ({ price, style });
-/** Interval -> minutes of one bar (null: daily or longer). */
-const ivMinutes = iv => { const m = /^(\d+)m$/.exec(String(iv || "")); if(m) return +m[1]; const h = /^(\d+)h$/.exec(String(iv || "")); return h ? 60 * h[1] : null; };
+/** Interval -> minutes of one bar (null: daily or longer; a tick chart's bars count as a second, time.js IV_SECONDS). */
+const ivMinutes = iv => { if(iv === "1s" || iv === "tick") return 1 / 60; const m = /^(\d+)m$/.exec(String(iv || "")); if(m) return +m[1]; const h = /^(\d+)h$/.exec(String(iv || "")); return h ? 60 * h[1] : null; };
 /** The square root of the bars in a year on bars of `interval` (rolling volatility's annualisation): days a year 252
     (crypto 365), weeks 52, months 12; an intraday bar the minutes of a trading day over its own (US stocks 390, futures
     and FX 1,380, crypto 1,440). */

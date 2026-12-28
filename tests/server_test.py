@@ -11,11 +11,13 @@ Run it twice, once per upstream HTTP client:
     CHARTDESK_HTTP=urllib python tests/server_test.py   (stdlib urllib client)
 UpstreamClients also exercises both clients directly in every run."""
 import atexit
+import contextlib
 import functools
 import gzip
 import http.client
 import http.server
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -30,6 +32,7 @@ import unittest
 import urllib.parse
 import urllib.request
 from email.utils import formatdate
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _spec = importlib.util.spec_from_file_location("cd_server", os.path.join(ROOT, "start-server.py"))
@@ -1819,6 +1822,15 @@ class LiveHandler(unittest.TestCase):
         self.assertIsNone(r.getheader("Access-Control-Allow-Origin"))
         self.assertEqual(r.version, 11)                                  # HTTP/1.1 to the browser
 
+    def test_a_path_no_file_can_have_is_404_without_a_traceback(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            for path in ("/%00", "/js/main.js%00.png", "/%00/", "/js/%ed%a0%80.js"):
+                for method in ("GET", "HEAD"):
+                    self.assertEqual(self.req(method, path)[0].status, 404, f"{method} {path}")
+            self.assertEqual(self.req("GET", "http://[")[0].status, 400)
+        self.assertEqual(err.getvalue(), "")
+
     def test_bad_host_403_everywhere(self):
         hits = len(self.stub.hits)
         for path in ("/", "/js/main.js", "/yahoo/v8/finance/chart/SPY", "/api/health",
@@ -2131,6 +2143,7 @@ class LiveForcedInvalidCrumb(unittest.TestCase):
 
 from server import storage as sst     # noqa: E402
 from server import keys as skeys      # noqa: E402
+from server import lan as slan        # noqa: E402
 
 
 def doc2(**kw):
@@ -2167,6 +2180,25 @@ class UserDataStoreTests(unittest.TestCase):
         data, tag, rec = self.st.read()
         self.assertEqual((data, tag, rec), (None, "none", None))
         self.assertEqual(os.listdir(self.dir), [], "reading never creates files")
+
+    def test_a_file_another_program_holds_is_tried_again_then_503(self):
+        self.st.write(doc2(view={"symbol": "AAPL"}), "none")
+        refusals = [2]
+
+        def held(path, *a, **kw):
+            if path == self.st.path and refusals[0] > 0:
+                refusals[0] -= 1
+                raise PermissionError(13, "being used by another process", path)
+            return open(path, *a, **kw)
+        with mock.patch.object(sst, "open", held, create=True):
+            self.assertEqual(json.loads(self.st.read()[0])["view"]["symbol"], "AAPL")
+            self.assertEqual(refusals, [0])
+            for fn in (self.st.read, self.st.info, lambda: self.st.write(doc2(), "none")):
+                refusals[0] = 1000
+                with self.assertRaises(sst.StoreError) as c:
+                    fn()
+                self.assertEqual((c.exception.status, c.exception.code), (503, "busy"))
+        self.assertEqual(json.loads(self.st.read()[0])["view"]["symbol"], "AAPL", "the file is as it was")
 
     def test_if_match_is_required_and_a_stale_tab_gets_412_with_the_current_copy(self):
         with self.assertRaises(sst.StoreError) as c:
@@ -2915,6 +2947,60 @@ class LiveStore(unittest.TestCase):
         finally:
             httpd.shutdown()
             httpd.server_close()
+
+    def lan_manager(self, **kw):
+        """The PC's LAN routes on this server; its listener would be 127.0.0.1 on a free port."""
+        self.httpd.lan_manager = slan.LanManager(self.httpd.app, ROOT, 0, srv.Handler, srv.ChartbookServer,
+                                                 **{"ip_fn": lambda: "127.0.0.1", **kw})
+        self.addCleanup(self.httpd.lan_manager.stop)
+        return self.httpd.lan_manager
+
+    def test_lan_status_refused_with_a_body_does_not_serve_the_body_as_a_request(self):
+        self.lan_manager()
+        inner = f"GET /index.html HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n\r\n".encode()
+        head = "".join(f"{k}: {v}\r\n" for k, v in token_helper.headers(self.port).items())
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as s:
+            s.sendall(f"POST /api/lan/status HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n{head}"
+                      f"Content-Length: {len(inner)}\r\n\r\n".encode() + inner)
+            got = b""
+            while chunk := s.recv(65536):
+                got += chunk
+        self.assertTrue(got.startswith(b"HTTP/1.1 405 "), got[:80])
+        self.assertEqual(got.count(b"HTTP/1.1 "), 1)
+
+    def test_a_lan_change_that_cannot_be_saved_is_a_500_and_off_is_off(self):
+        mgr = self.lan_manager()
+        post = lambda route, **msg: self.req("POST", "/api/lan/" + route, json.dumps(msg))
+        r, b = post("config", enabled=True)
+        self.assertEqual((r.status, json.loads(b)["running"]), (200, True))
+        code, _ = mgr.state.knock("dev_a", 1, "iPhone")
+        with mock.patch.object(slan, "atomic_write", side_effect=PermissionError("held")):
+            r, b = post("admit", id="", code=code)
+            self.assertEqual(r.status, 500)
+            self.assertIn("could not save", json.loads(b)["error"])
+            r, b = post("config", enabled=False)
+            self.assertEqual(r.status, 500)
+            self.assertIn("could not save", json.loads(b)["error"])
+        st = json.loads(self.req("GET", "/api/lan/status")[1])
+        self.assertEqual((st["running"], st["enabled"], st["devices"]), (False, False, []))
+        for bad in (b"[]", b"{", b"\xff", b"[" * 2000):
+            self.assertEqual(self.req("POST", "/api/lan/admit", bad)[0].status, 400)
+        r, b = post("admit", id="", code="\u0661\u0662\u0663\u0664\u0665\u0666")
+        self.assertEqual(r.status, 400)
+
+    def test_the_app_answers_while_the_lan_address_is_looked_for(self):
+        go = threading.Event()
+        self.addCleanup(go.set)
+        mgr = self.lan_manager(ip_fn=lambda: go.wait(10) and "127.0.0.1")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            t0 = time.monotonic()
+            t = srv.start_lan(mgr)
+            self.assertEqual(self.req("GET", "/api/health")[0].status, 200)
+            self.assertFalse(json.loads(self.req("GET", "/api/lan/status")[1])["running"])
+            self.assertLess(time.monotonic() - t0, 5)
+            go.set()
+            t.join(10)
+        self.assertIn(f"LAN access enabled at http://127.0.0.1:{mgr.port} ", out.getvalue())
 
     def test_no_data_folder_means_503_not_the_real_userdata(self):
         httpd = srv.build(port=0, root=ROOT, http_kind=HTTP_KIND, yahoo_base=self.base,

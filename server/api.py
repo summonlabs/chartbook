@@ -778,7 +778,7 @@ class App:
         self.cache = cache if cache is not None else TTLCache()
         # local addition: Hyperliquid perpetuals (server/hyperliquid.py) in Yahoo's shapes
         self.hl = Hyperliquid(client, self.cache, clock, base=hl_base, log=self.vlog, yahoo_splits=self._yahoo_splits,
-                              history=History(userdata_dir) if userdata_dir else None)
+                              history=History(userdata_dir, log=self.vlog) if userdata_dir else None)
         self.sec = Sec(self)            # local addition: SEC statements and filings, the market screener (server/sec.py)
         self.verbose = verbose
         self._print = log or (lambda line: print(line, flush=True))
@@ -826,13 +826,14 @@ class App:
         return threads
 
     def _yahoo_splits(self, ticker):
-        """Local addition: Yahoo's split list for a ticker -> [(ts, ratio)] (server/hyperliquid.py)."""
+        """Local addition: Yahoo's split list for a ticker -> [(ts, ratio)] (server/hyperliquid.py). Raises UpstreamError
+        when Yahoo gave no list: "no answer" kept as "no split" would leave the prices unadjusted for TTL_SPLITS."""
         if not SYMBOL_RE.match(ticker or ""):
             return []
         st, body, _ = self.handle("chart", urllib.parse.urlencode([("symbol", ticker), ("interval", "1mo"),
                                                                    ("range", "5y")]), perps=False)
         if not 200 <= st < 300:
-            return []
+            raise UpstreamError(f"Yahoo's split list of {ticker}: HTTP {st}")
         res = (json.loads(body).get("chart") or {}).get("result") or []
         sp = ((res[0].get("events") or {}).get("splits") or {}) if res else {}
         return [(int(v["date"]), float(v["numerator"]) / float(v["denominator"]))

@@ -26,6 +26,20 @@ export default t => {
     c.quarterly = c.quarterly.slice(1); a.eq(R.latestYear(c).annual, true);
     a.eq(R.latestYear({ annual: [], quarterly: [] }), null);
   });
+  t.test("research: the last four quarters must be a year, a line some quarter has is never taken from another year, and the share count's change is over the years there are", a => {
+    const q = (end, o = {}) => ({ end, revenue: 10, ...o }), c = company(), ends = (...l) => { c.quarterly = l.map(e => q(e)); return R.latestYear(c).annual; };
+    a.eq(ends("2024-06-30", "2024-09-30", "2024-12-31", "2025-03-31"), false);
+    a.eq(ends("2024-09-01", "2024-11-24", "2025-02-16", "2025-05-11"), false, "12-week quarters after the long one: 252 days");
+    a.eq(ends("2024-09-28", "2024-12-28", "2024-12-31", "2025-03-31"), true, "one quarter twice: 184 days");
+    a.eq(ends("2024-06-29", "2024-06-30", "2024-12-31", "2025-03-31"), true, "one twice and one missing: 275 days");
+    c.quarterly = [q("2024-06-30", { fcf: 5 }), q("2024-09-30", { fcf: 5 }), q("2024-12-31"), q("2025-03-31", { fcf: 5 })];
+    const l = R.latestYear(c);
+    a.eq(l.revenue, 40); a.eq(l.fcf, undefined, "filed by quarter, one of them missing: no figure rather than the year's"); a.eq(R.ratiosOf(l).fcfm, null);
+    a.eq(l.divpaid, 40, "never filed by quarter: the year's");
+    const by = list => R.companyFigures({ annual: list, quarterly: [] }, { price: 1, marketCap: 10 }).now.buyback;
+    a.eq(r(by([2019, 2020, 2021, 2022, 2023, 2024].map((y, i) => year(y, { shares: 10 * 0.9 ** i }))), 3), -0.1);
+    a.eq(by([2014, 2020, 2021, 2022, 2023, 2024].map((y, i) => year(y, { shares: 10 - i }))), null, "the sixth year back is ten years old");
+  });
   t.test("research: today's multiples, and the past years' from the closes at their ends", a => {
     const bars = days("2019-12-01", 1900, () => 100), f = R.companyFigures(company(), { price: 200, marketCap: 2000 }, { bars });
     a.eq(f.shares, 10); a.eq(r(f.now.pe), r(2000 / (100 * 1.1 ** 5))); a.eq(r(f.now.revg5, 3), 0.1);
@@ -88,12 +102,37 @@ export default t => {
   t.test("research: a check of followed filings alerts only those after the newest seen, once, and counts from the newest", a => {
     const l = [{ id: "c", date: "2025-03-01", form: "8-K", items: "2.02" }, { id: "b", date: "2025-02-01", form: "4" }, { id: "a", date: "2025-01-01", form: "10-K" }];
     const first = R.filingCheck("KO", l, null, new Set(), 5);
-    a.eq(first.entries.length, 0, "first read: nothing alerts"); a.eq(JSON.stringify(first.seen), '{"id":"c","date":"2025-03-01"}');
+    a.eq(first.entries.length, 0, "first read: nothing alerts"); a.eq(JSON.stringify(first.seen), '{"id":"c","date":"2025-03-01","ids":["c"]}');
     const c = R.filingCheck("KO", l, { id: "a", date: "2025-01-01" }, new Set(), 5);
     a.eq(JSON.stringify(c.entries), JSON.stringify([{ at: 5, alertId: "filing:c", symbol: "KO", kind: "filing", text: "KO filed an 8-K: Results", price: null, value: null, note: "" }]));
     a.eq(R.filingCheck("KO", l, { id: "a", date: "2025-01-01" }, new Set(["filing:c"])).entries.length, 0, "already in the history");
     a.eq(JSON.stringify(R.filingCheck("KO", [], { id: "a", date: "2025-01-01" }).seen), '{"id":"a","date":"2025-01-01"}', "an empty answer keeps what was seen");
     a.eq(R.filingCheck("KO", [{ id: 1 }, null], null).seen, null, "rows without an id or a date are left out");
+  });
+  t.test("research: a second filing on the newest day alerts wherever the list puts it, once", a => {
+    const f = (id, date, form = "8-K") => ({ id, date, form }), old = f("a", "2025-02-01"), morning = f("m", "2025-03-01"), evening = f("e", "2025-03-01", "10-Q");
+    const one = R.filingCheck("KO", [morning, f("x", "2025-03-01", "4"), old], { id: "a", date: "2025-02-01", ids: ["a"] });
+    a.eq(one.entries.map(x => x.alertId).join(), "filing:m"); a.eq(one.seen.ids.join(), "m", "only what alerts is kept");
+    const two = R.filingCheck("KO", [morning, evening, old], one.seen);                 // listed under the one seen
+    a.eq(two.entries.map(x => x.alertId).join(), "filing:e", "was hidden"); a.eq(two.seen.ids.join(), "m,e");
+    a.eq(R.filingCheck("KO", [evening, morning, old], two.seen).entries.length, 0, "in any order: nothing new");
+    a.eq(R.newFilings([evening, morning, old], { id: "m", date: "2025-03-01" }).map(x => x.id).join(), "e", "saved before the day's list was kept: those above it");
+    a.eq(R.newFilings([morning, evening, old], { id: "m", date: "2025-03-01" }).length, 0);
+  });
+  t.test("research: a repaint gives the keyboard back to the control like the one that had it", a => {
+    let active = null;
+    const control = (text, f) => { const e = { dataset: f ? { f } : {}, textContent: text, getAttribute: () => null, closest: () => null, focus(){ active = e; } }; return e; };
+    const host = { list: [], contains(e){ return this.list.includes(e); }, querySelectorAll(){ return this.list; } };
+    const paint = (...l) => R.keepFocus(host, () => { host.list = l; }, () => active);
+    paint(control("Income statement"), control("Balance sheet"), control("Open drawer", "toggle"));
+    a.eq(active, null, "nothing had it: nothing gets it");
+    active = host.list[1]; paint(control("Income statement"), control("Balance sheet"), control("Open drawer", "toggle"));
+    a.ok(active === host.list[1], "the same words, a new button");
+    active = host.list[2]; paint(control("Income statement"), control("Close drawer", "toggle"));
+    a.ok(active === host.list[1], "its key: the words changed");
+    host.list = [control("Watch"), control("Watch")]; active = host.list[1]; paint(control("Watch"), control("Watch"));
+    a.ok(active === host.list[1], "the same place among those alike");
+    const out = control("elsewhere"); active = out; paint(control("Watch")); a.ok(active === out, "outside: left alone");
   });
   t.test("research: insiders' trades on the chart: a green I under the bar, a red I over it, worded in the tooltip", a => {
     a.eq(E.KIND_TEXT.ibuy + E.KIND_TEXT.isell, "II"); a.eq(E.markSide("ibuy") + E.markSide("isell"), "belowabove"); a.eq(E.markShape("isell"), "circle");

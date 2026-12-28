@@ -1349,6 +1349,101 @@ def assert_logo(test, size, rgba, what):
         test.assertTrue(r > g > b and r > 120, f"{what}: the binding is brass: {(r, g, b, a)}")
 
 
+CSC = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe")
+EXE_CS = os.path.join(ROOT, "launch", "Chartbook.cs")
+# Compiled with launch\Chartbook.cs into a console program of its own (/main:Check), so nothing of
+# Chartbook.exe's Main runs: no window, no server, no icon.
+CHECK_CS = r'''
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+
+static class Check
+{
+    const BindingFlags All = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+    [STAThread]
+    static int Main(string[] a)
+    {
+        Type app = typeof(ChartbookLauncher), overlay = app.GetNestedType("TitleOverlay", All);
+        if (a[0] == "args")
+        {
+            var p = new object[] { a.Skip(1).ToArray(), "default", false };
+            var fwd = (List<string>)app.GetMethod("ReadArgs", All).Invoke(null, p);
+            Console.WriteLine(app.GetField("port", All).GetValue(null) + "|" + p[1] + "|" + p[2] + "|" + string.Join(" ", fwd));
+        }
+        else if (a[0] == "height")          // pageTop|- frameTop titleTop
+        {
+            object top = a[1] == "-" ? null : (object)int.Parse(a[1]);
+            Console.WriteLine(overlay.GetMethod("TitleHeight", All).Invoke(null, new object[] { top, int.Parse(a[2]), int.Parse(a[3]), 1.0 }));
+        }
+        else                                // theme FILE: read while another program holds the file, then again
+        {
+            var o = (IDisposable)Activator.CreateInstance(overlay);
+            Action read = () =>
+            {
+                overlay.GetField("lastPrefsCheck", All).SetValue(o, DateTime.MinValue);
+                overlay.GetMethod("RefreshPrefs", All).Invoke(o, new object[] { a[1] });
+            };
+            using (new FileStream(a[1], FileMode.Open, FileAccess.Read, FileShare.None)) read();
+            object held = overlay.GetField("theme", All).GetValue(o);
+            read();
+            Console.WriteLine(held + "|" + overlay.GetField("theme", All).GetValue(o));
+            o.Dispose();
+        }
+        return 0;
+    }
+}
+'''
+
+
+@unittest.skipUnless(WINDOWS and os.path.isfile(CSC), "Windows' own C# compiler")
+class ChartbookExe(unittest.TestCase):
+    """launch\\Chartbook.cs, compiled into the scratch folder (never over Chartbook.exe)."""
+
+    @classmethod
+    def setUpClass(cls):
+        d = scratch_dir()
+        cls.exe = os.path.join(d, "check.exe")
+        src = os.path.join(d, "check.cs")
+        with open(src, "w", encoding="utf-8") as f:
+            f.write(CHECK_CS)
+        env = {k: v for k, v in os.environ.items() if k.upper() != "LIB"}
+        p = subprocess.run([CSC, "/nologo", "/target:exe", "/main:Check", "/out:" + cls.exe,
+                            "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.Core.dll", EXE_CS, src],
+                           capture_output=True, text=True, env=env, timeout=120, stdin=subprocess.DEVNULL)
+        if p.returncode != 0:
+            raise AssertionError("csc: " + p.stdout + p.stderr)
+
+    def check(self, *args):
+        p = subprocess.run([self.exe, *args], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        return p.stdout.strip()
+
+    def test_port_and_userdata_in_both_spellings(self):
+        d = scratch_dir()
+        self.assertEqual(self.check("args"), "8086|default|False|")
+        self.assertEqual(self.check("args", "--port", "8090", "--userdata", d), f"8090|{d}|False|--port 8090 --userdata {d}")
+        self.assertEqual(self.check("args", "--port=8090", "--attach", f"--userdata={d}"),
+                         f"8090|{d}|True|--port=8090 --userdata={d}")
+        self.assertEqual(self.check("args", "--port=x", "--open-tab", "--userdata"),
+                         "8086|default|False|--port=x --open-tab --userdata")
+
+    def test_no_title_bar_in_full_screen(self):
+        normal, full = ("130", "100", "102"), ("0", "0", "2")
+        self.assertEqual([self.check("height", *g) for g in (normal, full, normal)], ["28", "0", "28"])
+        self.assertEqual(self.check("height", "1", "0", "0"), "0", "one pixel of rounding")
+        self.assertEqual(self.check("height", "-", "100", "102"), "28", "no page found: the usual height")
+
+    def test_theme_of_a_file_held_at_first_is_read_the_next_time(self):
+        f = os.path.join(scratch_dir(), "userdata.json")
+        with open(f, "w", encoding="utf-8") as fh:
+            json.dump({"settings": {"theme": "light"}}, fh)
+        self.assertEqual(self.check("theme", f), "ember-gold|light")
+
+
 class AppManifest(unittest.TestCase):
     def test_svg_is_the_owners_drawing(self):
         """icons/chartbook.svg is the drawing the owner approved on 2026-12-01, byte for byte (LF)."""
