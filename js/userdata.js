@@ -229,7 +229,7 @@ export function defaultDoc({ guest = false } = {}){
                 cryptoStream: true,
                 // item 37 (prefs.js): the drawing magnet, stay in drawing mode
                 drawMagnet: false, drawStay: false,
-                // local (prefs.js): Chartbook.exe stays in the tray when its window is closed
+                // local (prefs.js): ChartBook.exe stays in the tray when its window is closed
                 closeToTray: false },
     view: { symbol: "SPY", interval: "1d", range: "1y", type: "candles", scaleLog: false, scalePct: false,
             scaleIdx: false, scaleInvert: false, scaleLock: false,          // item 38

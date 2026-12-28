@@ -479,6 +479,12 @@ function paneMore(inst, btn, key){
     list.push({ label: folded ? `Unfold the ${name} pane` : `Fold the ${name} pane`, run: () => { togglePaneFolded(inst, key); renderLast(inst); } });
   openListMenu(list, btn);
 }
+/** On a phone a pane's label is its name and values (app.css): a tap on `label` shows its buttons, a tap on it again or
+    anywhere else on the chart puts them away. */
+function openPaneActs(col, label){
+  for(const x of col.querySelectorAll?.(".pane-label.acts-open") || []) if(x !== label) x.classList.remove("acts-open");
+  label?.classList.toggle("acts-open");
+}
 /** Wire chart `inst`'s legend and pane labels' controls (one delegated listener on its column). initLegend attaches
     the charts on the page; item 39 part 2, a new cell (fix round 1: the listener goes with the chart, inst.signal). */
 export function attachLegend(inst){
@@ -486,7 +492,7 @@ export function attachLegend(inst){
   if(!col) return;
   col.addEventListener("click", e => {
     const b = e.target.closest?.("[data-act]");          // the row / label buttons, the chevron, "+N more"
-    if(!b) return;
+    if(!b){ openPaneActs(col, e.target.closest?.(".pane-label")); return; }
     e.preventDefault();
     act(inst, b);
   }, { signal: inst.signal });

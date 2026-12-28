@@ -2129,14 +2129,16 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
   padding-bottom:env(safe-area-inset-bottom, 0px); position:relative; z-index:40}
 /* item 21: 2 px side padding (was 4): with News a stock has seven buttons at 375 px (53.6 px each),
    and "Financials" (48 px of text) still fits; "Performance" (64 px) was clipped before it */
-.tabbar-btn{flex:1 1 0; min-width:0; min-height:56px; padding:6px 2px 4px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+.tabbar-btn{flex:1 1 0; min-width:0; min-height:56px; padding:6px 1px 4px; container-type:inline-size; display:flex; flex-direction:column; align-items:center; justify-content:center;
   gap:3px; color:var(--text-2); font-size:11px; font-weight:600; border-radius:0; position:relative}
 .tabbar-btn:hover{color:var(--text)}
 .tabbar-btn[aria-current="page"]{color:var(--accent-text)}
 .tabbar-btn[aria-current="page"]::before{content:""; position:absolute; top:0; left:28%; right:28%; height:2px; border-radius:1px; background:var(--accent)}
 .tabbar-btn:focus-visible{outline-offset:calc(-1 * var(--focus-width) - 1px)}
+.tabbar-ic{display:flex; align-items:center; height:20px}      /* the icons are 18 and 20 px: one line of labels */
 .tabbar-ic svg{display:block}
-.tabbar-lbl{max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+/* the text follows its button's width: "Performance" is 71 px in an iPhone's font at 11 px, in a button of 64 to 75 px */
+.tabbar-lbl{font-size:clamp(9px, 15cqi, 11px); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .tabbar-badge{position:absolute; top:4px; left:calc(50% + 6px); min-width:15px; height:15px; padding:0 4px; border-radius:8px; font-size:9.5px; line-height:15px;
   text-align:center; background:var(--accent); color:var(--accent-contrast)}
 
@@ -2230,6 +2232,19 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
   #bottom .right{gap:6px; padding-left:0}
   #bottom .sc-sep{display:none}
   #srcPill{max-width:46vw; overflow:hidden}
+  /* the chart first: the key figures' row is in the Details tab, and a pane's label is its name and values until it is
+     tapped (js/legend.js openPaneActs; the buttons stay reachable by a screen reader and the keyboard, which show them) */
+  #keyStats{display:none}
+  .pane-label:not(.acts-open, .folded, .max, .hid, :focus-within){min-height:22px; max-width:calc(100% - 88px)}      /* clear of the price axis */
+  .pane-label:not(.acts-open, .folded, .max, .hid, :focus-within) .lg-acts{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+  .pane-label:not(.acts-open, .folded, .max, .hid, :focus-within)::after{content:""; position:absolute; inset:-9px 0}      /* 40 px to tap */
+  :is(#legendTop,[data-h="legendTop"]) .lg-chev{margin:-9px 0}      /* its 40 px reach over the lines beside it, which take no pointer */
+  /* the market strip shows whole chips only, two to five of them, and a swipe stops at a chip's edge */
+  #msChips{container-type:inline-size; scroll-snap-type:x mandatory}
+  .ms-chip{flex:0 0 50cqi; min-width:0; overflow:hidden; scroll-snap-align:start; scroll-snap-stop:normal}
+  .ms-n, .ms-v{max-width:100%; overflow:hidden; text-overflow:ellipsis}
+  .ms-v .ms-p{flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis}
+  .ms-v .ms-c{flex:none}
   #srcTxt{overflow:hidden; text-overflow:ellipsis}
   #tabBar{display:flex}
   #moreSheet{top:46px; right:0; left:0; bottom:calc(57px + env(safe-area-inset-bottom, 0px)); width:auto; max-height:none;
@@ -2240,6 +2255,20 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
      open (was: covered until it was closed); its height leaves the top bar (46 px) uncovered */
   #welWrap{bottom:calc(65px + env(safe-area-inset-bottom, 0px))}
   #welDlg{max-height:min(72vh, calc(100vh - 120px - env(safe-area-inset-bottom, 0px)))}
+}
+
+@media (max-width: 699.98px){
+  @container (min-width: 360px){ .ms-chip{flex-basis:calc(100cqi / 3)} }
+  @container (min-width: 480px){ .ms-chip{flex-basis:25cqi} }
+  @container (min-width: 600px){ .ms-chip{flex-basis:20cqi} }
+}
+/* a narrow phone: the feed pill says its state alone (its source is in its tooltip and its name); the row's parts close up */
+@media (max-width: 479.98px){
+  #bottom{gap:6px; padding:0 6px}
+  #dataBtn{margin-left:0; padding:0 10px}
+  #srcPill{padding:0 10px; gap:6px}
+  #srcTxt{position:absolute; width:1px; height:1px; clip-path:inset(50%); white-space:nowrap}
+  #srcPill::after{content:attr(data-short) / ""}
 }
 
 /* ---- a finger: every control at least 40 x 40 px (WCAG 2.5.8 asks 24; the plan 40) ---- */

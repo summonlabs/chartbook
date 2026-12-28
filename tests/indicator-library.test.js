@@ -944,7 +944,7 @@ export default function(t){
     a.ok(rv[250] >= 2, "bar 250's relative volume: " + rv[250].toFixed(2));
     a.eq(hist.data[250].color, volPaneColor(cs[250], rv[250], 2, t)); a.eq(hist.data[250].color, cs[250].close >= cs[250].open ? t.up : t.down, "solid");
     a.eq(hist.data[251].color, cs[251].close >= cs[251].open ? t.volUp : t.volDn, "an ordinary bar: the volume colours");
-    a.eq(hist.options.priceFormat.type, "volume"); a.eq(vp.series.find(x => x.kind === "Line").options.priceFormat.type, "volume", "its axis in volumes");
+    for(const x of [hist, vp.series.find(x => x.kind === "Line")]) a.eq(x.options.priceFormat.formatter(1230), "1.23K", "its axis in volumes");
     // #41 fix round 1: the pointer on RSI's pane: the volume pane's mirrored crosshair at its average (its first line, as
     // 4.2.0's crosshair mirroring), its label in volumes (its scale's format: its first series')
     live(f)[0].hover(260, 10, 1);

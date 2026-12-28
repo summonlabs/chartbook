@@ -1,14 +1,14 @@
-// Chartbook.exe (local fork): one double-click starts Chartbook and closes its server with the
+// ChartBook.exe (local fork): one double-click starts Chartbook and closes its server with the
 // last app window. It runs "Start Chartbook (Windows).vbs" --close-with-app from its own folder,
 // passing on any arguments (for example --port 8090). Built by tools\build-exe.ps1 (Windows'
 // own C# compiler, no install), which a git post-commit hook reruns after every commit.
 //
 // Taskbar: the app window belongs to Edge (or Chrome), so Windows would show and pin it as the
-// browser. Chartbook.exe waits for the new Chartbook window and gives it Chartbook's identity:
+// browser. ChartBook.exe waits for the new Chartbook window and gives it Chartbook's identity:
 // its own AppUserModelID (its own taskbar button), Chartbook's icon, and a relaunch command that
-// points back here, so "Pin to taskbar" pins Chartbook.exe with Chartbook's icon.
+// points back here, so "Pin to taskbar" pins ChartBook.exe with Chartbook's icon.
 //
-// Place: the browser opens every app window at its own default size (half of a wide screen). Chartbook.exe keeps where the window was
+// Place: the browser opens every app window at its own default size (half of a wide screen). ChartBook.exe keeps where the window was
 // (class Place; 1920 x 1080 in the middle at first) and puts the new one there as it appears. --window-placed tells the page (js/desktop.js) to
 // leave its size alone. It stays running,
 // with no window, until that window closes (it keeps the icon alive and puts it back if the
@@ -154,7 +154,7 @@ static class ChartbookLauncher
     static int port = 8086, looks;
     static bool opening;
     static NotifyIcon tray;
-    static EventWaitHandle asked;       // another Chartbook.exe started meanwhile asks for the window
+    static EventWaitHandle asked;       // another ChartBook.exe started meanwhile asks for the window
 
     static bool TrayWanted()
     {
@@ -331,15 +331,17 @@ static class ChartbookLauncher
         int lastX, lastY, lastW, lastH;
         int lastLeftPad, lastRightPad, lastTopInset;        // from the window's frame to the overlay, for MoveFast
         IntPtr captionHwnd = IntPtr.Zero;   // the window ApplyCaptionTheme coloured
-        bool captionActive, dwmColored;     // dwmColored: Windows 11 draws the title bar in the theme's colour
+        bool captionActive;
+        readonly BarCover cover = new BarCover();       // the rest of the title bar: its icon's and its buttons' ends
+        // what the browser paints under it, inactive [0] and active [1]: Edge's black until it was looked at
+        readonly Color[] barBase = { Color.Black, Color.Black };
+        DateTime sampleUntil = DateTime.MinValue;
         IntPtr pageHwnd = IntPtr.Zero;      // the browser's page inside the window: its top is the title bar's bottom
         string lastTitle = "", prefix = "", accent = "", suffix = "";
         string theme = "ember-gold", scheme = "green-red";
         DateTime lastSettingsStamp = DateTime.MinValue, lastPrefsCheck = DateTime.MinValue;
-        Color activeBg = Color.Black, inactiveBg = Color.Black;
-        bool hasActiveBg = false, hasInactiveBg = false;
         bool lastActive = false, hasActiveState = false;
-        DateTime activeChangedAt = DateTime.MinValue, lastSampleAt = DateTime.MinValue;
+        DateTime lastSampleAt = DateTime.MinValue;
         Color curBg = Color.Black, curBase = Color.White, curAccent = Color.White;
         uint curDpi = 96;
         Font cachedFont;
@@ -376,29 +378,31 @@ static class ChartbookLauncher
         }
         static int ToColorRef(Color c) { return c.R | (c.G << 8) | (c.B << 16); }
 
-        /// The title's text colour: the theme's, or in an inactive window that at 65 % over the title bar. A sampled
-        /// title bar (Windows 10) can be light in a dark theme and the reverse: then a theme that is readable there.
-        static Color TextFor(string th, bool darkBg, bool active)
+        /// The title's text colour: the theme's, or in an inactive window that at 65 % over the title bar.
+        static Color TextFor(string th, bool active)
         {
-            if (!darkBg) th = "light";
-            else if (th == "light") th = "ember-gold";
             Color t = ThemeCaptionText(th), b = ThemeCaptionBg(th);
-            if (active) return t;
-            return Color.FromArgb((t.R * 65 + b.R * 35) / 100, (t.G * 65 + b.G * 35) / 100, (t.B * 65 + b.B * 35) / 100);
+            return active ? t : Mix(t, b, 65);
+        }
+        static Color Mix(Color a, Color b, int pct)
+        {
+            return Color.FromArgb((a.R * pct + b.R * (100 - pct)) / 100, (a.G * pct + b.G * (100 - pct)) / 100, (a.B * pct + b.B * (100 - pct)) / 100);
         }
 
-        /// Have Windows draw the title bar of `target` in the theme's colours. True when it does (Windows 11).
-        static bool ApplyCaptionTheme(IntPtr target, string th)
+        /// The theme's colours for the title bar and frame Windows draws of `target` (Windows 11). Edge accepts them and
+        /// still paints its own opaque black bar in its client area over them, so `cover` colours what is seen.
+        static void ApplyCaptionTheme(IntPtr target, string th)
         {
             try
             {
-                int dark = NormTheme(th) == "light" ? 0 : 1, bg = ToColorRef(ThemeCaptionBg(th)), text = ToColorRef(ThemeCaptionText(th));
+                Color b = ThemeCaptionBg(th), t = ThemeCaptionText(th);
+                int dark = NormTheme(th) == "light" ? 0 : 1, bg = ToColorRef(b), text = ToColorRef(t), edge = ToColorRef(Mix(t, b, 20));
                 DwmSetWindowAttribute(target, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, ref dark, 4);
-                bool colored = DwmSetWindowAttribute(target, 35 /*DWMWA_CAPTION_COLOR*/, ref bg, 4) == 0;
+                DwmSetWindowAttribute(target, 34 /*DWMWA_BORDER_COLOR*/, ref edge, 4);
+                DwmSetWindowAttribute(target, 35 /*DWMWA_CAPTION_COLOR*/, ref bg, 4);
                 DwmSetWindowAttribute(target, 36 /*DWMWA_TEXT_COLOR*/, ref text, 4);
-                return colored;
             }
-            catch { return false; }
+            catch { }
         }
 
         /// The theme's title bar for `target`: when it is new here, and again as it is activated or deactivated, should
@@ -409,7 +413,7 @@ static class ChartbookLauncher
             bool active = GetForegroundWindow() == target;
             if (target == captionHwnd && active == captionActive) return;
             captionHwnd = target; captionActive = active;
-            dwmColored = ApplyCaptionTheme(target, theme);
+            ApplyCaptionTheme(target, theme);
         }
         public void Detach() { captionHwnd = IntPtr.Zero; }
 
@@ -421,12 +425,14 @@ static class ChartbookLauncher
         /// Follow the window while it is dragged or resized: its frame and nothing else is looked at.
         public void MoveFast(IntPtr target)
         {
-            if (!visibleNow || !IsHandleCreated) return;
+            if (!visibleNow && !cover.Up) return;
             RECT ef;
             if (DwmGetWindowAttribute(target, 9 /*DWMWA_EXTENDED_FRAME_BOUNDS*/, out ef, 16 /*sizeof RECT*/) != 0
                 && !GetWindowRect(target, out ef)) return;
             int x = ef.L + lastLeftPad, y = ef.T + lastTopInset, w = (ef.R - lastRightPad) - x;
             if (w < 60) { HideOverlay(); return; }
+            cover.MoveFast(ef, IsZoomed(target));
+            if (!visibleNow) return;
             if (x == lastX && y == lastY && w == lastW) return;
             bool sameW = w == lastW;
             lastX = x; lastY = y; lastW = w;
@@ -480,7 +486,16 @@ static class ChartbookLauncher
             catch { }
             var now = DateTime.UtcNow;
             seedUntil = now.AddSeconds(SeedSeconds);
-            sampleFrom = fresh ? now.AddMilliseconds(UnpaintedMs) : now;
+            barBase[0] = barBase[1] = Color.Black;
+            LookAgain(now, fresh ? UnpaintedMs : 0);
+        }
+        /// Look at the browser's own bar again, `wait` ms from now and for a moment: reading the screen is slow, so it is
+        /// done after a change only (a new window, a focus change, a theme), never while the window is moved.
+        void LookAgain(DateTime now, int wait)
+        {
+            sampleFrom = now.AddMilliseconds(wait);
+            sampleUntil = sampleFrom.AddMilliseconds(1200);
+            lastSampleAt = DateTime.MinValue;
         }
 
         static void SaveTitle(string t)
@@ -538,11 +553,13 @@ static class ChartbookLauncher
 
         protected override void Dispose(bool disposing)
         {
+            if (disposing) cover.Dispose();
             if (disposing && cachedFont != null) { cachedFont.Dispose(); cachedFont = null; }
             base.Dispose(disposing);
         }
 
-        public void HideOverlay()
+        public void HideOverlay() { HideTitle(); cover.HideCover(); }
+        void HideTitle()
         {
             if (!visibleNow) return;
             visibleNow = false;
@@ -585,17 +602,14 @@ static class ChartbookLauncher
                 {
                     theme = nextTheme;
                     changed = true;
-                    hasActiveBg = false;
-                    hasInactiveBg = false;
-                    lastSampleAt = DateTime.MinValue;
-                    sampleFrom = now.AddMilliseconds(200);
+                    LookAgain(now, 200);
                 }
                 var sm = Regex.Match(json, "\"scheme\"\\s*:\\s*\"([a-z\\-]+)\"");
                 if (sm.Success) scheme = sm.Groups[1].Value;
             }
             catch { }
             if (!changed) return;
-            if (captionHwnd != IntPtr.Zero) dwmColored = ApplyCaptionTheme(captionHwnd, theme);
+            if (captionHwnd != IntPtr.Zero) ApplyCaptionTheme(captionHwnd, theme);
             LoadThemeIcons(theme);
         }
 
@@ -656,12 +670,6 @@ static class ChartbookLauncher
                 if (DateTime.UtcNow < seedUntil && PendingRe.IsMatch(title)) { title = seedTitle; m = TitleRe.Match(title); }
                 else seedTitle = null;
             }
-            if (!m.Success)
-            {
-                HideOverlay();
-                return;
-            }
-
             RECT ef;
             if (DwmGetWindowAttribute(target, 9 /*DWMWA_EXTENDED_FRAME_BOUNDS*/, out ef, Marshal.SizeOf(typeof(RECT))) != 0)
             {
@@ -692,62 +700,36 @@ static class ChartbookLauncher
             {
                 hasActiveState = true;
                 lastActive = active;
-                activeChangedAt = now;
-                lastSampleAt = DateTime.MinValue;
+                LookAgain(now, 150);
             }
-            bool settled = now >= sampleFrom && (now - activeChangedAt).TotalMilliseconds >= 120.0;
-            bool needSample = !dwmColored && settled && (!(active ? hasActiveBg : hasInactiveBg) || (now - lastSampleAt).TotalMilliseconds >= 250.0);
-            if (needSample)
+            if (!cover.Drawn && now >= sampleFrom && now < sampleUntil && (now - lastSampleAt).TotalMilliseconds >= 250.0
+                && (now - cover.ChangedAt).TotalMilliseconds >= 120.0)
             {
+                lastSampleAt = now;
                 int sy = titleTop + titleH / 2;
-                int[] sampleXs = new[]
+                foreach (double dip in new[] { 203.0, 191.0 })          // between the title and the buttons
                 {
-                    ef.R - rightPad + (int)Math.Round(12 * scale),
-                    ef.R - rightPad + (int)Math.Round(24 * scale),
-                    ef.L + (int)Math.Round(4 * scale),
-                };
-                try
-                {
-                    foreach (int sx in sampleXs)
-                    {
-                        if (sx < ef.L + 2 || sx > ef.R - 2) continue;
-                        IntPtr wp = WindowFromPoint(new POINT { X = sx, Y = sy });
-                        if (wp != IntPtr.Zero && wp != Handle && GetAncestor(wp, 2 /*GA_ROOT*/) == target)
-                        {
-                            IntPtr hdc = GetDC(IntPtr.Zero);
-                            if (hdc != IntPtr.Zero)
-                            {
-                                try
-                                {
-                                    uint c = GetPixel(hdc, sx, sy);
-                                    if (c != 0xFFFFFFFFu)
-                                    {
-                                        var sampled = Color.FromArgb((int)(c & 0xFF), (int)((c >> 8) & 0xFF), (int)((c >> 16) & 0xFF));
-                                        if (active) { activeBg = sampled; hasActiveBg = true; }
-                                        else { inactiveBg = sampled; hasInactiveBg = true; }
-                                        lastSampleAt = now;
-                                        break;
-                                    }
-                                }
-                                finally { ReleaseDC(IntPtr.Zero, hdc); }
-                            }
-                        }
-                    }
+                    Color? seen = ScreenColor(target, ef.R - (int)Math.Round(dip * scale), sy);
+                    if (seen == null) continue;
+                    Color under = Under(seen.Value, cover.Added), known = barBase[active ? 1 : 0];
+                    if (Math.Abs(under.R - known.R) > 2 || Math.Abs(under.G - known.G) > 2 || Math.Abs(under.B - known.B) > 2)
+                        barBase[active ? 1 : 0] = under;
+                    break;
                 }
-                catch { }
             }
 
-            Color fallback = ThemeCaptionBg(theme);
-            Color bg = dwmColored ? fallback : active ? (hasActiveBg ? activeBg : fallback) : (hasInactiveBg ? inactiveBg : fallback);
-            bool darkBg = (0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B) < 128.0;
-            Color baseCol = TextFor(theme, darkBg, active);
-            Color accCol = AccentFor(m.Groups[2].Value, theme, scheme, darkBg);
+            Color bg = ThemeCaptionBg(theme);
+            Color baseCol = TextFor(theme, active);
+            Color accCol = AccentFor(m.Groups[2].Value, theme, scheme, theme != "light");
+            cover.Sync(target, ef, zoomed, titleTop + titleH, scale, theme, barBase[active ? 1 : 0], bg, baseCol);
+            // without a price in it the browser's own title is right, unless it is covered
+            if (!m.Success && !cover.Drawn) { HideTitle(); return; }
 
             bool repaint = title != lastTitle || bg != curBg || baseCol != curBase || accCol != curAccent || dpi != curDpi;
             bool move = !visibleNow || x != lastX || y != lastY || w != lastW || h != lastH;
 
             lastTitle = title;
-            prefix = m.Groups[1].Value;
+            prefix = m.Success ? m.Groups[1].Value : title;
             accent = m.Groups[2].Value;
             suffix = m.Groups[3].Value;
             curBg = bg; curBase = baseCol; curAccent = accCol; curDpi = dpi;
@@ -758,7 +740,7 @@ static class ChartbookLauncher
                 ownerHwnd = target;
                 SetOwnerWindow(Handle, target);
             }
-            IntPtr prev = GetWindow(target, 3 /*GW_HWNDPREV*/);
+            IntPtr prev = cover.Over(target);
             bool needZ = prev != Handle;
             if (move || needZ)
             {
@@ -777,6 +759,26 @@ static class ChartbookLauncher
             {
                 Invalidate();
             }
+        }
+
+        static Color? ScreenColor(IntPtr target, int x, int y)
+        {
+            IntPtr wp = WindowFromPoint(new POINT { X = x, Y = y });
+            if (wp == IntPtr.Zero || GetAncestor(wp, 2 /*GA_ROOT*/) != target) return null;
+            IntPtr hdc = GetDC(IntPtr.Zero);
+            if (hdc == IntPtr.Zero) return null;
+            try
+            {
+                uint c = GetPixel(hdc, x, y);
+                if (c == 0xFFFFFFFFu) return null;
+                return Color.FromArgb((int)(c & 0xFF), (int)((c >> 8) & 0xFF), (int)((c >> 16) & 0xFF));
+            }
+            finally { ReleaseDC(IntPtr.Zero, hdc); }
+        }
+        /// The browser's own colour where `seen` is on the screen and the cover adds `added` to it.
+        static Color Under(Color seen, Color added)
+        {
+            return Color.FromArgb(Math.Max(0, seen.R - added.R), Math.Max(0, seen.G - added.G), Math.Max(0, seen.B - added.B));
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -808,6 +810,206 @@ static class ChartbookLauncher
                 TextRenderer.DrawText(g, suffix, cachedFont, new Rectangle(cx, 0, Math.Max(0, Width - cx - 4), Height), curBase, flags | TextFormatFlags.EndEllipsis);
             }
         }
+    }
+
+    // ---- the whole title bar in the theme's colour, over the one the browser paints ----
+    /// A click-through layered window over the title bar, under TitleOverlay. On a dark theme it only adds the difference
+    /// between the browser's bar and the theme's colour (alpha 0: Windows adds such a pixel to what is under it), so the
+    /// browser's icon, buttons and their hover stay as they are, live. Where adding cannot do it (the light theme over a
+    /// black bar) it is opaque, with the icon and the buttons drawn here; the clicks still reach the browser's.
+    sealed class BarCover : Form
+    {
+        const double ButtonDip = 46;
+        static readonly string GlyphFont = HasFont("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
+        IntPtr owner = IntPtr.Zero;
+        RECT at;
+        double scale = 1;
+        bool zoomed, square;
+        int hover = -1;                 // the button under the pointer from the right: 0 close, 1 maximise, 2 minimise
+        Color bg, text;
+        string sig = "";
+        readonly System.Windows.Forms.Timer pointer = new System.Windows.Forms.Timer { Interval = 40 };
+
+        public bool Up { get; private set; }
+        public bool Drawn { get; private set; }         // opaque: icon, title and buttons are ours
+        public Color Added { get; private set; }        // what is added to the browser's bar (black: nothing)
+        public DateTime ChangedAt { get; private set; }
+
+        public BarCover()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            AutoScaleMode = AutoScaleMode.None;
+            Added = Color.Black;
+            pointer.Tick += (o, e) => FollowPointer();
+        }
+        static bool HasFont(string name) { using (var f = new Font(name, 10)) return f.Name == name; }
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.Style |= unchecked((int)0x80000000) /*WS_POPUP*/;
+                cp.ExStyle |= 0x08000000 /*WS_EX_NOACTIVATE*/ | 0x00000080 /*WS_EX_TOOLWINDOW*/
+                            | 0x00000020 /*WS_EX_TRANSPARENT*/ | 0x00080000 /*WS_EX_LAYERED*/;
+                return cp;
+            }
+        }
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0084 /*WM_NCHITTEST*/) { m.Result = (IntPtr)(-1) /*HTTRANSPARENT*/; return; }
+            if (m.Msg == 0x0021 /*WM_MOUSEACTIVATE*/) { m.Result = (IntPtr)3 /*MA_NOACTIVATE*/; return; }
+            base.WndProc(ref m);
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) pointer.Dispose();
+            base.Dispose(disposing);
+        }
+
+        /// Whether the browser's bar `under` becomes `want` by adding light alone, its white icons still seen.
+        static bool CanAdd(string th, Color under, Color want)
+        {
+            return th != "light" && under.R <= want.R && under.G <= want.G && under.B <= want.B;
+        }
+
+        public void HideCover()
+        {
+            pointer.Stop();
+            hover = -1;
+            if (!Up) return;
+            Up = false;
+            if (IsHandleCreated) ShowWindow(Handle, 0 /*SW_HIDE*/);
+        }
+
+        /// The window right above `target`, not counting this one: where the title goes.
+        public IntPtr Over(IntPtr target)
+        {
+            IntPtr p = GetWindow(target, 3 /*GW_HWNDPREV*/);
+            return IsHandleCreated && p == Handle ? GetWindow(Handle, 3) : p;
+        }
+
+        static RECT Bar(RECT ef, bool zoomed, int bottom)
+        {
+            return new RECT { L = ef.L, T = ef.T + (zoomed ? 0 : 1), R = ef.R, B = bottom };       // under the frame's top line
+        }
+
+        public void Sync(IntPtr target, RECT ef, bool isZoomed, int bottom, double sc, string th, Color under, Color want, Color ink)
+        {
+            bool add = CanAdd(th, under, want);
+            Color plus = add ? Color.FromArgb(want.R - under.R, want.G - under.G, want.B - under.B) : Color.Black;
+            if (add && plus.R + plus.G + plus.B == 0) { Drawn = false; Added = Color.Black; HideCover(); return; }     // it is right already
+            if (Drawn != !add || Added != plus) ChangedAt = DateTime.UtcNow;
+            Drawn = !add; Added = plus; bg = want; text = ink; scale = sc; zoomed = isZoomed;
+            square = zoomed || Arranged(target);
+            RECT r = Bar(ef, zoomed, bottom);
+            if (!IsHandleCreated) CreateHandle();
+            if (owner != target) { owner = target; SetOwnerWindow(Handle, target); }
+            Put(r);
+            IntPtr p = GetWindow(target, 3 /*GW_HWNDPREV*/);
+            if (p != Handle) SetWindowPos(Handle, p, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /*NOSIZE, NOMOVE, NOACTIVATE*/);
+            if (!Up) { Up = true; ShowWindow(Handle, 8 /*SW_SHOWNA*/); }
+            if (Drawn != pointer.Enabled) pointer.Enabled = Drawn;
+        }
+
+        /// The window was moved or resized: a move paints nothing.
+        public void MoveFast(RECT ef, bool isZoomed)
+        {
+            if (!Up) return;
+            int h = at.B - at.T;
+            zoomed = isZoomed;
+            RECT r = Bar(ef, zoomed, 0);
+            r.B = r.T + h;
+            Put(r);
+        }
+
+        void Put(RECT r)
+        {
+            string s = (r.R - r.L) + "|" + (r.B - r.T) + "|" + scale + "|" + zoomed + "|" + square + "|" + Drawn + "|" + Added.ToArgb()
+                     + "|" + bg.ToArgb() + "|" + text.ToArgb() + "|" + hover + "|" + small;
+            bool moved = r.L != at.L || r.T != at.T;
+            at = r;
+            if (s != sig)
+            {
+                int w = r.R - r.L, h = r.B - r.T;
+                if (w < 1 || h < 1) return;
+                sig = s;
+                IntPtr screen = GetDC(IntPtr.Zero), dc = CreateCompatibleDC(screen), bits;
+                var bi = new BITMAPINFO { Size = 40, Width = w, Height = -h, Planes = 1, BitCount = 32 };
+                IntPtr dib = CreateDIBSection(dc, ref bi, 0, out bits, IntPtr.Zero, 0), was = SelectObject(dc, dib);
+                try
+                {
+                    Fill(bits, w, h);
+                    var pos = new POINT { X = r.L, Y = r.T };
+                    var size = new POINT { X = w, Y = h };
+                    var from = new POINT();
+                    int blend = 0x01FF0000;     // AC_SRC_OVER, 255, AC_SRC_ALPHA
+                    UpdateLayeredWindow(Handle, screen, ref pos, ref size, dc, ref from, 0, ref blend, 2 /*ULW_ALPHA*/);
+                }
+                finally { SelectObject(dc, was); DeleteObject(dib); DeleteDC(dc); ReleaseDC(IntPtr.Zero, screen); }
+            }
+            else if (moved)
+                SetWindowPos(Handle, IntPtr.Zero, r.L, r.T, 0, 0, 0x0001 | 0x0004 | 0x0010 /*NOSIZE, NOZORDER, NOACTIVATE*/);
+        }
+
+        /// The bar's `w` x `h` pixels, premultiplied BGRA from `bits` on.
+        void Fill(IntPtr bits, int w, int h)
+        {
+            var row = new int[w];
+            int px = Drawn ? bg.ToArgb() : (Added.R << 16 | Added.G << 8 | Added.B);
+            double rad = square ? 0 : 8 * scale;                 // Windows 11's rounded corners
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++) row[x] = px;
+                double dy = rad - 1 - y;                         // the bar starts one pixel under the frame's top
+                int gap = dy > 0 ? (int)Math.Ceiling(rad - Math.Sqrt(Math.Max(0, rad * rad - dy * dy))) : 0;
+                for (int x = 0; x < gap && x < w; x++) row[x] = row[w - 1 - x] = 0;
+                Marshal.Copy(row, 0, IntPtr.Add(bits, y * w * 4), w);
+            }
+            if (!Drawn) return;
+            using (var bmp = new Bitmap(w, h, w * 4, System.Drawing.Imaging.PixelFormat.Format32bppPArgb, bits))
+            using (var g = Graphics.FromImage(bmp))
+            using (var font = new Font(GlyphFont, (float)(10 * scale), FontStyle.Regular, GraphicsUnit.Pixel))
+            using (var center = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                int icon = (int)Math.Round(16 * scale);
+                if (small != IntPtr.Zero)
+                    using (var ic = Icon.FromHandle(small))
+                        g.DrawIcon(ic, new Rectangle((int)Math.Round(4 * scale), (h - icon) / 2, icon, icon));
+                string[] glyphs = { "\uE8BB", zoomed ? "\uE923" : "\uE922", "\uE921" };
+                for (int i = 0; i < 3; i++)
+                {
+                    var box = new RectangleF((float)(w - (i + 1) * ButtonDip * scale), 0, (float)(ButtonDip * scale), h);
+                    Color ink = text;
+                    if (i == hover)
+                    {
+                        using (var b = new SolidBrush(i == 0 ? Color.FromArgb(0xC4, 0x2B, 0x1C) : Color.FromArgb(28, text))) g.FillRectangle(b, box);
+                        if (i == 0) ink = Color.White;
+                    }
+                    using (var b = new SolidBrush(ink)) g.DrawString(glyphs[i], font, b, box, center);
+                }
+            }
+        }
+
+        static int ButtonAt(int x, int y, int w, int h, double sc)
+        {
+            if (y < 0 || y >= h || x >= w) return -1;
+            int i = (int)((w - 1 - x) / (ButtonDip * sc));
+            return i < 3 ? i : -1;
+        }
+        void FollowPointer()
+        {
+            POINT p;
+            int now = Up && GetCursorPos(out p) ? ButtonAt(p.X - at.L, p.Y - at.T, at.R - at.L, at.B - at.T, scale) : -1;
+            if (now >= 0 && GetCursorPos(out p) && GetAncestor(WindowFromPoint(p), 2 /*GA_ROOT*/) != owner) now = -1;
+            if (now == hover) return;
+            hover = now;
+            Put(at);
+        }
+        static bool Arranged(IntPtr h) { try { return IsWindowArranged(h); } catch { return false; } }
     }
 
     static void SetIcons()
@@ -1015,6 +1217,15 @@ static class ChartbookLauncher
         else SetWindowLong32(child, -8 /*GWLP_HWNDPARENT*/, owner);
     }
     [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr hdc, int x, int y);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr hdc, IntPtr o);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFO bi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+    [StructLayout(LayoutKind.Sequential)] struct BITMAPINFO { public int Size, Width, Height; public short Planes, BitCount; public int Compression, ImageSize, XPels, YPels, Used, Important, Color; }
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr screen, ref POINT pos, ref POINT size, IntPtr dc, ref POINT from, int key, ref int blend, int flags);
+    [DllImport("user32.dll")] static extern bool IsWindowArranged(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int sz);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int sz);

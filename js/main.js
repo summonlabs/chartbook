@@ -411,7 +411,7 @@ async function boot(){
   registerOfflineWorker();              // item 53: sw.js shows offline.html while the server is down
   initWelcome();                        // item 52: Settings > About's "Show the welcome again", and the welcome when it is due
   initMonitors();                      // local: this monitor's pane sizes and sidebar width
-  initWindowPresence();                // local: close-with-app (Chartbook.exe)
+  initWindowPresence();                // local: close-with-app (ChartBook.exe)
   initStop();                           // final audit STOP: Settings > About's "Stop Chartbook", its command, the other windows' word
 }
 

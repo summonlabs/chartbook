@@ -131,6 +131,9 @@ export function libAligned(ys, H, h = LIB_LABEL_H, split = null){
   pushHalf(up, 1, H, h); pushHalf(dn, -1, H, h);
   return all.map(x => x.at);
 }
+/** The tick labels (at `ticks`, `fontSize` px of text) that touch a value's label (at `labels`). */
+export const ticksUnder = (ticks, labels, fontSize = 11, h = LIB_LABEL_H) =>
+  ticks.filter(y => fin(y) && labels.some(at => Math.abs(at - y) < (h + fontSize) / 2));
 /** Lay out the app's own labels on an axis `H` px high.
     labels: [{key, y, text, title, tone?, keep?}] (y = the line's; a line off the pane has no label; tone:
     labels of another tone are never joined; keep: the user's own, always shown); taken: the y of the

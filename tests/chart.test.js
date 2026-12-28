@@ -267,7 +267,8 @@ export function fakeLwc({ raf = frames(), priceModel = false } = {}){
         priceToCoordinate: p => priceModel ? toY(p) : p, coordinateToPrice: y => priceModel ? toP(y) : y,
         // #41 fix round 1: 5.x's priceFormatter() (its priceFormat: "price" to `precision` decimals, "volume" as 1.23K), a
         // minus as the library writes it (U+2212)
-        priceFormatter(){ const pf = this.options.priceFormat || {};
+        priceFormatter(){ const pf = { ...this.options.priceFormat };
+          if(pf.type === "custom") return { format: pf.formatter };
           return { format: x => (x < 0 ? "−" : "") + (pf.type === "volume" ? (Math.abs(x) / 1000).toFixed(2) + "K" : Math.abs(x).toFixed(pf.precision ?? 2)) }; },
         // item 19: series primitives (4.1+ plugin API): attached() gets {chart, series, requestUpdate}
         primitives: [], primitiveUpdates: 0,

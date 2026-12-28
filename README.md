@@ -31,7 +31,7 @@ git clone https://github.com/summonlabs/chartbook
 | Linux | `sh start.sh` |
 | Any | `python start-server.py`, then open the address it prints |
 
-On Windows you can also build a small native launcher, `Chartbook.exe`. It adds a tray icon and shows the day's change in colour in the title bar:
+On Windows you can also build a small native launcher, `ChartBook.exe`. It adds a tray icon and shows the day's change in colour in the title bar:
 
 ```
 powershell -NoProfile -File tools\build-exe.ps1

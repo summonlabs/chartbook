@@ -917,7 +917,7 @@ class ChartbookServer(http.server.ThreadingHTTPServer):
         t.start()
 
     def _kept_in_tray(self):
-        """Settings > About > "Close to the tray": Chartbook.exe is in the tray and stops the server itself."""
+        """Settings > About > "Close to the tray": ChartBook.exe is in the tray and stops the server itself."""
         folder = getattr(getattr(self.app, "store", None), "dir", None)
         try:
             doc = read_json_file(os.path.join(folder, "userdata.json")) if folder else {}

@@ -386,6 +386,8 @@ export function render(now = Date.now(), cp = chartPlan(now), wp = watchPlanNow(
   pill.classList.toggle("manual", v.cls === "manual");
   pill.dataset.state = v.kind;
   setText($("#srcTxt"), v.text);
+  const short = String(v.text).split(" · ")[0];      // what a narrow phone shows of it (app.css)
+  if(pill.dataset.short !== short) pill.dataset.short = short;
   // item 47: the pill is a button: a click refreshes now (the way to update while polling is manual)
   setTip(pill, v.title + "\nClick to refresh now");    // item 46: the custom tooltip (also on keyboard focus)
 

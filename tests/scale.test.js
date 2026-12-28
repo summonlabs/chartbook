@@ -6,7 +6,7 @@ import { TYPES, TYPE_IDS, isOhlc, isCandle, haBar, haBars, barUp, perBar, barCol
          typeById, VOL_OP_MIN } from "../js/chart-types.js";
 import { barCloseAt, countdownText, nextTick, feedDelay, noteTrade, LATE_KEEP, barsMoment } from "../js/bar-clock.js";
 import { noteClock, sourceNow } from "../js/clock.js";
-import { chartLines, prevDayClose, preMarketRange, lineWhy, libAligned, layoutLabels, countdownAt, axisText, LINE_SETS, LIB_LABEL_H, OWN_LABEL_H, LABEL_H } from "../js/price-lines.js";
+import { chartLines, prevDayClose, preMarketRange, lineWhy, libAligned, ticksUnder, layoutLabels, countdownAt, axisText, LINE_SETS, LIB_LABEL_H, OWN_LABEL_H, LABEL_H } from "../js/price-lines.js";
 import { classifySession, createSessionBook } from "../js/market.js";
 import { parseCandles, liveRowStart, mergeLive, sameLiveTick, liveTrade } from "../js/candles.js";
 import { CHART_TYPES, defaultDoc, normalizeDoc, stateFromDoc, writeStateToDoc } from "../js/userdata.js";
@@ -41,7 +41,7 @@ function setup(over = {}, { plot = null } = {}){
   const main = f.charts[0];
   main.plot = plot;
   const KIND = { candles: "Candlestick", hollow: "Candlestick", ha: "Candlestick", bars: "Bar", hlc: "Bar", line: "Line", markers: "Line", step: "Line", area: "Area", baseline: "Baseline", columns: "Histogram" };
-  const ms = () => main.series.filter(s => !s.removed && s.kind === KIND[v.drawnType()] && s.options.priceFormat?.type === "price" && s.options.autoscaleInfoProvider)[0];
+  const ms = () => main.series.filter(s => !s.removed && s.kind === KIND[v.drawnType()] && s.options.autoscaleInfoProvider)[0];
   return { raf, f, m, v, main, ms, calls, vol: () => main.series.find(s => !s.removed && s.options.priceScaleId === "vol") };
 }
 
@@ -415,6 +415,11 @@ export default function(t){
       a.ok(o("prev").lineStyle === 1 && o("prev").axisLabelVisible === false && o("prev").color === p.refLine && o("prev").price === 5); a.ok(o("bid").color === p.bidLine && o("ask").color === p.askLine && o("prev").color !== p.draw, th); }
   });
 
+  t.test("a tick label a value's label lies over is taken off the axis; the ones clear of it stay", a => {
+    a.eq(ticksUnder([20, 50, 61, 80, null], [48]).join(), "50,61", "half a label and half a text away: 14 px");
+    a.eq(ticksUnder([20, 62], [48]).length, 0, "side by side, not touching");
+    a.eq(ticksUnder([20, 50], []).length, 0, "no label");
+  });
   t.test("item 38 labels: the library's own alignment, worked by hand (both halves, the edges)", a => {
     const near = (x, y, m) => { a.eq(x.length, y.length, m); x.forEach((v, i) => a.near(v, y[i], 1e-9, m)); };
     near(libAligned([50, 300], 400, 16), [50, 300], "apart: where they are");
@@ -498,7 +503,7 @@ export default function(t){
       a.eq(s.data.length, 300, x + ": every bar"); a.eq(s.data[299].time, m.candles[299].time);
       a.ok("close" in s.data[0] === isOhlc(x) && "value" in s.data[0] === !isOhlc(x), x);
       a.eq(s.markers.length, 1, x + ": the dividend's marker"); a.eq(json(main.timeScale().getVisibleLogicalRange()), json({ from: 100, to: 200 }), x + ": the range kept");
-      a.eq(main.series.filter(q => q.kind === s.kind && q.options.priceFormat?.type === "price" && q.data.length === 300 && !("crosshairMarkerVisible" in q.options)).length, 1, x + ": one main series");
+      a.eq(main.series.filter(q => q.kind === s.kind && q.options.autoscaleInfoProvider && q.data.length === 300 && !("crosshairMarkerVisible" in q.options)).length, 1, x + ": one main series");
       if(!["ha"].includes(x)) a.eq(s.data[7][isOhlc(x) ? "close" : "value"], m.candles[7].close);
     }
     a.eq(v.stats.mainSetDataCount, sets, "no data load"); a.ok(!main.removedWithPrimitive); void E;

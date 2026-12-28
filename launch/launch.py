@@ -157,7 +157,7 @@ def parse_args(argv):
     p.add_argument("--open-tab", action="store_true", help="open Chartbook in the default browser, unlocked")
     p.add_argument("--stop", action="store_true", help="stop the running server")
     p.add_argument("--window-placed", action="store_true",
-                   help="Chartbook.exe puts the window in its place: the page leaves its size alone")
+                   help="ChartBook.exe puts the window in its place: the page leaves its size alone")
     p.add_argument("--close-with-app", action="store_true",
                    help="a server started here stops shortly after the last app window closes")
     p.add_argument("--console", action="store_true", help="run the server in this console")
@@ -193,7 +193,7 @@ def server_command(python, port, userdata=None, script=SERVER_SCRIPT, close_with
     if userdata:
         cmd += ["--userdata", os.path.abspath(userdata)]
     if close_with_app:
-        cmd += ["--close-with-app"]     # local: Chartbook.exe; the server stops with the last window
+        cmd += ["--close-with-app"]     # local: ChartBook.exe; the server stops with the last window
     return cmd
 
 

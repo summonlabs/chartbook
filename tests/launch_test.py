@@ -1352,7 +1352,7 @@ def assert_logo(test, size, rgba, what):
 CSC = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe")
 EXE_CS = os.path.join(ROOT, "launch", "Chartbook.cs")
 # Compiled with launch\Chartbook.cs into a console program of its own (/main:Check), so nothing of
-# Chartbook.exe's Main runs: no window, no server, no icon.
+# ChartBook.exe's Main runs: no window, no server, no icon.
 CHECK_CS = r'''
 using System;
 using System.Collections.Generic;
@@ -1389,6 +1389,31 @@ static class Check
                 Console.WriteLine("{0} #{1:x2}{2:x2}{3:x2} #{4:x2}{5:x2}{6:x2} {7:x6}", th, bg.R, bg.G, bg.B, text.R, text.G, text.B, cref);
             }
         }
+        else if (a[0] == "add")             // THEME UNDER...: whether light added to the browser's bar gives the theme's
+        {
+            Type cover = app.GetNestedType("BarCover", All);
+            object want = overlay.GetMethod("ThemeCaptionBg", All).Invoke(null, new object[] { a[1] });
+            foreach (string c in a.Skip(2))
+                Console.WriteLine(cover.GetMethod("CanAdd", All).Invoke(null, new object[] { a[1], System.Drawing.ColorTranslator.FromHtml(c), want }));
+        }
+        else if (a[0] == "bar")             // THEME WIDTH HEIGHT SCALE BUTTON FILE: the bar's pixels as they are given to Windows
+        {
+            Type cover = app.GetNestedType("BarCover", All);
+            var c = (IDisposable)Activator.CreateInstance(cover);
+            var bg = (System.Drawing.Color)overlay.GetMethod("ThemeCaptionBg", All).Invoke(null, new object[] { a[1] });
+            Action<string, object> set = (k, v) => (cover.GetField(k, All) ?? cover.GetField("<" + k + ">k__BackingField", All)).SetValue(c, v);
+            set("bg", bg); set("text", overlay.GetMethod("ThemeCaptionText", All).Invoke(null, new object[] { a[1] }));
+            set("scale", double.Parse(a[4], System.Globalization.CultureInfo.InvariantCulture)); set("hover", int.Parse(a[5]));
+            set("Drawn", a[1] == "light"); set("Added", bg);
+            int w = int.Parse(a[2]), h = int.Parse(a[3]);
+            IntPtr bits = System.Runtime.InteropServices.Marshal.AllocHGlobal(w * h * 4);
+            cover.GetMethod("Fill", All).Invoke(c, new object[] { bits, w, h });
+            var px = new byte[w * h * 4];
+            System.Runtime.InteropServices.Marshal.Copy(bits, px, 0, px.Length);
+            File.WriteAllBytes(a[6], px);
+            Console.WriteLine(string.Join(" ", new[] { w - 1, w - 100, w - 200, w - 300 }.Select(x => cover.GetMethod("ButtonAt", All).Invoke(null, new object[] { x, 5, w, h, 1.5 }).ToString())));
+            c.Dispose();
+        }
         else if (a[0] == "icon")            // FOLDER THEME...
         {
             foreach (string th in a.Skip(2))
@@ -1416,7 +1441,7 @@ static class Check
 
 @unittest.skipUnless(WINDOWS and os.path.isfile(CSC), "Windows' own C# compiler")
 class ChartbookExe(unittest.TestCase):
-    """launch\\Chartbook.cs, compiled into the scratch folder (never over Chartbook.exe)."""
+    """launch\\Chartbook.cs, compiled into the scratch folder (never over ChartBook.exe)."""
 
     @classmethod
     def setUpClass(cls):
@@ -1465,6 +1490,26 @@ class ChartbookExe(unittest.TestCase):
         want["walnut"], want["dark"] = want["ember-gold"], want["midnight-blue"]      # their names before
         lines = [f"{th} {bg} {text} {bg[5:7]}{bg[3:5]}{bg[1:3]}" for th, (bg, text) in want.items()]
         self.assertEqual(self.check("caption", *want).splitlines(), lines)
+
+    def test_title_bar_is_covered_end_to_end(self):
+        """Edge paints its own black bar over the one Windows colours: the cover makes all of it the theme's."""
+        self.assertEqual(self.check("add", "ember-gold", "#000000", "#140d05", "#202020", "#ffffff").split(), ["True", "True", "False", "False"])
+        self.assertEqual(self.check("add", "light", "#000000", "#f8f8f6").split(), ["False", "False"], "white icons would be lost")
+        w, h = 900, 45
+        f = os.path.join(scratch_dir(), "bar.raw")
+        for th, bgra in (("ember-gold", (0x05, 0x0d, 0x14, 0)), ("light", (0xf6, 0xf8, 0xf8, 255))):
+            self.assertEqual(self.check("bar", th, str(w), str(h), "1.5", "-1", f), "0 1 2 -1")
+            with open(f, "rb") as fh:
+                px = fh.read()
+            at = lambda x, y: tuple(px[(y * w + x) * 4:(y * w + x) * 4 + 4])
+            self.assertEqual({at(x, y) for x, y in ((0, 30), (300, 0), (300, 44), (600, 22), (w - 1, 30), (w - 62, 22))}, {bgra}, th)
+            self.assertEqual((at(0, 0), at(w - 1, 0)), ((0, 0, 0, 0),) * 2, "the frame's round corners stay clear")
+        glyph = [x for x in range(w - 207, w) if at(x, 22) != bgra]
+        self.assertTrue(any(abs(x - (w - 34)) < 9 for x in glyph) and any(abs(x - (w - 103)) < 9 for x in glyph), "the light bar's own buttons")
+        self.check("bar", "light", str(w), str(h), "1.5", "0", f)
+        with open(f, "rb") as fh:
+            px = fh.read()
+        self.assertEqual(at(w - 3, 30), (0x1c, 0x2b, 0xc4, 255), "close is red under the pointer")
 
     def test_icon_of_every_theme(self):
         d = scratch_dir()

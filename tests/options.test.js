@@ -519,7 +519,7 @@ export default function(t){
     v.setData({ prec: 2 }); raf.flush();
     const main = f.charts[0], prim = v.movePrimitive(), host = () => main.series.filter(s => s.primitives.includes(prim));
     main.plot = { width: 800, height: 1000 };
-    const ms = () => main.series.find(s => !s.removed && s.options.priceFormat?.type === "price" && s.options.autoscaleInfoProvider && (s.kind === "Candlestick" || s.kind === "Area"));
+    const ms = () => main.series.find(s => !s.removed && s.options.autoscaleInfoProvider && (s.kind === "Candlestick" || s.kind === "Area"));
     a.ok(host().length === 1 && host()[0] === ms(), "on the main series");
     a.eq(json(v.moveInfo()), json({ sym: "AAPL", spec: SPEC, ahead: 3, inView: true }), "Tuesday the 24th to Friday the 27th");
     const x = target(5000, 1000); prim.renderer().draw(x);

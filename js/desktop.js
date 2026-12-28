@@ -56,7 +56,7 @@ export function initAppMode(){
   const ss = session();
   let flag = false;
   try{ flag = !!ss && ss.getItem(APP_SESSION_KEY) === "1"; }catch{}
-  const placed = new URLSearchParams(location.search).getAll("app").includes("placed");      // local: by Chartbook.exe, before it was shown
+  const placed = new URLSearchParams(location.search).getAll("app").includes("placed");      // local: by ChartBook.exe, before it was shown
   const st = appWindowState({ search: location.search, sessionFlag: flag, standalone: standaloneNow() });
   if(st.remember){ try{ ss && ss.setItem(APP_SESSION_KEY, "1"); }catch{} }
   if(st.cleanSearch !== null){
@@ -113,7 +113,7 @@ function initWindowMemory(fresh, placed = false){
 
 /* ---------------- local: close-with-app ----------------
    Every ChartBook page tells the server when it opens and when it goes away (POST /api/window).
-   A server started by Chartbook.exe (--close-with-app) stops a few seconds after the last one
+   A server started by ChartBook.exe (--close-with-app) stops a few seconds after the last one
    closed; any other server only takes note. Called from main.js once the page is unlocked. */
 const WINDOW_ROUTE = "/api/window";
 export function initWindowPresence(){

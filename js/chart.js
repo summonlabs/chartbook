@@ -126,7 +126,7 @@ import { alignIndex, indexAtOrBefore, quoteApplies, rsModel, rsBaseIdx, rsRebase
 import { isFred, isQuoteless } from "./userdata.js";                  // item 25
 import { FRED_OFF } from "./fred-model.js";
 import { isOhlc, isCandle, haBar, haBars, perBar, barColors, volOpacity, lastColorOf, columnsInfo, markerRadius } from "./chart-types.js";   // item 38
-import { libAligned, layoutLabels, countdownAt, axisText, LABEL_H } from "./price-lines.js";
+import { libAligned, ticksUnder, layoutLabels, countdownAt, axisText, LABEL_H } from "./price-lines.js";
 import { libLabelText, parseColor, formatColor } from "./color.js";
 import { barsToExpiry, daySession } from "./options-model.js";       // item 24
 import { panRange, endRange, zoomRange, MIN_SPACING } from "./chart-keys.js";      // item 40; item 18: MIN_SPACING
@@ -438,7 +438,8 @@ export function createOptions(lw, t, intraday, { fmt = null, look = normLook(nul
     crosshair:{ mode:l.crosshair.mode,
       vertLine:{ ...o.crosshair.vertLine, width:1, style:lw.LineStyle.LargeDashed },
       horzLine:{ ...o.crosshair.horzLine, width:1, style:lw.LineStyle.LargeDashed } },
-    rightPriceScale:{ ...o.rightPriceScale, minimumWidth:72 },
+    // no tick label is cut at a pane's edge, where it ran into the next pane's (every pane's scale starts from these)
+    rightPriceScale:{ ...o.rightPriceScale, minimumWidth:72, entireTextOnly:true },
     // item 18: bars may be drawn closer than the library's 0.5 px, so Max on D (11,000+ bars) fits a plot. A wheel step
     // keeps the right edge, as TradingView's (makeChart's wheel listener: with Ctrl, the bar under the pointer)
     timeScale:{ ...o.timeScale, timeVisible:intraday, secondsVisible:false, rightOffset:look.rightOffset, minBarSpacing:MIN_SPACING,
@@ -901,7 +902,24 @@ export function crossLook(o){
 }
 /** The library's dashes for line style `style` (0 solid ... 4 sparse dotted) in width `w`. */
 export const crossDash = (style, w) => [[], [w, w], [2 * w, 2 * w], [6 * w, 6 * w], [w, 4 * w]][style] || [];
-export function createCrossMirror(spec){
+/** A primitive's price axis view that takes off the axis the tick labels a value's label would lie over. The library draws
+    the ticks, then this (zOrder "normal"), then the values' labels. `spec()` = {ys: the ticks to cover, back, fontSize}
+    or null. */
+export function createTickMask(spec){
+  const renderer = { draw(target){
+    const s = spec(); if(!s || !s.ys.length) return;
+    target.useMediaCoordinateSpace(({ context: ctx, mediaSize: size }) => {
+      const h = s.fontSize + 2;
+      ctx.save(); ctx.fillStyle = s.back;
+      for(const y of s.ys) ctx.fillRect(2, y - h / 2, size.width - 2, h);      // right of the axis' border
+      ctx.restore();
+    });
+  } };
+  const axisViews = [{ zOrder: () => "normal", renderer: () => renderer }];
+  return { priceAxisPaneViews: () => axisViews };
+}
+/** `ticks`: a sub-pane's createTickMask spec, drawn by the same primitive. */
+export function createCrossMirror(spec, ticks = null){
   const TICK = 5;
   const line = { draw(target){
     const s = spec(); if(!s) return;
@@ -942,7 +960,8 @@ export function createCrossMirror(spec){
       ctx.restore();
     });
   } };
-  const paneViews = [{ zOrder: () => "top", renderer: () => line }], axisViews = [{ zOrder: () => "top", renderer: () => label }];
+  const paneViews = [{ zOrder: () => "top", renderer: () => line }], axisViews = [{ zOrder: () => "top", renderer: () => label },
+    ...(ticks ? createTickMask(ticks).priceAxisPaneViews() : [])];
   return {
     crossMirror: true,
     attached(){}, detached(){}, updateAllViews(){},
@@ -1198,12 +1217,13 @@ export function createNotePrimitive(spec){
     changed: the library reads them twice a paint (to align, to draw) and knows them by the array's
     identity. Item 41: 5.3.0 takes them as they are, and leaves a label with a fixed coordinate out of its own
     alignment pass (drawn where it says; 4.2 aligned every label), see price-lines.js libAligned. */
-export function createAxisPrimitive(spec){
-  let chart = null, request = null, views = [], sig = "", titles = [];
+export function createAxisPrimitive(spec, covered = null){
+  let chart = null, request = null, views = [], sig = "", titles = [], seen = null;
+  const mask = createTickMask(() => seen && covered ? covered(seen) : null);     // what read() saw: the library reads the labels before it paints
   const viewOf = l => ({ coordinate: () => l.at, fixedCoordinate: () => l.at, text: () => l.text, textColor: () => l.ink,
                          backColor: () => l.back, visible: () => true, tickVisible: () => false });
   function read(){
-    const s = chart ? spec() : null;
+    const s = seen = chart ? spec() : null;
     const all = s ? [...s.list, ...(s.countdown ? [s.countdown] : [])] : [];
     titles = s ? s.list.filter(l => l.title) : [];
     const k = all.map(l => `${l.at}|${l.text}|${l.back}|${l.ink}`).join(";");
@@ -1237,6 +1257,7 @@ export function createAxisPrimitive(spec){
     detached(){ chart = null; request = null; },
     updateAllViews(){},
     paneViews: () => paneViews,
+    priceAxisPaneViews: mask.priceAxisPaneViews,
     priceAxisViews: () => read(),
     /** What it shows changed: ask the library for a redraw. */
     update(){ if(request) request(); },
@@ -1340,7 +1361,8 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
   // their price lines; the real last close on a Heikin-Ashi chart; the bar countdown's text; the
   // labels the app draws itself
   let refSpec = { sym: null, list: [], sig: "" }, refPLs = [], lastLine = null, countdown = null;
-  const axisPrim = createAxisPrimitive(() => axisSpec());
+  const axisPrim = createAxisPrimitive(() => axisSpec(), s => mainMask(s));
+  const mainTicks = { ticks: null };      // readTicks: the main axis' tick prices
   // item 38 fix round 2: the main pane's series in the order they were made (the order they are painted in),
   // and the one the labels ride on (the last: hostAxis)
   let paneSeries = [], axisHost = null;
@@ -1926,6 +1948,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     lastColorShown = "";                                   // a new series starts with the library's own
     mainSeries.applyOptions({priceFormat:{type:"price", precision:prec, minMove: Math.pow(10,-prec)},
                              autoscaleInfoProvider: levelAutoscale});   // item 23: the levels drawn stay in view
+    mainTicks.ticks = null; readTicks(mainTicks, mainSeries);
     mainSeries.attachPrimitive?.(bandPrim);                // item 19: the bands ride on the main series
     mainSeries.attachPrimitive?.(movePrim);                // item 24: the implied move's band too
     mainSeries.attachPrimitive?.(mainMirror);              // #41 fix round 1: the crosshair mirrored into the main pane
@@ -2189,13 +2212,21 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
                    ...(refPLs.length ? refSpec.list.map(l => ({ key: l.key, price: l.price, title: l.title, tone: "ref" })) : []),
                    // item 24: the prices at the band's edges (its words are beside it)
                    ...(moveInView() ? [["moveHi", move.spec.hi], ["moveLo", move.spec.lo]].filter(([, p]) => p > 0).map(([key, price]) => ({ key, price, title: "", tone: "ref" })) : [])];
-    if(!lines.length) return { list: [], countdown: cd, names };
+    if(!lines.length) return { list: [], countdown: cd, names, lib: at };
     const mode = scaleMode(), base = axisBase(r);
     const list = layoutLabels(lines.map(l => ({ ...l, y: y(l.price) ?? NaN, text: axisText(l.price, mode, base, prec) })),
                               [lastAt ?? NaN, ...(cd ? [cd.at] : []), ...(lastAt == null ? at : at.slice(1))], H)
       .map(l => { const own = l.tone.startsWith("draw:") ? l.tone.slice(5) : null;
                   return own ? { ...l, back: own, ink: libLabelText(own) } : { ...l, back: tones[l.tone][0], ink: tones[l.tone][1] }; });
-    return { list, countdown: cd, names };
+    return { list, countdown: cd, names, lib: at };
+  }
+  /** The main axis' ticks that a label on it lies over (createTickMask); `s` = axisSpec's answer. Not on the percent and
+      indexed scales, whose ticks are not prices. */
+  function mainMask(s){
+    const o = optsOf(main?.chart)?.layout, back = o?.background?.color, fontSize = o?.fontSize || 11, mode = scaleMode();
+    if(!mainTicks.ticks || !mainSeries || !back || mode === "pct" || mode === "idx") return null;
+    const labels = [...s.lib, ...s.list.map(l => l.at), ...(s.countdown ? [s.countdown.at] : [])];
+    return { back, fontSize, ys: ticksUnder(mainTicks.ticks.map(v => mainSeries.priceToCoordinate(v)), labels, fontSize) };
   }
   /** The optional lines' price lines, for the symbol whose bars are on screen only. */
   function setRefPLs(){
@@ -2497,6 +2528,29 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     e.mirror = createCrossMirror(() => mirrorSpec("rs")); e.series.attachPrimitive?.(e.mirror);     // #41 fix round 1
     return e;
   }
+  /** Keep the prices of pane `e`'s tick labels as the library asks series `s` to write them (its own texts). */
+  function readTicks(e, s){
+    const f = typeof s?.priceFormatter === "function" ? s.priceFormatter() : null;
+    if(typeof f?.format !== "function") return;
+    const write = v => f.format(v);
+    s.applyOptions({ priceFormat: { type: "custom", minMove: optsOf(s)?.priceFormat?.minMove ?? 0.01, formatter: write,
+                                    tickmarksFormatter: ps => { e.ticks = ps.slice(); return ps.map(write); } } });
+  }
+  /** The ticks of sub-pane `key` that its values' labels would lie over (createTickMask). */
+  function tickMaskSpec(key){
+    const e = panes[key];
+    if(!e?.ticks?.length || !main || disposed) return null;
+    const first = e.series[e.lines[0].part], H = e.pane?.getHeight?.() || 0, ys = [];
+    for(const p of e.plots){
+      if(!labelOn(e.inst, p)) continue;
+      const pts = partOf(indCache[key], p.part) || [], v = pts.length ? pts[pts.length - 1].value : null;
+      const y = Number.isFinite(v) ? e.series[p.part].priceToCoordinate(v) : null;
+      if(Number.isFinite(y)) ys.push(y);
+    }
+    const o = optsOf(main.chart)?.layout, fontSize = o?.fontSize || 11, back = o?.background?.color;
+    if(!ys.length || !H || !back) return null;
+    return { back, fontSize, ys: ticksUnder(e.ticks.map(v => first.priceToCoordinate(v)), libAligned(ys, H), fontSize) };
+  }
   /** Item 36: instance `inst`'s own sub-pane: a series per plot in the kind's order (a histogram: MACD's), its
       guides (RSI's 70 / 30) on the first line, its scale margins. Generic: a new pane kind needs only its kind. */
   function makeIndPane(el, inst){
@@ -2518,8 +2572,9 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     // item 36 part 2: the band between two guides shaded, and the line beyond them (RSI, Stochastic, MFI ...): a primitive
     // on the pane's first series, so it draws in that pane (item 41 part 2: the library's pane of that series)
     if(k.shade || fillsOf(inst).length || drawsMarks(k)){ const id = inst.id; e.shade = createIndicatorPrimitive(() => paneShadeSpec(id)); first.attachPrimitive?.(e.shade); }
+    for(const p of plots) readTicks(e, e.series[p.part]);
     // #41 fix round 1: the crosshair mirrored into this pane at its first line's value, on that line (crossSeries)
-    const key = inst.id; e.mirror = createCrossMirror(() => mirrorSpec(key)); first.attachPrimitive?.(e.mirror);
+    const key = inst.id; e.mirror = createCrossMirror(() => mirrorSpec(key), () => tickMaskSpec(key)); first.attachPrimitive?.(e.mirror);
     return e;
   }
   /** Item 36: pane `key` gone: its series taken off the chart (item 41 part 2: the library removes a pane left with no
@@ -2579,7 +2634,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
       if((pl.type || "line") === "hist") setHist(p, pl, cs, t);
       else p.series[pl.part].setData(pl === first && cold[key] ? paneHold() : paneData(cs, pts));
       // item 36 part 2: a value in the symbol's decimals (ATR), told again when the decimals change
-      if(pl.fmt === "price" && p.fmtPrec !== prec){ p.series[pl.part].applyOptions({ priceFormat: priceFmt(prec) }); p.fmtPrec = prec; }
+      if(pl.fmt === "price" && p.fmtPrec !== prec){ p.series[pl.part].applyOptions({ priceFormat: priceFmt(prec) }); readTicks(p, p.series[pl.part]); p.fmtPrec = prec; }
     }
     syncLabels(p, out, cs);
     p.shade?.update();
@@ -3746,6 +3801,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     dataKind = kind;
     prec = p;
     mainSeries.applyOptions({priceFormat:{type:"price", precision:prec, minMove: Math.pow(10,-prec)}});
+    readTicks(mainTicks, mainSeries);
     if(mainType === "baseline") mainSeries.applyOptions({baseValue:{type:"price", price: baseValue}});
     if(resetScale && !created) autoScaleAll();
     mainSeries.setData(mainPoints());

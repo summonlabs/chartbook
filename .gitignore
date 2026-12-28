@@ -1,6 +1,6 @@
 userdata/
 __pycache__/
 *.pyc
-/Chartbook.exe
-/Chartbook.exe.new
-/Chartbook.exe*.old
+/ChartBook.exe
+/ChartBook.exe.new
+/ChartBook.exe*.old
