@@ -57,7 +57,7 @@
    data made while the server was down) cannot be merged: the server's copy wins and the browser's
    is kept as a backup file, unless it is identical or just the defaults. */
 import { migrateDrawings, drawSeqOf } from "./drawing-store.js";
-import { DEFAULT_WATCH, INTERVALS, IV_DEFAULT_RANGE, DAILY_INTERVALS, viewOnScreen } from "./state.js";
+import { DEFAULT_WATCH, INTERVALS, IV_MAIN, IV_DEFAULT_RANGE, DAILY_INTERVALS, viewOnScreen } from "./state.js";
 import { normTheme, normScheme, normPageThemes, DEFAULT_SCHEME, DEFAULT_THEME } from "./theme.js";
 import { normTz } from "./timezone.js";
 import { clampSidebarWidth, cleanPaneHeight, cleanTabOrder } from "./layout-model.js";
@@ -195,6 +195,7 @@ export function defaultDoc({ guest = false } = {}){
                 density: "comfortable", changeStyle: "text",
                 // item 47 (prefs.js PREF_DEFAULTS; polling, defaultInterval and defaultRange above are item 10's)
                 watermark: "symbol-interval", grid: "both", candleWicks: true, candleBorders: true, thousands: true,
+                ivBar: [...IV_MAIN],                 // local
                 openWith: "last", rightOffset: 4, crosshair: "normal", scaleTop: 20, scaleBottom: 10,
                 // item 14 (prefs.js; benchmark above is item 10's): the Performance tab's risk-free source and window
                 riskFree: "irx", riskWindow: "1y",

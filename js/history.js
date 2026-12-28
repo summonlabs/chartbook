@@ -24,15 +24,16 @@
    on a channel of its own (channelOf: "history" for the page's chart). The dialog is the page's; it goes to a
    date on the chart it was opened for (the active one, or the one whose time axis was clicked). */
 import { $, toast } from "./dom.js";
-import { ivLabel } from "./state.js";
+import { state, ivLabel } from "./state.js";
 import { fetchChart, isAbortError, abortChannel } from "./api.js";
 import { parseCandles } from "./candles.js";
 import { activeChart, forEachChart, channelOf } from "./chart-instance.js";
 import { viewShown, prependShown, rightOffsetNow, diskOlder, shortShown } from "./loader.js";
-import { chunkWindow, atDataStart, monthlyCut, wantsOlder, windowCovered, windowStartTs, rangeLogical, dateTarget, dateTargetTs, centreOn,
+import { isPerp, chunkWindow, atDataStart, monthlyCut, wantsOlder, windowCovered, windowStartTs, rangeLogical, dateTarget, dateTargetTs, centreOn,
          historyDays, EARLIEST_TS } from "./history-model.js";
 import { hasExtendedPeriods, markExtended } from "./extended.js";
-import { offsetFnFor, dateStr } from "./time.js";
+import { offsetFnFor, dateStr, isSubMinute } from "./time.js";
+import { barTimeText } from "./timezone.js";
 import { isFred } from "./userdata.js";
 import { loadIndicator } from "./load-ui.js";
 import { announceSoon } from "./announce.js";
@@ -212,7 +213,7 @@ export async function goToStart(inst){
   }
   inst.view.jumpTo("first");
   const b = inst.model.candles[0], s = startWords(inst, v);
-  if(b) announceSoon("history", L.cur.start ? `${s.lead}: ${s.day}${s.tail}.` : `First bar loaded: ${dayWords(b)}.`, 300);
+  if(b) announceSoon("history", L.cur.start ? `${s.lead}: ${s.day}${s.tail}.` : `First bar loaded: ${dayWords(b, v.interval, inst.model.meta)}.`, 300);
   return true;
 }
 /** Go to day `day` ("YYYY-MM-DD") on chart `inst`: centred on it at the same zoom, older bars asked first where
@@ -236,13 +237,15 @@ export async function goToDate(inst, day){
   let note = "";
   // (here the older bars came, or the start was known: Yahoo had none before the first bar since the target)
   if(t.before){ t = { at: 0 }; const s = startWords(inst, v); note = `${s.lead}: ${s.day}${s.tail}`; }
-  else if(t.after) note = `The last bar is ${dayWords(m.candles[m.candles.length - 1])}`;
+  else if(t.after) note = `The last bar is ${dayWords(m.candles[m.candles.length - 1], v.interval, m.meta)}`;
   inst.view.placeWindow(centreOn(t.at, inst.view.visibleLogicalRange() || r0, m.candles.length));
   L.userMoved = false;
   return { ok: true, note };
 }
-const dayWords = b => !b ? "" : fmtDayKey(typeof b.time === "string" ? b.time : dateStr(b.time), { weekday: false, year: true });
-const limitWords = (iv, sym) => historyDays(iv, sym) ? ` (${IV_WORDS[iv] || ivLabel(iv)} bars go back ${historyDays(iv, sym)} days)` : "";
+const dayWords = (b, iv = "", meta = null) => !b ? "" : isSubMinute(iv) ? barTimeText(b, state.timezone, undefined, iv, offsetFnFor(meta)).replace(/\.\d+$/, "") : fmtDayKey(typeof b.time === "string" ? b.time : dateStr(b.time), { weekday: false, year: true });
+/** Local: 1s and tick bars are collected while a chart shows them: no feed here sends their history. */
+const collectedWords = (iv, sym) => ` (${isPerp(sym) ? "Hyperliquid sends only its latest trades" : `Yahoo has no ${iv === "tick" ? "tick" : "1-second"} history`})`;
+const limitWords = (iv, sym) => isSubMinute(iv) ? collectedWords(iv, sym) : historyDays(iv, sym) ? ` (${IV_WORDS[iv] || ivLabel(iv)} bars go back ${historyDays(iv, sym)} days)` : "";
 /** Fix round 2: the words for the first bar on screen as the start: "Start of available data" (with an intraday
     interval's limit), or, for M bars that start well after the symbol's first trade (Yahoo's monthly series reaches
     1985 at the earliest: history-model.js monthlyCut), "Start of monthly bars" and how far D and W go back. */
@@ -250,6 +253,7 @@ function startWords(inst, v){
   const b = inst.model.candles[0], ft = inst.model.meta?.firstTradeDate;
   if(b && monthlyCut({ interval: v.interval, firstTs: b.ts, firstTrade: ft }))
     return { lead: "Start of monthly bars", day: dayWords(b), tail: ` (daily and weekly bars go back to ${fmtDayKey(dateStr(ft), { weekday: false, year: true })})` };
+  if(isSubMinute(v.interval)) return { lead: "Collected since", day: dayWords(b, v.interval, inst.model.meta), tail: limitWords(v.interval, v.symbol) };
   return { lead: "Start of available data", day: dayWords(b), tail: limitWords(v.interval, v.symbol) };
 }
 
@@ -321,7 +325,7 @@ function dayInView(inst){
   const cs = inst.model.candles, n = cs.length; if(!n) return "";
   const r = inst.view.visibleLogicalRange(), i = r ? Math.max(0, Math.min(n - 1, Math.round((r.from + r.to) / 2))) : n - 1;
   const b = cs[i];
-  return typeof b.time === "string" ? b.time : dateStr(b.time);
+  return typeof b.time === "string" ? b.time : dateStr(inst.model.interval === "tick" ? b.ts + offsetFnFor(inst.model.meta)(b.ts) : b.time);
 }
 /** Open the dialog for chart `inst` (default: the active chart; G, a click on the time axis; the palette). */
 export function openGoto(inst = activeChart()){
@@ -333,7 +337,7 @@ export function openGoto(inst = activeChart()){
   input.value = dayInView(inst);
   input.max = today; input.min = "1900-01-01";
   const first = inst.model.candles[0];
-  hint.textContent = my(inst).cur.start ? `${ivLabel(v.interval)} bars from ${dayWords(first)}${startWords(inst, v).tail}`
+  hint.textContent = my(inst).cur.start ? `${ivLabel(v.interval)} bars from ${dayWords(first, v.interval, inst.model.meta)}${startWords(inst, v).tail}`
                    : `Loaded from ${dayWords(first)}; older bars are asked for when needed${limitWords(v.interval)}`;
   showErr("");
   wrap.hidden = false;

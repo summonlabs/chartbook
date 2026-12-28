@@ -3,7 +3,15 @@ import { parseCandles, mergeLive } from "../js/candles.js";
 import { foldTrades1s, foldTradesTick, seedTids, parseMessage, subminExcess, rangeAfterTrim, MAX_SUBMIN_BARS, SUBMIN_TRIM } from "../js/stream-model.js";
 import { parseTrades } from "../js/hl-stream.js";
 import { barTimeText, formatTickAxis } from "../js/timezone.js";
-import { IV_MAIN, INTERVALS } from "../js/state.js";
+import { IV_MAIN, INTERVALS, normIvBar, editIvBar } from "../js/state.js";
+import { mergeSeconds, mergeTicks, keepShown } from "../js/history-model.js";
+import { mergeRecord, joinCollected, collectedNow } from "../js/bar-store-model.js";
+import { tradedSince } from "../js/stream-model.js";
+import { track, barsNeeded, updateLast, periodLookup } from "../js/indicators.js";
+import { kindOf, newInstance, calcOf, calcParamsOf, kindIds, legendPlots } from "../js/indicator-model.js";
+import "../js/custom-indicators.js";
+import { normPrefs, changedPrefs, PREF_DEFAULTS } from "../js/prefs.js";
+import { chartCadence } from "../js/market.js";
 
 export default t => {
   t.test("sub-minute intervals keep IV_MAIN intact while exposing 1s and tick", a => {
@@ -44,6 +52,7 @@ export default t => {
     a.eq(folded.bars[0].time, 3);
     a.eq(folded.bars[1].time, 4);
     a.ok(barTimeText(folded.bars[1], "utc", () => 0, "tick").endsWith(".789"), "legend formats ms");
+    a.ok(barTimeText(folded.bars[1], "exchange", () => 0, "tick", () => -18000).includes("17:13:20"), "the exchange's own time");
     a.ok(formatTickAxis(1700000000.789, "utc", () => 0, { ms: true }).endsWith(".789"), "axis formats ms");
     a.ok(barTimeText({ time: 1700000000, ts: 1700000000 }, "utc", () => 0, "1s").endsWith(":20"), "1s formats seconds");
   });
@@ -100,5 +109,74 @@ export default t => {
       time: "2026-12-27T12:00:00.250000Z",
     }));
     a.eq(cb.kind, "tick"); a.eq(cb.size, 0.12); a.eq(cb.tid, 99);
+  });
+
+  const T0 = 1700000000, sec = (n, v = 1, c = 100 + n) => ({ time: T0 + n, ts: T0 + n, open: c, high: c, low: c, close: c, volume: v });
+  t.test("a 1s chart keeps the bars it collected under an answer that has only the newest", a => {
+    const held = [sec(0), sec(1), sec(2)];
+    a.ok(mergeSeconds(held, [sec(1, 0)]) === held, "a quote of a second held changes nothing");
+    a.eq(mergeSeconds(held, [sec(9, 0)]).map(b => b.time - T0).join(), "0,1,2,9", "after a gap");
+    a.eq(mergeSeconds(held, [sec(1, 5), sec(3, 2)]).map(b => `${b.time - T0}:${b.volume}`).join(), "0:1,1:5,2:1,3:2");
+    const k = keepShown(held, {}, null, [sec(9, 0)], null, { meta: {}, timestamp: [T0 + 9], indicators: { quote: [{}] } }, "1s");
+    a.eq(k.cs.length, 4, "through the chart's own merge");
+  });
+
+  t.test("collected bars on disk: joined with what another visit kept, a day old at most, ticks numbered on", a => {
+    const tick = (n, ts, tid) => ({ time: n, ts, open: 1, high: 1, low: 1, close: 1 + n / 100, volume: 1, ...(tid ? { tid } : {}) });
+    const rec = bars => ({ bars, meta: { regularMarketTime: bars[bars.length - 1].ts }, events: null, dataAt: 1, fetchedAt: 1 });
+    const old = rec([tick(1, T0 + 1, 11), tick(2, T0 + 2, 12)]), now = rec([tick(1, T0 + 50, 13), tick(2, T0 + 50.5)]);
+    const m = mergeRecord(old, now, "tick", T0 + 60);
+    a.eq(m.bars.map(b => b.time).join(), "1,2,3,4"); a.eq(m.bars.map(b => b.ts - T0).join(), "1,2,50,50.5");
+    a.eq(mergeRecord(m, rec(m.bars.slice()), "tick", T0 + 60).bars.length, 4, "written again: nothing twice");
+    a.eq(mergeRecord(old, now, "tick", T0 + 86400 + 10).bars.length, 2, "yesterday's go");
+    a.eq(mergeRecord(rec([sec(0), sec(1)]), rec([sec(5), sec(6)]), "1s", T0 + 60).bars.length, 4, "1s: two runs that do not meet");
+    a.eq(mergeRecord(rec([sec(5), sec(6)]), rec([sec(0), sec(1)]), "1s", T0 + 60).meta.regularMarketTime, T0 + 6, "an older window's copy: the newer quote stays");
+    a.eq(joinCollected([sec(0)], [sec(0, 9)], "1s")[0].volume, 9);
+    a.ok(collectedNow(Array.from({ length: 5000 }, (_, i) => sec(i)), T0 + 5000).length < MAX_SUBMIN_BARS);
+  });
+
+  t.test("a stock's volume on 1s and tick charts: what traded between two answers, never over a gap or another view", a => {
+    let s = tradedSince(null, "A", 1000, T0); a.eq(s.owed, 0, "the first answer only starts the count");
+    s = tradedSince(s, "A", 1300, T0 + 5); a.eq(s.owed, 300);
+    s = tradedSince(s, "A", 1350, T0 + 10); a.eq(s.owed, 350, "kept until a bar takes it");
+    a.eq(tradedSince(s, "A", 9000, T0 + 500).owed, 0, "a gap"); a.eq(tradedSince(s, "B", 9000, T0 + 12).owed, 0, "another view");
+    a.eq(tradedSince(s, "A", 10, T0 + 12).owed, 350, "the day's volume starts again");
+    a.eq(chartCadence({ state: "regular" }, { intraday: true, subMinute: true }), 5000);
+  });
+
+  t.test("every indicator on a tick chart equals the same trades with their own times, live ticks too", a => {
+    const DAY = 86400, start = 20000 * DAY - 40, n = 700;                       // the trades run over midnight
+    const px = i => 100 + Math.sin(i / 9) * 3 + Math.cos(i / 31) * 2;
+    const real = Array.from({ length: n }, (_, i) => ({ time: start + i, ts: start + i, open: px(i), high: px(i), low: px(i), close: px(i), volume: 1 + i % 7 }));
+    const ticks = real.map((b, i) => ({ ...b, time: i + 1 })), when = b => b.ts;
+    const flat = tr => JSON.stringify(tr.keys ? tr.keys.map(k => tr.vals[k]) : tr.vals);
+    let seen = 0;
+    for(const kind of kindIds()){
+      const x = newInstance(kind, []), calc = calcOf(x); if(!calc || kindOf(kind).canvas) continue;
+      const p = calcParamsOf(x, { interval: "1s", project: () => real[100].time }), q = calcParamsOf(x, { interval: "tick", project: () => ticks[100].time });
+      const ref = track(calc, real, p), full = track(calc, ticks, { ...q, when });
+      a.eq(flat(full), flat(ref), kind);
+      const live = track(calc, ticks.slice(0, 600), { ...q, when }); let ok = true;
+      for(const b of ticks.slice(600)) if(!updateLast(live, b) && live.vals) ok = false;
+      if(ok) a.eq(flat(live), flat(ref), kind + ", tick by tick");
+      seen++;
+    }
+    a.ok(seen >= 20, `${seen} kinds`);
+  });
+
+  t.test("how many bars an indicator waits for", a => {
+    const need = (kind, params) => { const x = newInstance(kind, []); Object.assign(x.params, params || {}); return barsNeeded(calcOf(x), calcParamsOf(x, { interval: "1s" }), legendPlots(x).map(p => p.part)); };
+    a.eq(need("sma", { n: 20 }), 20); a.eq(need("rsi"), 15); a.eq(need("ema", { n: 5 }), track("ema", Array.from({ length: 9 }, (_, i) => sec(i)), { n: 5 }).vals.findIndex(v => v != null) + 1);
+    a.eq(need("hl52"), null, "a year of bars: never on a 1s chart");
+    for(const k of ["hpmacd", "rsitv", "cmwvf"]) a.ok(need(k) > 1 && need(k) < 200, `${k}: ${need(k)}`);
+  });
+
+  t.test("the timeframe bar: the user's intervals in the user's order; the default as before", a => {
+    a.eq(normPrefs({}).ivBar.join(), IV_MAIN.join()); a.eq(PREF_DEFAULTS.ivBar.join(), IV_MAIN.join());
+    a.eq(normIvBar(["1d", "tick", "1d", "7m", 3]).join(), "1d,tick"); a.eq(normIvBar([]).join(), "", "none: only the menu"); a.eq(normIvBar("1m").join(), IV_MAIN.join());
+    a.eq(editIvBar(IV_MAIN, { toggle: "1s" }).join(), ["1s", ...IV_MAIN].join()); a.eq(editIvBar(IV_MAIN, { toggle: "4h" }).join(), "1m,5m,15m,30m,60m,4h,1d,1wk,1mo");
+    a.eq(editIvBar(IV_MAIN, { toggle: "5m" }).join(), "1m,15m,30m,60m,1d,1wk,1mo");
+    a.eq(editIvBar(["1m", "1d"], { move: "1d", by: -1 }).join(), "1d,1m"); a.eq(editIvBar(["1m", "1d"], { move: "1m", by: -1 }).join(), "1m,1d");
+    a.eq(changedPrefs({}, { ivBar: ["1d"] }).join(), "ivBar"); a.eq(changedPrefs({ ivBar: ["1d"] }, { ivBar: ["1d"] }).length, 0);
   });
 };

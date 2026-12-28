@@ -87,12 +87,12 @@ export function formatTickAxis(ts, mode, localOffset = browserOffset, { ms = fal
 }
 /** The legend's time of a bar in `mode`: a daily bar's date as it is; an intraday bar's own
     (exchange) time in Exchange mode, else its instant (bar.ts) in UTC or Local.
-    1s shows HH:MM:SS; tick shows HH:MM:SS.mmm using bar.ts. */
-export function barTimeText(bar, mode, localOffset = browserOffset, interval = ""){
+    1s shows HH:MM:SS; tick shows HH:MM:SS.mmm using bar.ts (`exchangeOffset`(ts): the exchange's seconds from UTC then). */
+export function barTimeText(bar, mode, localOffset = browserOffset, interval = "", exchangeOffset = null){
   const t = bar.time;
   if(typeof t === "string") return t;
   if(interval === "tick" && Number.isFinite(bar.ts)){
-    return wallText(convertsBars(mode) ? wallAt(bar.ts, mode, localOffset) : bar.ts, { seconds: true, ms: true });
+    return wallText(convertsBars(mode) ? wallAt(bar.ts, mode, localOffset) : bar.ts + (exchangeOffset ? exchangeOffset(bar.ts) : 0), { seconds: true, ms: true });
   }
   const sec = interval === "1s";
   if(!convertsBars(mode) || !Number.isFinite(bar.ts)) return wallText(t, { seconds: sec });

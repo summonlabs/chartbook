@@ -32,6 +32,8 @@
      newsThumbs     true | false                           item 21: each headline's small picture,
                     loaded from Yahoo's image host (s.yimg.com); off by default (no third-party
                     image is loaded until it is turned on)
+     ivBar          [interval, ...]                        local: the top bar's interval buttons, in order;
+                    the others are in the menu at its end
      stripOn        true | false                           item 22: the market strip under the top bar
      stripSymbols   [symbol, ...]                          item 22: its symbols, in order (upper case,
                     the server's rule, at most 20; markets-model.js normStripSymbols); an array, so
@@ -87,7 +89,7 @@
    They are saved as keys of the schema-2 `settings` section (one merge unit each, item 10),
    read with normPrefs (unknown or broken values fall back to the default) and held in
    state.prefs. */
-import { INTERVALS, IV_DEFAULT_RANGE, RANGES } from "./state.js";
+import { INTERVALS, IV_MAIN, IV_DEFAULT_RANGE, RANGES, normIvBar } from "./state.js";
 import { canShow } from "./history-model.js";          // item 18
 import { STRIP_DEFAULT, normStripSymbols, normMoversList, sameList } from "./markets-model.js";
 import { RISK_MODES, ATR_MULT_MAX, posNum } from "./risk-model.js";
@@ -96,6 +98,7 @@ import { LINE_PREFS } from "./price-lines.js";
 
 export const PREF_DEFAULTS = Object.freeze({
   watermark: "symbol-interval", grid: "both", candleWicks: true, candleBorders: true, thousands: true,
+  ivBar: IV_MAIN,                                            // local
   openWith: "last", defaultInterval: "1d", defaultRange: "1y",
   rightOffset: 4, crosshair: "normal", scaleTop: 20, scaleBottom: 10,
   polling: "auto",
@@ -214,6 +217,7 @@ export function normPrefs(s){
     candleWicks: bool(src.candleWicks, D.candleWicks),
     candleBorders: bool(src.candleBorders, D.candleBorders),
     thousands: bool(src.thousands, D.thousands),
+    ivBar: normIvBar(src.ivBar),                                                        // local
     openWith: pick(src.openWith, OPEN_WITH, D.openWith),
     defaultInterval,
     defaultRange: rangeFor(defaultInterval, src.defaultRange),

@@ -216,6 +216,8 @@ a{color:var(--accent-text)}
 .ms-ebtn{width:26px; height:26px; display:flex; align-items:center; justify-content:center; color:var(--text-2); border-radius:var(--radius-1)}
 .ms-ebtn:hover:not(:disabled){background:var(--hover); color:var(--text)}
 .ms-ebtn:disabled{opacity:.35; cursor:default}
+.iv-epick{display:flex; align-items:center; gap:10px; flex:1; min-width:0; cursor:pointer} .iv-epick .ms-esym{min-width:36px} .iv-elist .off .ms-esym{color:var(--text-2)} .iv-elist .off .ms-eacts{visibility:hidden}
+#ivWrap[hidden]{display:none} .set-row[data-row="ivBar"]{align-items:flex-start}
 .ms-eadd{display:flex; align-items:center; gap:6px}
 
 /* ---------- item 22: the Markets tab (same frame as Details: .dt-head, .dt-scroll) ---------- */

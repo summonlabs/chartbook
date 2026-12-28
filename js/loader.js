@@ -61,7 +61,7 @@ import { announceSoon } from "./announce.js";
 import { syncChartEarnings } from "./chart-events.js";   // item 16: the earnings markers follow the bars on screen
 import { loadAnnouncement } from "./a11y-model.js";
 import { setStreamSink, streamFollow } from "./stream.js";                      // item 26: the Coinbase stream
-import { foldTicks, foldTrades1s, foldTradesTick, seedTids, subminExcess, rangeAfterTrim, holdTicks, heldOver, overlayBar, settleClosed } from "./stream-model.js";
+import { foldTicks, foldTrades1s, foldTradesTick, seedTids, subminExcess, rangeAfterTrim, tradedSince, holdTicks, heldOver, overlayBar, settleClosed } from "./stream-model.js";
 /** Item 27 fix round 2: the failures where no answer could come (loadFailKind): the local server is not running, or it
     could not reach Yahoo Finance. A saved copy shorter than the view's span is shown then. */
 const NO_FEED = new Set(["server", "upstream"]);
@@ -125,6 +125,7 @@ const my = inst => inst.layer(LAYER, () => ({
   lastUserLoadAt: -Infinity, // fix round 1: performance.now() when the previous user load began
   settler: createSettler(),  // fix round 1: the user load whose request is waiting to settle
   streamHeld: null,          // item 26: the newest Coinbase trade and the forming bar's range over a Yahoo answer
+  dayVol: null,              // local: a stock's volume between two polls of a 1s / tick chart (stream-model.js tradedSince)
   seen: null,                // local: the trades a 1s / tick chart holds by id ({meta, seed, ids}: seenTids)
   slowAt: -Infinity, slowTimer: null,   // item 26: the slower followers of the stream's ticks
   fredAsk: null,             // item 25: {symbol, base, to}: opened before it was known how often the series has a value
@@ -1420,8 +1421,9 @@ export async function refreshLive(inst = activeChart()){
       if(!held && meta.regularMarketPrice > 0){
         const cs = m.candles, prev = cs[cs.length - 1];
         const tsVal = meta.regularMarketTime || Math.floor(Date.now() / 1000);
+        L.dayVol = tradedSince(L.dayVol, streamViewId(key), meta.regularMarketVolume, tsVal);
         if(!prev || meta.regularMarketPrice !== prev.close || tsVal > Math.floor(prev.ts || 0)){
-          applyTicks(inst, sym, [{ price: meta.regularMarketPrice, size: 0, ts: tsVal, at: Date.now() }]);
+          if(applyTicks(inst, sym, [{ price: meta.regularMarketPrice, size: L.dayVol.owed, ts: tsVal, at: Date.now() }])) L.dayVol.owed = 0;
         }
       }
       return;
@@ -1600,7 +1602,7 @@ function ticked(inst, key, putOn, bars, last, placed, n0, t0){
   streamTickStats.count++; streamTickStats.last = ms; streamTickStats.sum += ms; if(ms > streamTickStats.max) streamTickStats.max = ms;
   streamTickStats.bars += bars.length; streamTickStats.opened += cs.length - n0;
   const since = Date.now() - L.liveSavedAt;
-  if(!subMin && cs.length > n0 && (since >= LIVE_SAVE_MS || since < 0)) persistShown(inst);   // item 27, as a poll's new bars
+  if(cs.length > n0 && (since >= LIVE_SAVE_MS || since < 0)) persistShown(inst);   // item 27, as a poll's new bars
   return true;
 }
 /** Local: Hyperliquid raw trades ([{price, size, ts (float s), tid}]) onto a 1s or tick chart. */

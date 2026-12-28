@@ -2019,6 +2019,40 @@ export default function(t){
     });
   });
 
+  t.test("local: 1s and tick charts: the note says since when they were collected (never 1970), a return keeps the bars, a pane says how many bars it waits for", async a => {
+    await withPage({}, async env => {
+      await startSync();
+      const Lo = await import("../js/loader.js"), H = await import("../js/history.js"), T = await import("../js/toolbar.js");
+      const note = env.dom.doc.createElement("div"); note.id = "histNote"; note.hidden = true; env.dom.doc.body.appendChild(note);
+      let at = Math.floor(Date.now() / 1000) - 600, vol = 5000;
+      env.chart = q => {
+        const iv = q.get("interval");
+        if(iv === "5m"){ const t = Array.from({ length: 30 }, (_, i) => Math.floor(at / 300) * 300 - (29 - i) * 300), c = t.map(() => 50);
+          return { chart: { error: null, result: [{ meta: { symbol: q.get("symbol"), currency: "USD", gmtoffset: 0, exchangeTimezoneName: "UTC", instrumentType: "EQUITY", regularMarketTime: at, regularMarketPrice: 50 },
+            timestamp: t, indicators: { quote: [{ open: c, high: c, low: c, close: c, volume: c }] } }] } }; }
+        if(iv !== "1s" && iv !== "tick") return null;
+        const px = 50 + at % 7;
+        return { chart: { error: null, result: [{ meta: { symbol: q.get("symbol"), currency: "USD", gmtoffset: 0, exchangeTimezoneName: "UTC", instrumentType: "EQUITY", regularMarketTime: at,
+          regularMarketPrice: px, regularMarketVolume: vol, ...(iv === "tick" ? { tickTimes: [at] } : {}) }, timestamp: [iv === "tick" ? 1 : at], indicators: { quote: [{ open: [px], high: [px], low: [px], close: [px], volume: [0] }] } }] } };
+      };
+      const idle = async () => { for(let i = 0; i < 200; i++){ await new Promise(r => setTimeout(r, 5)); if(!Lo.chartView().busy) break; } RAF.flush(); };
+      Object.assign(state, { symbol: "SUBM", interval: "1d", range: "1d", prepost: false, type: "candles", candles: [], meta: null, compares: [], timezone: "utc" });
+      state.ind = { ...state.ind, rsi: true, macd: false, rs: false, events: false };
+      const clock = t => new Date(t * 1000).toISOString().slice(0, 19).replace("T", " ");
+      for(const iv of ["1s", "tick"]){
+        const first = at;
+        T.chooseInterval(iv); await idle(); H.historyRangeChanged(pc());
+        a.eq(note.textContent, `Collected since · ${clock(first)} (Yahoo has no ${iv === "tick" ? "tick" : "1-second"} history)`); a.ok(!note.hidden);
+        for(let k = 0; k < 3; k++){ at += 5; vol += 100; await Lo.refreshLive(pc()); }
+        a.eq(state.candles.length, 4, iv + ": a bar an answer"); a.eq(state.candles.map(b => b.volume).join(), "0,0,100,100", "what traded between them");
+        T.chooseInterval("5m"); await idle(); at += 40;
+        T.chooseInterval(iv); await idle();
+        a.eq(state.candles.length, 5, iv + ": back on it, the bars collected and the newest"); a.eq(Math.floor(state.candles[0].ts), first);
+        at += 5;
+      }
+    });
+  });
+
   t.test("item 27: the disk tier through the real loader, history.js, compare.js and export.js: written after a load; a second visit paints before the network answers and asks only the tail; a split asks the span again; the backfill reads the disk; the server stopped: the copy shows, OFFLINE; the CSV of the chart on screen", async a => {
     await withPage({}, async env => {
       await startSync();
@@ -4621,7 +4655,7 @@ export default function(t){
         const R = M.settingsRegistry;
         a.eq(R.sections().map(s => s.id).join(), "appearance,chart,data,backup,keys,about", "the sections in order");
         a.eq(R.rowsOf("appearance").map(r => r.id).join(), "theme,scheme,pageThemesOn,pageThemes,density,changeStyle,watermark,grid,candleWicks,candleBorders,thousands");
-        a.eq(R.rowsOf("chart").map(r => r.id).join(), "openWith,defaultInterval,defaultRange,timezone,rightOffset,crosshair,scaleTop,scaleBottom");
+        a.eq(R.rowsOf("chart").map(r => r.id).join(), "openWith,defaultInterval,defaultRange,ivBar,timezone,rightOffset,crosshair,scaleTop,scaleBottom");
         // item 27: the history cache's size and its Clear button come last; final audit A3: the PC's clock after Refresh now (shown only while it is off)
         a.eq(R.rowsOf("data").map(r => r.id).join(), "polling,refresh,pcClock,prepost,totalReturn,cacheSize,cacheClear");
         a.ok(R.hasDefaults("appearance") && R.hasDefaults("chart") && R.hasDefaults("data") && !R.hasDefaults("keys") && !R.hasDefaults("backup"));

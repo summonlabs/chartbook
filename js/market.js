@@ -63,7 +63,7 @@ const DAY = 86400;
 const NY = "America/New_York";
 
 /* ---- cadences (ms) ---- */
-export const CHART_MS = { regularIntraday: 10000, regularDaily: 30000, extendedIntraday: 30000, extended: 60000, final: 300000 };
+export const CHART_MS = { subMinute: 5000 /* local: a 1s or tick chart is made of its polls (the server's copy is 4 s old at most) */, regularIntraday: 10000, regularDaily: 30000, extendedIntraday: 30000, extended: 60000, final: 300000 };
 export const WATCH_MS = { regular: 30000, extended: 60000, closed: 300000 };
 /** Keep polling this long after a close (plus the feed's delay), at the extended cadence. */
 export const SETTLE_MS = 2 * 60000;
@@ -458,7 +458,7 @@ export function awaitingFinal(session, nowMs, delayMs = 0){
 }
 /** The chart's polling period (ms) in `session`, or null: closed, no polling. After a close: 60 s
     while settling, then 5 min while the official close may still come (fix round 2), then none. */
-export function chartCadence(session, { intraday = false, prepost = false, now = 0, delayMs = 0 } = {}){
+export function chartCadence(session, { intraday = false, subMinute = false, prepost = false, now = 0, delayMs = 0 } = {}){
   switch(session.state){
     case "closed": return settling(session, now, delayMs) ? CHART_MS.extended
                         : awaitingFinal(session, now, delayMs) ? CHART_MS.final : null;
@@ -466,7 +466,7 @@ export function chartCadence(session, { intraday = false, prepost = false, now =
     // local: Yahoo has no overnight bars; the poll carries the strip's quote (loader.js keyStatsTick), so the
     // line under the price moves for a symbol that is not on the watchlist too
     case "overnight": return CHART_MS.extended;
-    default: return intraday ? CHART_MS.regularIntraday : CHART_MS.regularDaily;      // regular, unknown
+    default: return subMinute ? CHART_MS.subMinute : intraday ? CHART_MS.regularIntraday : CHART_MS.regularDaily;      // regular, unknown
   }
 }
 /** One watchlist symbol's polling period (ms) in `session`. A closed member is asked every 5 min

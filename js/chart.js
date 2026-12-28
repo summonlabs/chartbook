@@ -2699,7 +2699,15 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     return { interval: shownInterval, intraday: shownIntraday, meta: baseMeta, trade, ref: per => refLookup(per, trade),
              project: at => shownInterval === "tick" ? onTicks(at) : projectAnchor(at, times || (times = cs.map(b => b.time)), shownInterval, { rollWeekend: rollsWeekend(baseMeta) }) };
   }
-  function runInd(key, inst, cs, ctx){ const tr = trackers[key] = track(calcOf(inst), cs, calcParamsOf(inst, ctx)); return indCache[key] = tr.out; }
+  /** Local: a bar's exchange-local moment (a tick bar's `time` is only its place among the trades). */
+  let barOffset = { meta: null, at: null };
+  function whenOf(b){
+    if(shownInterval !== "tick") return b.time;
+    if(barOffset.meta !== baseMeta) barOffset = { meta: baseMeta, at: offsetFnFor(baseMeta) };
+    return b.ts + barOffset.at(b.ts);
+  }
+  function runInd(key, inst, cs, ctx){
+    const p = calcParamsOf(inst, ctx), tr = trackers[key] = track(calcOf(inst), cs, shownInterval === "tick" ? { ...p, when: whenOf } : p); return indCache[key] = tr.out; }
   /* --- final audit A6: the prior-period levels from the daily / monthly bars --- */
   /** The unit of the rows these bars read their prior periods from ("day" intraday, "month" on W, else null). */
   const shownRefUnit = () => fredShown || oneValue ? null : refUnit(shownInterval);
@@ -2737,7 +2745,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     for(const o of refOverlays()) if(refServes(o.per, unit) && (per == null || PER_RANK[o.per] > PER_RANK[per])) per = o.per;
     if(!per) return null;
     const rule = tradeDateRule(baseMeta), lack = refOverlays().some(o => trackers[o.key]?.lacking?.());
-    const need = { interval: refInterval(unit), unit, per, last: periodKey(bars[bars.length - 1].time, unit, rule), from: refReach(bars[0].time, per), lack };
+    const need = { interval: refInterval(unit), unit, per, last: periodKey(whenOf(bars[bars.length - 1]), unit, rule), from: refReach(whenOf(bars[0]), per), lack };
     if(unit === "month") need.basis = refBasis(raw);
     return need;
   }

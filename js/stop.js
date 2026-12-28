@@ -153,7 +153,7 @@ export function initStop(){
                           send, paint, checker: backgroundCheckerKnown, nav: browserNav() });
   // local: read by ChartBook.exe (launch/Chartbook.cs) and the server (handler.py) from the data folder
   registerSetting({ section: "about", id: "closeToTray", order: 28, label: "Close to the tray", kind: "toggle",
-    hint: "Closing the window keeps ChartBook running, with an icon next to the clock: double-click it to open the window again, right-click it for a browser tab or to quit. For windows opened with ChartBook.exe",
+    hint: "Closing the window keeps ChartBook running: double-click its icon next to the clock to open the window again, right-click it for a browser tab or to quit. Off: closing the window ends ChartBook. For windows opened with ChartBook.exe",
     get: () => normPrefs(state.prefs).closeToTray, set: v => setPref("closeToTray", !!v), defaultValue: PREF_DEFAULTS.closeToTray });
   registerCommand({ id: "app.tray", group: "View", order: 200, label: "Close to the tray (keep running when the window closes)", keywords: "minimize background taskbar",
     checked: () => normPrefs(state.prefs).closeToTray, run: () => setPref("closeToTray", !normPrefs(state.prefs).closeToTray) });

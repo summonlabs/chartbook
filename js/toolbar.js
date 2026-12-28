@@ -1,6 +1,6 @@
 /* ---------------- top-bar and range-bar controls, menus, theme ---------------- */
 import { $, toast } from "./dom.js";
-import { state, persist, persistView, setIndicatorOn, INTERVALS, IV_MAIN, IV_DEFAULT_RANGE, RANGES, DAILY_INTERVALS, isIntraday, viewOnScreen } from "./state.js";
+import { state, persist, persistView, setIndicatorOn, INTERVALS, IV_DEFAULT_RANGE, RANGES, DAILY_INTERVALS, isIntraday, viewOnScreen, ivLabel } from "./state.js";
 import { EXT_DAILY_TIP, EXT_DAILY_TOAST, EXT_OFF_TIP, EXT_ON_TIP } from "./extended.js";
 import { IND_DEFS, drawnType } from "./chart.js";
 import { instancesOf, isKind, fredWhy, allTemplates, templateOf, saveTemplate, removeTemplate, normTemplates, toggleFav,
@@ -180,6 +180,7 @@ export function applyPrefs(changed){
   }
   if(changed.includes("thousands")) applyNumberFormat();
   if(changed.includes("polling")) pollingChanged();
+  if(changed.includes("ivBar")) renderIntervalButtons();
   performancePrefsChanged(changed);          // item 14: benchmark, risk-free source, risk window
   financialsPrefsChanged(changed);           // item 15: Quarterly / Annual
   comparePrefsChanged(changed);              // item 20: the benchmark of the relative-strength pane
@@ -251,10 +252,12 @@ export function chooseInterval(iv, inst = null){
   }
   for(const o of linked) chooseInterval(iv, o);
 }
-export const IV_WORDS = { "1m": "1 minute", "5m": "5 minutes", "15m": "15 minutes", "30m": "30 minutes", "60m": "1 hour",
+export const IV_WORDS = { "tick": "Tick by tick", "1s": "1 second", "1m": "1 minute", "5m": "5 minutes", "15m": "15 minutes", "30m": "30 minutes", "60m": "1 hour",
                    "3m": "3 minutes", "2h": "2 hours", "4h": "4 hours", "12h": "12 hours",
                    "1d": "1 day", "1wk": "1 week", "1mo": "1 month" };
-/** Item 43: the interval segmented control: the usual intervals as buttons (state.js IV_MAIN),
+/** Local: the intervals on the bar, in the user's order (Settings > Chart). */
+const ivBar = () => normPrefs(state.prefs).ivBar;
+/** Item 43: the interval segmented control: the intervals chosen for it as buttons (settings.ivBar),
     the rest behind the "…" overflow menu (#ivMore), whose button shows the chosen interval in
     its place when it is one of those (highlighted like a button). */
 export function renderIntervalButtons(){
@@ -263,8 +266,10 @@ export function renderIntervalButtons(){
   // item 46: the buttons are made again; keyboard focus on one stays on its new twin
   const had = w.contains?.(document.activeElement) ? document.activeElement.textContent : null;
   w.innerHTML="";
-  for(const [label, iv] of INTERVALS){
-    if(!IV_MAIN.includes(iv)) continue;
+  const bar = ivBar();
+  w.hidden = !bar.length;
+  for(const iv of bar){
+    const label = ivLabel(iv);
     const b = document.createElement("button"); b.type = "button";
     const on = cm().interval === iv;
     b.className = "iv-btn" + (on ? " on" : ""); b.textContent = label;
@@ -281,7 +286,7 @@ export function renderIntervalButtons(){
     // item 46: on the compact top bar (below 900 px) the button is the interval dropdown itself
     // (every interval in its menu), showing the interval chosen
     const compact = compactBar();
-    const cur = INTERVALS.find(x => x[1] === cm().interval && (compact || !IV_MAIN.includes(x[1])));
+    const cur = INTERVALS.find(x => x[1] === cm().interval && (compact || !bar.includes(x[1])));
     more.classList.toggle("on", !!cur && !compact);
     const txt = $("#ivMoreTxt"); if(txt) txt.textContent = cur ? cur[0] : "…";
     const tip = compact ? `Interval: ${cur ? (IV_WORDS[cur[1]] || cur[0]) + " bars" : "choose"}`
@@ -703,7 +708,7 @@ function radioMenu({ btn, menu, list, checked, choose }){
 export function initIntervalMenu(){
   // item 46: on the compact top bar it is the interval dropdown: every interval
   radioMenu({ btn: $("#ivMore"), menu: $("#ivMenu"),
-    list: () => INTERVALS.filter(x => compactBar() || !IV_MAIN.includes(x[1])).map(([label, iv]) => ({ id: iv, label, hint: IV_WORDS[iv], why: intervalWhy(iv) })),
+    list: () => INTERVALS.filter(x => compactBar() || !ivBar().includes(x[1])).map(([label, iv]) => ({ id: iv, label, hint: IV_WORDS[iv], why: intervalWhy(iv) })),
     checked: () => cm().interval, choose: chooseInterval });
 }
 

@@ -27,7 +27,8 @@
    / renderAboutSection), which item 52's welcome flow can mount on their own.
    Every string from the server or a file goes in with textContent. */
 import { $, toast } from "./dom.js";
-import { state, store, IV_DEFAULT_RANGE } from "./state.js";
+import { state, store, IV_MAIN, IV_DEFAULT_RANGE } from "./state.js";
+import { buildIvEditor, paintIvEditor } from "./interval-bar.js";
 import { exportBackup, replaceAll, syncStatus, onSyncStatus, storeApi, getDoc } from "./sync.js";
 import { checkBackup, defaultDoc, summaryOf } from "./userdata.js";
 import { serverInfo } from "./api.js";
@@ -440,6 +441,9 @@ export function registerBuiltIns(){
   C("defaultRange", 30, { label: "Default range", kind: "select", enabled: fromDefault,
     options: () => rangesFor(pref("defaultInterval")), get: () => pref("defaultRange"), set: v => setPref("defaultRange", v),
     defaultValue: PREF_DEFAULTS.defaultRange });
+  C("ivBar", 35, { label: "Timeframe bar", kind: "custom", hint: "Checked timeframes are buttons in the top bar, in this order. The others are in the menu at its end.",
+    render: host => buildIvEditor(host), sync: ed => paintIvEditor(ed),
+    get: () => pref("ivBar"), set: v => setPref("ivBar", v), defaultValue: () => [...IV_MAIN] });
   C("timezone", 40, { label: "Time zone", kind: "choice", hint: "Of the time axis, crosshair, legend and clock (also in the status bar)",
     options: TZ_MODES, get: () => normTz(state.timezone), set: setTimezone, defaultValue: DEFAULT_TZ });
   C("rightOffset", 50, { label: "Space right of the last bar", kind: "number", min: LIMITS.rightOffset[0], max: LIMITS.rightOffset[1], unit: "bars",

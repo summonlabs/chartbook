@@ -83,7 +83,7 @@ static class ChartbookLauncher
             hwnd = ChartbookWindows().FirstOrDefault();
             if (hwnd != IntPtr.Zero)
             {
-                opening = false; shown = true;
+                opening = false; shown = everShown = true;
                 Tag(hwnd, exe);
                 SetIcons();
                 overlay.Seed();
@@ -92,6 +92,7 @@ static class ChartbookLauncher
             else if (!OpenWindow()) return 1;
         }
         else if (!OpenWindow()) return 1;
+        ShowTray();
         var timer = new System.Windows.Forms.Timer { Interval = 200 };
         timer.Tick += (o, e) => Tick();
         timer.Start();
@@ -100,6 +101,7 @@ static class ChartbookLauncher
         if (overlay != null) { overlay.Dispose(); overlay = null; }
         if (tray != null) tray.Dispose();
         if (asked != null) asked.Dispose();
+        if (iconOwner != null) iconOwner.Dispose();
         return 0;
     }
 
@@ -156,12 +158,16 @@ static class ChartbookLauncher
         return Launcher("--close-with-app" + (saved != null ? " --window-placed" : ""));
     }
 
-    // ---- the tray (Settings > About > "Close to the tray"): the window closed, the server goes on, and this icon opens
-    // the window again, opens a browser tab, or quits
+    // ---- the tray: the icon is there as long as this program runs, and brings the window to the front, opens a browser
+    // tab, or quits. With Settings > About > "Close to the tray" the window can be closed while the server goes on, and the
+    // icon opens it again; without, closing the window ends this program and its icon
     static string here, vbs, extra, dataFile, openName;
     static int port = 8086, looks;
     static bool opening;
     static NotifyIcon tray;
+    static Mutex iconOwner;             // a second window's program shows no second icon: one of them holds this
+    static bool holdsIcon;
+    static DateTime quitBy = DateTime.MinValue;         // Quit was chosen: the window has until then to close
     static EventWaitHandle asked;       // another ChartBook.exe started meanwhile asks for the window
 
     static bool TrayWanted()
@@ -181,31 +187,61 @@ static class ChartbookLauncher
         }
         catch { return false; }
     }
+    /// The icon, unless another ChartBook.exe of this data folder shows it (asked again by Tick: that one may end first).
+    static bool ShowTray()
+    {
+        if (!holdsIcon)
+        {
+            if (iconOwner == null) iconOwner = new Mutex(false, openName + ".icon");
+            try { holdsIcon = iconOwner.WaitOne(0); } catch (AbandonedMutexException) { holdsIcon = true; }
+            if (!holdsIcon) return false;
+        }
+        if (tray != null) return true;
+        var menu = new ContextMenuStrip();
+        var open = menu.Items.Add("Open ChartBook", null, (o, e) => Reopen());
+        open.Font = new System.Drawing.Font(open.Font, System.Drawing.FontStyle.Bold);
+        menu.Items.Add("Open in a browser tab", null, (o, e) => Launcher("--close-with-app --open-tab"));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Quit", null, (o, e) => Quit());
+        tray = new NotifyIcon { Text = "ChartBook", ContextMenuStrip = menu,
+                                Icon = new System.Drawing.Icon(ThemeIconPath(here, iconTheme), SystemInformation.SmallIconSize) };
+        tray.DoubleClick += (o, e) => Reopen();
+        tray.Visible = true;
+        return true;
+    }
+    /// The window closes as by its own button (the page saves what it has), then the server stops. A window that stays open
+    /// (the page asks something) keeps both.
+    static void Quit()
+    {
+        if (hwnd != IntPtr.Zero && IsWindow(hwnd))
+        {
+            quitBy = DateTime.UtcNow.AddSeconds(5);
+            PostMessage(hwnd, 0x0010 /*WM_CLOSE*/, IntPtr.Zero, IntPtr.Zero);
+            return;
+        }
+        Launcher("--stop");
+        Application.Exit();
+    }
+    static bool told;           // the balloon was shown
     static void EnterTray()
     {
         if (overlay != null) { overlay.HideOverlay(); overlay.Detach(); }
         hwnd = IntPtr.Zero; opening = false; looks = 0;
-        bool first = tray == null;
-        if (first)
-        {
-            var menu = new ContextMenuStrip();
-            var open = menu.Items.Add("Open ChartBook", null, (o, e) => Reopen());
-            open.Font = new System.Drawing.Font(open.Font, System.Drawing.FontStyle.Bold);
-            menu.Items.Add("Open in a browser tab", null, (o, e) => Launcher("--close-with-app --open-tab"));
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Quit", null, (o, e) => { Launcher("--stop"); Application.Exit(); });
-            tray = new NotifyIcon { Text = "ChartBook", ContextMenuStrip = menu,
-                                    Icon = new System.Drawing.Icon(ThemeIconPath(here, iconTheme), SystemInformation.SmallIconSize) };
-            tray.DoubleClick += (o, e) => Reopen();
-        }
-        tray.Visible = true;
+        if (!ShowTray()) { Application.Exit(); return; }        // another window's program has the icon, and stays
         if (asked == null) asked = new EventWaitHandle(false, EventResetMode.AutoReset, openName);
-        if (first) tray.ShowBalloonTip(4000, "ChartBook is still running", "Double-click this icon to open it again.", ToolTipIcon.None);
+        if (told) return;
+        told = true;
+        tray.ShowBalloonTip(4000, "ChartBook is still running", "Double-click this icon to open it again.", ToolTipIcon.None);
     }
-    static void Reopen() { if (!opening) OpenWindow(); }
+    static void Reopen()
+    {
+        if (opening) return;
+        if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) { OpenWindow(); return; }
+        if (IsIconic(hwnd)) ShowWindow(hwnd, 9 /*SW_RESTORE*/);
+        SetForegroundWindow(hwnd);
+    }
     static void LeaveTray()
     {
-        if (tray != null) tray.Visible = false;
         if (asked != null) { asked.Dispose(); asked = null; }
     }
 
@@ -214,7 +250,7 @@ static class ChartbookLauncher
     static IntPtr big, small, hwnd = IntPtr.Zero;
     static DateTime deadline;
     static Place saved, last;
-    static bool shown, moving;
+    static bool shown, moving, everShown;
     static WinEventProc hook;
     static TitleOverlay overlay;
 
@@ -308,7 +344,7 @@ static class ChartbookLauncher
         }
         if (up && !shown)
         {
-            shown = true; opening = false;
+            shown = everShown = true; opening = false;
             LeaveTray();
             if (saved != null) saved.Finish(h);
             SyncOverlay();
@@ -328,20 +364,22 @@ static class ChartbookLauncher
         {
             // a browser that names its windows otherwise: found by the page's title
             hwnd = ChartbookWindows().FirstOrDefault(h => !before.Contains(h));
-            if (hwnd == IntPtr.Zero) { if (DateTime.UtcNow > deadline) { if (tray != null) EnterTray(); else Application.Exit(); } return; }
+            if (hwnd == IntPtr.Zero) { if (DateTime.UtcNow > deadline) { if (everShown) EnterTray(); else Application.Exit(); } return; }
             Tag(hwnd, exe);
             overlay.Seed();
-            shown = true; opening = false;
+            shown = everShown = true; opening = false;
             LeaveTray();
             if (saved != null) { saved.Move(hwnd); saved.Finish(hwnd); }
         }
         if (!IsWindow(hwnd))
         {
             if (overlay != null) overlay.HideOverlay();
+            if (quitBy > DateTime.UtcNow) { hwnd = IntPtr.Zero; Quit(); return; }
             if (TrayWanted() && ServerUp()) EnterTray(); else Application.Exit();
             return;
         }
         if (shown) Listen(hwnd);
+        if (!holdsIcon && ++looks % 25 == 0) ShowTray();
         if (!moving) SetIcons();        // it asks the browser's window, which is busy in a drag
         if (!shown) return;
         if (moving)
@@ -1181,6 +1219,7 @@ static class ChartbookLauncher
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);

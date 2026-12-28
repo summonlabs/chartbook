@@ -61,6 +61,7 @@ import { marketsCatchUp } from "./markets.js";          // item 22
 import { calendarCatchUp } from "./calendar.js";        // item 33
 import { streamLive, streamView, streamFollow, onStreamChange } from "./stream.js";   // item 26
 import { STREAM_POLL_MS } from "./stream-model.js";
+import { isSubMinute } from "./time.js";
 import { clockOffset } from "./clock.js";               // final audit A3
 
 const BEAT_MS = 1000;
@@ -92,7 +93,7 @@ function chartPlanFor(m, now){
   const sym = m.symbol, session = sessions.session(sym, now), delayMs = sessions.delayMs(sym);
   const mode = pollMode(), manual = mode === "manual";
   // item 19: with extended hours shown the chart polls pre-market and after hours at 30 s (their bars move)
-  const auto = chartCadence(session, { intraday: isIntraday(m), prepost: extOn(undefined, m), now, delayMs });
+  const auto = chartCadence(session, { intraday: isIntraday(m), subMinute: isSubMinute(m.interval), prepost: extOn(undefined, m), now, delayMs });
   const p0 = pollPeriod(auto, mode);                  // item 47: fast / slow / manual (null)
   // item 26: while the Coinbase stream delivers the pair's trades, Yahoo is asked every 30 s (its volume, its own
   // bars); any socket error ends `streamed`, and item 49's cadence is back at the next heartbeat

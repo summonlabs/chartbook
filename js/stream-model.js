@@ -332,6 +332,18 @@ export function foldTradesTick(lastBar, trades, seen = null){
   return { bars, last: newest };
 }
 
+/** Local: the shares traded between two of Yahoo's answers, from its day's volume so far: a 1s or tick chart of a stock gets
+    them on the price that came with the second one, so volume indicators work there. `was`: the last answer's state (null:
+    none yet), `view` the chart's view, `vol` the day's volume, `ts` its second. Nothing is counted over a gap (another view,
+    MAX_VOL_GAP_S without an answer) or when the day's volume starts again. -> {view, vol, ts, owed: not on a bar yet}. */
+export const MAX_VOL_GAP_S = 60;
+export function tradedSince(was, view, vol, ts){
+  const same = was && was.view === view && ts - was.ts <= MAX_VOL_GAP_S;
+  if(!fin(vol) || !(vol > 0)) return { view, vol: same ? was.vol : null, ts, owed: same ? was.owed : 0 };
+  const more = same && fin(was.vol) && vol > was.vol ? vol - was.vol : 0;
+  return { view, vol, ts, owed: (same ? was.owed : 0) + more };
+}
+
 /** A gate that lets the buffered ticks through at most every `minMs`: add(tick); wait(now) -> ms until they may be
     taken (0: now; Infinity: nothing buffered; never more than minMs, so a clock set back does not hold them);
     take(now) -> the ticks (the gate then waits minMs from now). */

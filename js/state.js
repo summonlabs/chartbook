@@ -191,9 +191,27 @@ export function applyTemplate(m, t){
 
 /* ---------------- intervals & ranges ---------------- */
 export const INTERVALS = [["Tick","tick"],["1s","1s"],["1m","1m"],["3m","3m"],["5m","5m"],["15m","15m"],["30m","30m"],["1h","60m"],["2h","2h"],["4h","4h"],["12h","12h"],["D","1d"],["W","1wk"],["M","1mo"]];
-/** Item 43: the intervals the top bar's segmented control shows; the others sit behind its "…"
+/** Item 43: the intervals the top bar's segmented control shows unless the user chose others (settings.ivBar, local); the others sit behind its "…"
     overflow menu (which shows the chosen one in its place when it is one of them). */
 export const IV_MAIN = ["1m", "5m", "15m", "30m", "60m", "1d", "1wk", "1mo"];   // local: 1m and 30m as buttons too
+/** Local: settings.ivBar cleaned: intervals there are, each once, in the user's order (none: only the menu); else IV_MAIN. */
+export const normIvBar = v => Array.isArray(v) ? [...new Set(v)].filter(iv => INTERVALS.some(x => x[1] === iv)) : [...IV_MAIN];
+/** Local: the bar's list `bar` after one edit: {toggle: iv} (put on at its place by length among the others, or taken off) or
+    {move: iv, by: -1 | 1}. A new array. */
+export function editIvBar(bar, { toggle = null, move = null, by = 0 } = {}){
+  const list = normIvBar(bar);
+  if(toggle != null){
+    if(list.includes(toggle)) return list.filter(iv => iv !== toggle);
+    const rank = iv => INTERVALS.findIndex(x => x[1] === iv);
+    if(rank(toggle) < 0) return list;
+    const at = list.findIndex(iv => rank(iv) > rank(toggle));
+    list.splice(at < 0 ? list.length : at, 0, toggle);
+    return list;
+  }
+  const i = list.indexOf(move), j = i + by;
+  if(i >= 0 && j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
+  return list;
+}
 export const IV_DEFAULT_RANGE = {"tick":"1d","1s":"1d","1m":"1d","3m":"1d","5m":"5d","15m":"5d","30m":"1mo","60m":"3mo","2h":"1mo","4h":"3mo","12h":"1y","1d":"1y","1wk":"5y","1mo":"10y"};
 /** [label, range, its own interval]. Item 18: a range is the VISIBLE WINDOW (history-model.js); its interval is
     chosen only when the one on screen cannot show it (history-model.js rangeInterval: 1D on D, 1Y on 5m). */

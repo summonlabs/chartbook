@@ -481,6 +481,21 @@ export function mergeTicks(held, fresh){
   const first = hs[0].time;
   return all.map((b, i) => b.time === first + i ? b : { ...b, time: first + i });
 }
+/** Local: a 1s chart's answer `fresh` for the bars held `held`: the seconds of both. No feed sends these bars again, so none
+    held is lost; of one second in both, the copy with more volume stands (the held one on a tie). A bar with no volume in
+    the answer is a quote's last price (server/api.py's seed): it counts only when it is later than every bar held. */
+export function mergeSeconds(held, fresh){
+  const hs = held || [], fr = fresh || [];
+  if(!hs.length || !fr.length) return fr;
+  const last = hs[hs.length - 1].time, at = new Map(hs.map((b, i) => [b.time, i])), out = hs.slice();
+  let changed = false;
+  for(const b of fr){
+    const i = at.get(b.time);
+    if(i !== undefined){ if((b.volume || 0) > (out[i].volume || 0)){ out[i] = "prevClose" in out[i] ? { ...b, prevClose: out[i].prevClose } : b; changed = true; } }
+    else if(b.time > last || b.volume > 0){ out.push(b); changed = true; }
+  }
+  return changed ? out.sort((a, b) => a.time - b.time) : hs;
+}
 /** Final audit A10 fix round 1: what Yahoo's answer `fresh` (parsed bars of v8 result `r`, for `interval`) leaves of the
     bars held for the same data (`held`: a chart's bars, a memory copy's, a bar-cache record's, a tab's daily history;
     `heldMeta` theirs): a coin's restamped new day as a bar of the live price (candles.js uncarryDay), a live last bar
@@ -495,6 +510,7 @@ export function mergeTicks(held, fresh){
 export function keepAnswer(held, fresh, r, interval, heldMeta = null){
   const hs = held || [];
   if(interval === "tick") return mergeTicks(hs, fresh);
+  if(interval === "1s") return mergeSeconds(hs, fresh);
   let fr = uncarryDay(fresh, hs, r?.meta, interval);
   if(!hs.length || !fr || !fr.length) return fr;
   fr = foldLiveLast(hs, fr);

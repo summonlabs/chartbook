@@ -10,6 +10,9 @@
 - Hyperliquid perpetuals, 1s and tick charts, overnight prices.
 - Encrypted access from a phone or another browser on the same network.
 - SEC statements and filings, company comparison, fair value, planning tools.
+- 1s and tick charts keep the bars they collected for a day, count a stock's volume between Yahoo's answers, work with every indicator, and say since when they were collected and how many bars an indicator still needs.
+- The timeframe bar's buttons and their order are yours to choose (Settings > Chart).
+- `ChartBook.exe` shows its tray icon from the start, not only once its window is closed.
 - Opens on the last chart and prices at once.
 - Creating a desktop shortcut works again on a PC with a leftover LIB setting.
 - The desktop program is now `ChartBook.exe`.

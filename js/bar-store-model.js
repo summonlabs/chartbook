@@ -29,6 +29,7 @@ import { dateStr, dayToEpoch, bucketStart } from "./time.js";
 import { HISTORY_DAYS, spanDays, barSeconds, addMonths, priceRatio, mergeEvents } from "./history-model.js";
 import { seamRatio, scaleFactors } from "./total-return.js";
 import { isFred } from "./userdata.js";
+import { MAX_SUBMIN_BARS, SUBMIN_TRIM } from "./stream-model.js";
 
 export const DB_NAME = "chartdesk-history";
 export const DB_VERSION = 1;
@@ -286,6 +287,26 @@ export function notOlder(a, b){
   if(y.time > x.time) return true;
   return !fin(x.ts) || !fin(y.ts) || y.ts >= x.ts || !!y.fill;
 }
+/** Local: how long a collected 1s or tick bar is kept (HISTORY_DAYS says a day), and how many a record holds. */
+export const SUBMIN_KEEP_S = DAY_S;
+export const isCollected = interval => interval === "1s" || interval === "tick";
+/** Local: the collected bars of a record still worth showing at UTC second `nowS`: the last day's, the newest
+    MAX_SUBMIN_BARS less a batch, so that a chart opened on them does not lose its first ones at the next trade. */
+export function collectedNow(bars, nowS, max = MAX_SUBMIN_BARS - SUBMIN_TRIM){
+  const kept = (bars || []).filter(b => b.ts >= nowS - SUBMIN_KEEP_S);
+  return kept.length > max ? kept.slice(kept.length - max) : kept;
+}
+/** Local: two runs of collected bars in one: every second, or every trade (by its id, else by its moment and price; the
+    ticks numbered on from the first one). `newer`'s copy of a bar in both. */
+export function joinCollected(older, newer, interval){
+  const key = b => interval === "1s" ? b.time : b.tid ?? `${b.ts}:${b.close}`, all = new Map();
+  for(const b of older || []) all.set(key(b), b);
+  for(const b of newer || []) all.set(key(b), b);
+  const out = [...all.values()].sort((a, b) => a.ts - b.ts);
+  if(interval !== "tick" || !out.length) return out;
+  const first = out[0].time;
+  return out.map((b, i) => b.time === first + i ? b : { ...b, time: first + i });
+}
 /** The record to store when `incoming` ({bars, meta, events, dataAt, fetchedAt, atStart}) is written over `existing`
     (a record with unpacked `bars`, or null), at UTC second `nowS`. Returns {bars, meta, events, dataAt, fetchedAt,
     atStart} or null (nothing to write: no bars, or an older copy that adds nothing). */
@@ -298,6 +319,10 @@ export function mergeRecord(existing, incoming, interval, nowS){
   const ex = existing && Array.isArray(existing.bars) && existing.bars.length ? existing : null;
   const base = { meta: inc.meta || {}, events: inc.events ?? null, dataAt: fin(inc.dataAt) ? inc.dataAt : null,
                  fetchedAt: fin(inc.fetchedAt) ? inc.fetchedAt : null, atStart: !!inc.atStart };
+  if(isCollected(interval)){                                  // local: no feed sends them again: nothing held is dropped
+    const bars = collectedNow(ex ? joinCollected(ex.bars, newBars, interval) : newBars, nowS), later = ex && ex.meta?.regularMarketTime > (inc.meta?.regularMarketTime ?? 0);
+    return bars.length ? { ...base, ...(later ? { meta: ex.meta, dataAt: ex.dataAt ?? null, fetchedAt: ex.fetchedAt ?? null } : {}), atStart: true, bars } : null;
+  }
   if(!ex) return { ...base, bars: trimBars(newBars, interval, nowS) };
   const incCopy = { meta: inc.meta, bars: newBars };
   if(!notOlder(ex, incCopy)){

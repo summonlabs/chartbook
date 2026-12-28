@@ -25,7 +25,9 @@
    built and last rendered is the instance's record, its values come from that chart's view and model, and a
    press on one of its controls acts on that chart. */
 import { persist, persistView, setIndicatorOn, removeInstance, replaceInstance, viewOnScreen, ivLabel } from "./state.js";
-import { instancesOf, labelEntries, valueKeyOn, valuesAll } from "./indicator-model.js";                  // item 36
+import { instancesOf, labelEntries, valueKeyOn, valuesAll, calcOf, calcParamsOf, legendPlots } from "./indicator-model.js";
+import { barsNeeded } from "./indicators.js";
+import { isSubMinute, offsetFnFor } from "./time.js";                  // item 36
 import { chartPalette, resolvePageTheme } from "./theme.js";
 import { readableOn } from "./color.js";
 import { charts, forEachChart } from "./chart-instance.js";
@@ -310,6 +312,12 @@ export function legendRefresh(inst){
   const lastAt = my(inst).lastAt, i = lastAt >= 0 && lastAt < n ? lastAt : n - 1;
   renderAt(inst, i, view.barAt(i));
 }
+/** Local: the bars pane `key`'s indicator needs before its first value (null: not known). A 1s or tick chart collects its
+    bars while it is shown, so its panes say how far they are. */
+function warmUp(m, key){
+  const x = instancesOf(m).find(n => n.id === key);
+  return x ? barsNeeded(calcOf(x), calcParamsOf(x, { interval: m.interval }), legendPlots(x).map(p => p.part)) : null;
+}
 /** Chart `inst`'s legend for bar i of the bars on screen (bar: that bar, or a bar not on screen with i = -1). */
 function renderAt(inst, i, bar){
   const L = my(inst), m = inst.model, view = inst.view;
@@ -355,7 +363,7 @@ function renderAt(inst, i, bar){
   // item 17: the first bar's change is against the range's previous close on the drawn basis
   // item 36 part 2: an indicator with no tracker (the volume profile) gives its readout through canvasValues
   const r = legendReadout(bar, i > 0 ? view.barAt(i - 1) : null, i, m.meta, layout, key => view.values(key) ?? (canvasValues ? canvasValues(inst, key) : null),
-                          i === 0 && bar ? view.factorAt(bar.time) : 1, b => barTimeText(b, m.timezone, undefined, m.interval), i >= 0 ? view.drawnBar(i) : null);
+                          i === 0 && bar ? view.factorAt(bar.time) : 1, b => barTimeText(b, m.timezone, undefined, m.interval, m.interval === "tick" ? offsetFnFor(m.meta) : null), i >= 0 ? view.drawnBar(i) : null);
   if(compareRows) compareRows(inst, i);                 // item 20: the compare rows at the same bar
   if(!r){ renderRowState(inst, rows.list.length); putClass(ohlc.box, "lg-line off"); return; }
   putClass(ohlc.box, "lg-line");                       // item 43: the line's backing
@@ -385,7 +393,11 @@ function renderAt(inst, i, bar){
     paintEye(x.eye, x.name, hid);
   });
   // item 36: every pane label's values
-  for(const p of labels.panes.values()){ const v = r.panes[p.key]; if(v) p.vals.forEach((s, k) => put(s, v[k] ?? "—")); }
+  for(const p of labels.panes.values()){
+    const v = r.panes[p.key]; if(!v) continue;
+    const need = i >= 0 && isSubMinute(m.interval) && v.every(x => x == null || x === "—") ? warmUp(m, p.key) : null, wait = need > i + 1;
+    p.vals.forEach((s, k) => put(s, wait ? (k ? "" : `${i + 1} of ${need} bars`) : v[k] ?? "—"));
+  }
   if(layout.rs && labels.rs){ put(labels.rs.line, r.rsLine); put(labels.rs.avg, r.rsAvg); }   // item 20
 }
 

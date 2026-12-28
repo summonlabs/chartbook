@@ -87,6 +87,9 @@ class BB extends Tracker {
    bars (ext "post") have their regular session's day and continue its VWAP. So a pre-market bar
    continues the previous session's VWAP (in Yahoo's data extended-hours volume is mostly 0, so the
    line runs on flat), and regular-only bars reset exactly as before. */
+/** Local: bar `c`'s exchange-local moment for a tracker that reads days. A tick bar's `time` is its place among the trades
+    (1, 2, 3 ...), so a tick chart passes `p.when`, which reads the bar's own `ts`. */
+const wallOf = (p, c) => p.when ? p.when(c) : c.time;
 export const vwapDayKey = c => typeof c.time === "string" ? c.time : Math.floor(c.time / 86400);   // = the UTC date of dateStr()
 /** A key value that never resets the VWAP (the bar joins the running one). */
 export const VWAP_CARRY = Symbol("vwap carry");
@@ -96,7 +99,7 @@ export const vwapSessionKey = c => c.ext === "pre" ? VWAP_CARRY : vwapDayKey(c);
     tradeDateRule: futures, FX; the chart passes it through calcParams) the bar's TRADE date (periodKey), so a future's
     session VWAP starts at the session's open (CL=F: 18:00 New York the evening before), not at midnight six hours into
     it, and its Sunday evening is Monday's; else item 19's key (calendar days, from the regular open). */
-export const vwapKeyOf = p => p.key || (p.rule ? (c => c.ext === "pre" ? VWAP_CARRY : periodKey(c.time, "day", p.rule)) : vwapSessionKey);
+export const vwapKeyOf = p => p.key || (p.when ? (c => c.ext === "pre" ? VWAP_CARRY : periodKey(p.when(c), "day", p.rule || null)) : p.rule ? (c => c.ext === "pre" ? VWAP_CARRY : periodKey(c.time, "day", p.rule)) : vwapSessionKey);
 class VWAP extends Tracker {
   reset(){ this.kf = vwapKeyOf(this.p); this.bday = null; this.bcpv = 0; this.bcv = 0; this.day = null; this.cpv = 0; this.cv = 0; this.out = []; }
   commit(){ this.bday = this.day; this.bcpv = this.cpv; this.bcv = this.cv; }
@@ -397,7 +400,7 @@ class PHLC extends Arr {
     let ph = i ? this.ph[j] : null, pl = i ? this.pl[j] : null, pc = i ? this.pc[j] : null;
     // cu / pu: the last unit (the rows' own: a day, or on W a month) of the chart's own current / previous period
     let cu = i ? this.cu[j] : undefined, pu = i ? this.pu[j] : undefined;
-    const k = periodKey(c.time, this.p.per || "day", rule);
+    const at = wallOf(this.p, c), k = periodKey(at, this.p.per || "day", rule);
     let show, su;                                    // su: the last unit of the period the chart's own bars show
     if(c.ext === "pre" || c.ext === "post"){
       const fresh = c.ext === "pre" && key !== undefined && k !== key;
@@ -406,7 +409,7 @@ class PHLC extends Arr {
       if(k !== key){ if(key !== undefined){ ph = ch; pl = cl; pc = cc; pu = cu; } key = k; ch = c.high; cl = c.low; }
       else { ch = Math.max(ch, c.high); cl = Math.min(cl, c.low); }
       cc = c.close;
-      if(ref) cu = periodKey(c.time, ref.unit, rule);
+      if(ref) cu = periodKey(at, ref.unit, rule);
       show = [ph, pl, pc]; su = pu;
     }
     let lack = false;
@@ -492,7 +495,7 @@ const BLK = 64;
 class HL52 extends Arr {
   reset(){ this.keys = ["h", "l"]; this.h = []; this.l = []; this.dn = []; this.st = []; this.bh = []; this.bl = []; this.out = { h: [], l: [] }; }
   step(i, c){
-    this.h[i] = c.high; this.l[i] = c.low; this.dn[i] = dayNumOf(c.time);
+    this.h[i] = c.high; this.l[i] = c.low; this.dn[i] = dayNumOf(wallOf(this.p, c));
     const b = (i / BLK) | 0;
     this.bh[b] = hiOf(this.h, b * BLK, i); this.bl[b] = loOf(this.l, b * BLK, i);
     let s = i ? this.st[i - 1] : 0;
@@ -715,6 +718,22 @@ export function track(kind, cs, params = {}){
   const C = KINDS[kind];
   if(!C) throw new Error("no tracker for indicator " + kind);
   return new C({ ...DEFAULTS[kind], ...params }).init(cs || []);
+}
+
+/** Local: how many bars `kind` with `params` needs before it shows its first value (a tracker over made-up bars; `parts`: the outputs that
+    count, default all), or null
+    when WARM_MAX are not enough. Asked while a 1s or tick chart is still collecting its bars. */
+const WARM_MAX = 1500, warm = new Map();
+export function barsNeeded(kind, params = {}, parts = null){
+  const id = kind + JSON.stringify([params, parts]);
+  if(!warm.has(id)){
+    const cs = Array.from({ length: WARM_MAX }, (_, i) => { const c = 100 + Math.sin(i * 1.7) + Math.cos(i * 0.31); return { time: 86400 + i, ts: 86400 + i, open: c, high: c + 0.5, low: c - 0.5, close: c + 0.1, volume: 10 }; });
+    const tr = track(kind, cs, params), cols = tr.keys ? tr.keys.filter(k => !parts || parts.includes(k)).map(k => tr.vals[k]) : [tr.vals];
+    let n = null;
+    for(let i = 0; i < WARM_MAX && n == null; i++) if(cols.some(c => c[i] != null)) n = i + 1;
+    warm.set(id, n);
+  }
+  return warm.get(id);
 }
 
 /** A live tick for tracker `tr`: `bar` replaces the last bar (same time) or is appended (later
