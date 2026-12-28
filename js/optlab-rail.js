@@ -259,6 +259,12 @@ function openLegPopover(anchorEl, leg, opts){
   legPopCleanup = () => document.removeEventListener("pointerdown", onOutside, true);
 }
 
+/** Where a price sits among the strikes (ascending), in columns: 1.5 is halfway from the 2nd to the 3rd; the ends hold it. */
+export function strikeSlot(strikes, price){
+  const n = strikes.length, i = strikes.findIndex(k => k >= price);
+  if(i === 0 || !(price > 0)) return 0;
+  return i < 0 ? n - 1 : i - 1 + (price - strikes[i - 1]) / (strikes[i] - strikes[i - 1]);
+}
 /** Render the OptionStrat month-grouped Expiration Bar, minimal Strike Ruler, Quick-Add & Chain Picker. The ruler and
     everything that adds a leg are there only while `chain` is the active expiration's own. */
 export function renderStrikeRail(host, opts){
@@ -308,13 +314,9 @@ export function renderStrikeRail(host, opts){
     const track = el("div", "olab-track");
     track.style.width = `${rows.length * COL_W}px`;
 
-    let spotIdx = 0, spotDist = Infinity;
-    for(let i = 0; i < rows.length; i++){
-      const d = Math.abs(rows[i].strike - spot);
-      if(d < spotDist){ spotDist = d; spotIdx = i; }
-    }
+    const spotSlot = strikeSlot(rows.map(r => r.strike), spot);         // between two strikes, where the price is
     const spotLine = el("div", "olab-track-spot");
-    spotLine.style.left = `${Math.round((spotIdx + 0.5) * COL_W)}px`;
+    spotLine.style.left = `${Math.round((spotSlot + 0.5) * COL_W)}px`;
     const spotTag = el("span", "olab-track-spot-dot");
     const spotOf = chain.priceOf || strategy?.symbol || chain.symbol;
     spotTag.title = `${spotOf} @ ${fmtPrice(spot, prec)}`;
@@ -449,7 +451,7 @@ export function renderStrikeRail(host, opts){
       if(typeof requestAnimationFrame === "function"){
         requestAnimationFrame(() => {
           const w = trackWrap.clientWidth || 600;
-          trackWrap.scrollLeft = Math.max(0, (spotIdx + 0.5) * COL_W - w / 2);
+          trackWrap.scrollLeft = Math.max(0, (spotSlot + 0.5) * COL_W - w / 2);
         });
       }
     }

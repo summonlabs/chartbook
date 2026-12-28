@@ -3319,6 +3319,8 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 /* ---------------- local: Mobile polish for Options Lab, Research & Plan drawers ---------------- */
 @media (max-width:680px){
   .olab-fs-top{padding:4px 8px; gap:4px 6px}
+  .olab-fs-top .olab-tabs{order:1}                    /* the pages and Chart lines on the last row, Save and Drawer over them */
+  .olab-fs-top .olab-chk{order:2; margin-left:auto}
   .olab-ctrl-bar{padding:5px 8px; gap:4px 6px}
   .olab-tpl-sel{min-width:140px; flex:1 1 140px}
   .olab-stats5{padding:6px 8px; gap:6px}
@@ -3336,4 +3338,12 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
   .rs-page{padding:0 8px 12px}
   .rs-tools{gap:6px}
   .rs-val,.rs-two,.pl-worth{gap:8px}
+}
+@media (max-width:480px){                              /* six outlooks in two even rows */
+  .olab-sent-row{display:grid; grid-template-columns:repeat(3,1fr); justify-items:center}
+}
+@media (max-width:374px){                              /* the narrowest phones: Save, Drawer and Chart lines share a row, the pages have the last */
+  .olab-fs-top .olab-acts-sp{flex-basis:100%}
+  .olab-fs-top .olab-chk{order:1}
+  .olab-fs-top .olab-tabs{order:2}
 }

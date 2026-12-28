@@ -11,7 +11,13 @@ const NOW_MS = NOW_S * 1000;
 const EXP_NEAR = 1798300000 + 30 * 86400; // aligned later with syntheticChain
 const approx = (a, b, tol, msg) => a.ok(Math.abs(a._val - b) <= tol, msg);
 
+import { strikeSlot } from "../js/optlab-rail.js";
 export default t => {
+  t.test("optlab: the Builder's price marker stands where the price is among the strikes, not on the nearest one", a => {
+    const k = [80, 85, 90, 100];
+    a.ok(Math.abs(strikeSlot(k, 87.7) - 1.54) < 1e-9, "87.70 is 54% of the way from 85 to 90"); a.eq(strikeSlot(k, 90), 2); a.eq(strikeSlot(k, 95), 2.5, "a wider step");
+    a.eq(strikeSlot(k, 70), 0); a.eq(strikeSlot(k, 80), 0); a.eq(strikeSlot(k, 140), 3); a.eq(strikeSlot([85], 90), 0); a.eq(strikeSlot(k, NaN), 0);
+  });
   t.test("optlab BSM: put-call parity, American floor, dividend yield, and T=0 intrinsic limits", a => {
     const S = 100, K = 100, T = 0.5, r = 0.05, q = 0.02, sigma = 0.25;
     const eu = { americanFloor: false };

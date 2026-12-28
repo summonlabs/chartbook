@@ -11,6 +11,7 @@
 - Encrypted access from a phone or another browser on the same network.
 - SEC statements and filings, company comparison, fair value, planning tools.
 - 1s and tick charts open full, with every indicator ready: their history is made from the 1-minute prices, the live trades and prices follow it, and the two charts share what either heard.
+- Options Lab: the Builder's price marker stands between the strikes, where the price is, and the phone's header and outlooks no longer drop one button to a row of its own.
 - The timeframe bar's buttons and their order are yours to choose (Settings > Chart).
 - `ChartBook.exe` shows its tray icon from the start, not only once its window is closed.
 - Opens on the last chart and prices at once.
