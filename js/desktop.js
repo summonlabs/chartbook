@@ -116,13 +116,21 @@ function initWindowMemory(fresh, placed = false){
    A server started by ChartBook.exe (--close-with-app) stops a few seconds after the last one
    closed; any other server only takes note. Called from main.js once the page is unlocked. */
 const WINDOW_ROUTE = "/api/window";
+let sayWindow = null, saidTheme = "";
+/** The app window's colours change now: ChartBook.exe paints its title bar and is told at once (the saved settings
+    reach it a second or more later). */
+export function sayWindowTheme(theme, scheme){
+  if(!sayWindow || !mode.inApp || saidTheme === theme + scheme) return;
+  saidTheme = theme + scheme;
+  sayWindow("theme", { theme, scheme });
+}
 export function initWindowPresence(){
   const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-  const say = state => {
+  const say = sayWindow = (state, more = null) => {
     try{
       fetch(WINDOW_ROUTE, { method: "POST", keepalive: true, cache: "no-store",
         headers: { ...STORE_HEADERS, "Content-Type": "application/json" },
-        body: JSON.stringify({ id, state }) }).catch(() => {});
+        body: JSON.stringify({ id, state, ...more }) }).catch(() => {});
     }catch{}
   };
   say("open");

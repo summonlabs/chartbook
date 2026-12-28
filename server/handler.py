@@ -27,7 +27,7 @@ from .guards import (APP_CSP, DATA_CSP, FRAME_OPTIONS, canonical_url, classify_h
                      static_path_allowed, wants_move_page, yahoo_path_allowed)
 from .store_routes import body_limit, is_store_path
 from .desktop import MAX_BODY as DESKTOP_MAX_BODY, is_desktop_path
-from .storage import read_json_file
+from .storage import atomic_write, read_json_file
 from .offline import OFFLINE_PATH, offline_csp
 
 JSON_CT = "application/json; charset=utf-8"
@@ -417,7 +417,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def window_request_route(self):
         """Each app window says {"id": "...", "state": "open"} when it loads and "close" when it goes
         away. Started with --close-with-app, the server stops WINDOW_GRACE_S after the last window
-        closed (a reload reopens within it). The same guard as POST /api/shutdown."""
+        closed (a reload reopens within it). "theme" (with theme and scheme) tells ChartBook.exe the
+        colours the window has from now on. The same guard as POST /api/shutdown."""
         parts = urllib.parse.urlsplit(self.path)
         no_store = {"Cache-Control": "no-store"}
         if not state_change_allowed(self.headers, self.port):
@@ -434,13 +435,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         try:
             msg = json.loads(body.decode("utf-8"))
             wid, state = msg["id"], msg["state"]
-            if not (isinstance(wid, str) and 0 < len(wid) <= 64 and state in ("open", "close")):
+            if not (isinstance(wid, str) and 0 < len(wid) <= 64 and state in ("open", "close", "theme")):
                 raise ValueError
+            if state == "theme":
+                look = f"{msg['theme']} {msg['scheme']}"
+                if not re.fullmatch(r"[a-z-]{1,40} [a-z-]{1,40}", look):
+                    raise ValueError
         except (ValueError, KeyError, TypeError, UnicodeDecodeError):
             return self.send_bytes(400, b'{"error": "bad_request", "detail": "send {id, state: open|close}"}',
                                    JSON_CT, no_store)
         seen = getattr(self.server, "window_seen", None)
-        if seen is not None:
+        if state == "theme":
+            folder = getattr(getattr(self.app, "store", None), "dir", None)
+            if folder:
+                try:
+                    atomic_write(os.path.join(folder, "theme.txt"), look.encode("ascii"))     # ChartBook.exe watches it
+                except OSError:
+                    pass                # it reads the saved settings a moment later
+        elif seen is not None:
             seen(wid, state)
         out = {"ok": True, "closeWithApp": bool(getattr(self.server, "close_with_app", False))}
         self.send_bytes(200, json.dumps(out).encode("utf-8"), JSON_CT, no_store)

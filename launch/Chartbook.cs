@@ -65,6 +65,13 @@ static class ChartbookLauncher
         overlay = new TitleOverlay();
         overlay.RefreshPrefs(dataFile);
         LoadThemeIcons(overlay.Theme);
+        overlay.WatchTheme(Path.Combine(data, "theme.txt"), () =>
+        {
+            if (hwnd == IntPtr.Zero || !shown) return;
+            SyncOverlay();
+            overlay.Update();       // painted now
+            SetIcons();
+        });
 
         // heard from its first moment: the window is there some 50 ms before it is shown
         hook = OnWindowEvent;
@@ -545,7 +552,7 @@ static class ChartbookLauncher
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) pointer.Dispose();
+            if (disposing) { pointer.Dispose(); if (watcher != null) watcher.Dispose(); }
             if (disposing && cachedFont != null) { cachedFont.Dispose(); cachedFont = null; }
             base.Dispose(disposing);
         }
@@ -572,7 +579,7 @@ static class ChartbookLauncher
         {
             if (string.IsNullOrEmpty(path)) return;
             var now = DateTime.UtcNow;
-            if ((now - lastPrefsCheck).TotalMilliseconds < 250.0) return;
+            if (now < toldUntil || (now - lastPrefsCheck).TotalMilliseconds < 250.0) return;
             lastPrefsCheck = now;
             bool changed = false;
             try
@@ -591,18 +598,57 @@ static class ChartbookLauncher
                     if (pm.Success && pm.Groups[1].Value != "inherit") nextTheme = pm.Groups[1].Value;
                 }
                 nextTheme = NormTheme(nextTheme);
-                if (nextTheme != theme)
-                {
-                    theme = nextTheme;
-                    changed = true;
-                }
+                if (nextTheme != theme) { theme = nextTheme; changed = true; }
                 var sm = Regex.Match(json, "\"scheme\"\\s*:\\s*\"([a-z\\-]+)\"");
                 if (sm.Success) scheme = sm.Groups[1].Value;
             }
             catch { }
-            if (!changed) return;
+            if (changed) ThemeChanged();
+        }
+        void ThemeChanged()
+        {
             if (captionHwnd != IntPtr.Zero) ApplyCaptionTheme(captionHwnd, theme);
             LoadThemeIcons(theme);
+        }
+
+        /// The page says the colours it has from now on (js/desktop.js sayWindowTheme): the server writes them to theme.txt,
+        /// and Windows wakes this program as it does. The settings, saved a second or more later, may still be the ones
+        /// before when they are next read: they are left alone for that long.
+        public void WatchTheme(string file, Action repaint)
+        {
+            try
+            {
+                IntPtr h = Handle;              // the watcher's events come to this window's thread
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                watcher = new FileSystemWatcher(Path.GetDirectoryName(file), Path.GetFileName(file)) { SynchronizingObject = this };
+                FileSystemEventHandler heard = (o, e) => { if (HearTheme(file)) repaint(); };
+                watcher.Created += heard;
+                watcher.Changed += heard;
+                watcher.Renamed += (o, e) => heard(o, e);
+                watcher.EnableRaisingEvents = true;
+            }
+            catch { }                           // the saved settings are still read
+        }
+        FileSystemWatcher watcher;
+        DateTime toldUntil = DateTime.MinValue;
+        bool HearTheme(string file)
+        {
+            string text;
+            try
+            {
+                using (var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var r = new StreamReader(f)) text = r.ReadToEnd();
+            }
+            catch { return false; }
+            var m = Regex.Match(text, "^([a-z\\-]+) ([a-z\\-]+)$");
+            if (!m.Success) return false;
+            toldUntil = DateTime.UtcNow.AddSeconds(5);
+            string next = NormTheme(m.Groups[1].Value);
+            bool same = next == theme;
+            if (same && scheme == m.Groups[2].Value) return false;
+            theme = next; scheme = m.Groups[2].Value;
+            if (!same) ThemeChanged();
+            return true;
         }
 
         static Color AccentFor(string glyph, string th, string sch, bool darkBg)

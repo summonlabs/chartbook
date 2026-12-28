@@ -10,7 +10,7 @@
 - Opens on the last chart and prices at once.
 - Creating a desktop shortcut works again on a PC with a leftover LIB setting.
 - The desktop program is now `ChartBook.exe`.
-- The whole title bar takes the theme's colour, over the black one Edge draws.
+- The whole title bar takes the theme's colour, over the black one Edge draws, and changes with it at once.
 - Phone: whole market chips with a snapping swipe, more room for the chart, indicator buttons on a tap, and price labels that never overlap.
 
 ## 2.1.0 · Release candidate

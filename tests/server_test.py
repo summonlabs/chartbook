@@ -3694,6 +3694,18 @@ class LiveWindowPresence(unittest.TestCase):
         finally:
             httpd.shutdown(); httpd.server_close()
 
+    def test_the_window_s_colours_are_handed_to_the_launcher(self):
+        httpd = start_app_server(ROOT, self.base)
+        port = httpd.server_address[1]
+        ask = lambda **msg: LiveShutdown.req(port, "POST", "/api/window", {"X-ChartDesk": "1"}, body=json.dumps({"id": "a", "state": "theme", **msg}).encode())[0].status
+        try:
+            self.assertEqual(ask(theme="amethyst-night", scheme="green-red"), 200)
+            self.assertEqual([ask(theme="../x", scheme="mono"), ask(theme="light"), ask(theme=1, scheme="mono\n")], [400] * 3)
+            with open(os.path.join(httpd.app.store.dir, "theme.txt"), encoding="ascii") as f:
+                self.assertEqual(f.read(), "amethyst-night green-red")
+        finally:
+            httpd.shutdown(); httpd.server_close()
+
     def test_stops_after_the_last_window_and_a_reload_keeps_it(self):
         httpd = start_app_server(ROOT, self.base)
         httpd.close_with_app = True

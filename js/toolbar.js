@@ -52,6 +52,7 @@ import { THEMES, SCHEMES, normTheme, normScheme, resolvePageTheme, normPageTheme
          applyViewThemeAttrs, PAGE_THEME_IDS, themeIconHref } from "./theme.js";
 import { menuMove, menuTypeahead, isTypeaheadKey } from "./menu-nav.js";
 import { setTip } from "./tooltip.js";
+import { sayWindowTheme } from "./desktop.js";          // local: the app window's title bar
 import { MENU_TIPS } from "./events.js";             // item 16: the marker toggles' tooltips
 import { MEDIA } from "./responsive.js";
 import { TYPES, typeById } from "./chart-types.js";     // item 38
@@ -809,6 +810,7 @@ export function setThemeAttrs(el = document.documentElement){
     visible range is untouched. Item 42: the theme and the up/down scheme together; the UI follows
     through the CSS tokens, the charts read the same tokens (theme.js chartPalette). */
 export function applyTheme(){
+  sayWindowTheme(resolvePageTheme("chart", state), normScheme(state.scheme));      // first: the title bar changes with the page
   setThemeAttrs();
   persist("theme");          // a no-op when the theme came from the saved data (sync.js commit)
   forEachChart(c => c.view.applyTheme());
