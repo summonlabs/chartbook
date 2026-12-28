@@ -8,6 +8,7 @@
 #   and issues a 6-digit OTP (120 s TTL) that the user enters on the PC to admit the device.
 # - Host-only dangerous routes (/api/shutdown, /api/desktop-shortcut, /api/open-link, /api/window,
 #   /api/lan/*) are strictly forbidden over LAN even for paired devices.
+import base64
 import ctypes
 import functools
 import hashlib
@@ -109,11 +110,43 @@ def _is_windows_admin():
         return False
 
 
-def _run_as_admin(program, args):
+def _ps_encoded(script):
+    """`script` for powershell.exe -EncodedCommand: no quoting to go wrong on the way there."""
+    return base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+
+
+def _run_as_admin(program, args, wait_ms=15000):
+    """Ask Windows (UAC) to run `program` elevated and wait up to `wait_ms` for it to end.
+    False when it was not started: the user said No, or this is not Windows."""
     try:
-        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(program), str(args), None, 0)
-        return int(rc) > 32
-    except (AttributeError, OSError):
+        from ctypes import wintypes
+
+        class ShellExecuteInfo(ctypes.Structure):          # SHELLEXECUTEINFOW
+            _fields_ = [
+                ("cbSize", wintypes.DWORD), ("fMask", wintypes.ULONG), ("hwnd", wintypes.HWND),
+                ("lpVerb", wintypes.LPCWSTR), ("lpFile", wintypes.LPCWSTR), ("lpParameters", wintypes.LPCWSTR),
+                ("lpDirectory", wintypes.LPCWSTR), ("nShow", ctypes.c_int), ("hInstApp", wintypes.HINSTANCE),
+                ("lpIDList", ctypes.c_void_p), ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY),
+                ("dwHotKey", wintypes.DWORD), ("hIcon", wintypes.HANDLE), ("hProcess", wintypes.HANDLE),
+            ]
+
+        run = ctypes.WinDLL("shell32", use_last_error=True).ShellExecuteExW
+        run.restype, run.argtypes = wintypes.BOOL, (ctypes.POINTER(ShellExecuteInfo),)
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        wait, close = k32.WaitForSingleObject, k32.CloseHandle
+        wait.restype, wait.argtypes = wintypes.DWORD, (wintypes.HANDLE, wintypes.DWORD)
+        close.restype, close.argtypes = wintypes.BOOL, (wintypes.HANDLE,)
+        info = ShellExecuteInfo(cbSize=ctypes.sizeof(ShellExecuteInfo), fMask=0x40,      # SEE_MASK_NOCLOSEPROCESS
+                                lpVerb="runas", lpFile=str(program), lpParameters=str(args), nShow=0)
+        if not run(ctypes.byref(info)):
+            return False
+        if info.hProcess:
+            try:
+                wait(info.hProcess, int(wait_ms))
+            finally:
+                close(info.hProcess)
+        return True
+    except (ImportError, AttributeError, OSError):
         return False
 
 
@@ -144,6 +177,17 @@ def _plain_path(path):
 def _fw_exe():
     path = (_process_image() if os.name == "nt" else None) or os.path.abspath(sys.executable)
     return _plain_path(path).replace("'", "''")
+
+
+def _fw_sibling_exes(exe):
+    """[exe], and on Windows its sibling in the same folder when it is there (python.exe and
+    pythonw.exe: Chartbook runs under either). Quoted for PowerShell as _fw_exe() gives them."""
+    if os.name != "nt":
+        return [exe]
+    folder, name = os.path.split(_plain_path(exe.replace("''", "'")))
+    other = {"python.exe": "pythonw.exe", "pythonw.exe": "python.exe"}.get(name.lower())
+    path = os.path.join(folder, other) if other else ""
+    return [exe, path.replace("'", "''")] if path and os.path.isfile(path) else [exe]
 
 
 def _fw_rules_ps(exe):
@@ -182,14 +226,21 @@ def _fw_look(exe, ip, port):
     return said(0), parts[1] if len(parts) > 1 else "Unknown", said(2)
 
 
-def _fw_open_ps(exe, port):
+def _fw_open_ps(exe, port, extras=None):
+    """Lets phones in to `exe` and to `extras` (default: its sibling, _fw_sibling_exes)."""
     lo, hi = int(port), int(port) + PORT_TRIES - 1
-    return (
-        f"{_fw_rules_ps(exe)} | Where-Object Action -eq 'Block' | Disable-NetFirewallRule; "
-        "Remove-NetFirewallRule -DisplayName 'Chartbook phone page','Chartbook LAN','ChartDesk LAN' -ErrorAction SilentlyContinue; "
-        "New-NetFirewallRule -DisplayName 'Chartbook phone page' -Direction Inbound -Action Allow "
-        f"-Protocol TCP -LocalPort {lo}-{hi} -RemoteAddress LocalSubnet -Profile Private -Program '{exe}'"
-    )
+    exes = _fw_sibling_exes(exe) if extras is None else [exe, *extras]
+    return "; ".join([
+        *(f"{_fw_rules_ps(e)} | Where-Object Action -eq 'Block' | Disable-NetFirewallRule" for e in exes),
+        "Remove-NetFirewallRule -DisplayName 'Chartbook phone page','Chartbook LAN','ChartDesk LAN' -ErrorAction SilentlyContinue",
+        *("New-NetFirewallRule -DisplayName 'Chartbook phone page' -Direction Inbound -Action Allow "
+          f"-Protocol TCP -LocalPort {lo}-{hi} -RemoteAddress LocalSubnet -Profile Private -Program '{e}'" for e in exes),
+    ])
+
+
+def _fw_failed(e):
+    """What to show for `e`: a timeout's own text is the whole PowerShell script."""
+    return "Windows Firewall did not answer in time." if isinstance(e, subprocess.TimeoutExpired) else str(e)
 
 
 def home_address():
@@ -251,7 +302,7 @@ def check_windows_firewall(ip, port):
             detail = f"Windows Firewall has not allowed phones on port {port} yet."
         return {"supported": True, "allowed": allowed, "network": net, "detail": detail}
     except (OSError, subprocess.SubprocessError) as e:
-        return {"supported": True, "allowed": False, "network": "Unknown", "detail": str(e)}
+        return {"supported": True, "allowed": False, "network": "Unknown", "detail": _fw_failed(e)}
 
 
 def allow_windows_firewall(ip, port):
@@ -277,14 +328,15 @@ def allow_windows_firewall(ip, port):
         if not ready:
             open_cmd = _fw_open_ps(exe, port)
             if _is_windows_admin():
-                _ps(open_cmd, timeout=10)
-            elif not _run_as_admin("powershell.exe", f'-NoProfile -WindowStyle Hidden -Command "{open_cmd}"'):
+                _ps(open_cmd, timeout=15)
+            elif not _run_as_admin("powershell.exe",
+                                   f"-NoProfile -WindowStyle Hidden -EncodedCommand {_ps_encoded(open_cmd)}"):
                 return {
                     "ok": False,
                     "error": "Windows was told not to let phones in. Turn this off and on to be asked again.",
                     "firewall": check_windows_firewall(ip, port),
                 }
-            for _ in range(8):
+            for _ in range(12):
                 ready, allowed, net = look()
                 if ready:
                     break
@@ -292,11 +344,11 @@ def allow_windows_firewall(ip, port):
             if not ready:
                 return {
                     "ok": False,
-                    "error": "Windows Firewall still keeps phones out. If your company or another security program manages it, allow Chartbook there.",
+                    "error": "Windows Firewall still keeps phones out. If your company or another security program manages it, allow ChartBook there.",
                     "firewall": check_windows_firewall(ip, port),
                 }
     except (OSError, subprocess.SubprocessError) as e:
-        return {"ok": False, "error": f"Could not ask Windows about its firewall: {e}", "firewall": check_windows_firewall(ip, port)}
+        return {"ok": False, "error": f"Could not ask Windows about its firewall: {_fw_failed(e)}", "firewall": check_windows_firewall(ip, port)}
     if net == "Public":
         return {
             "ok": False,

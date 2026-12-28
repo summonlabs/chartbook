@@ -1379,6 +1379,21 @@ static class Check
             object top = a[1] == "-" ? null : (object)int.Parse(a[1]);
             Console.WriteLine(overlay.GetMethod("TitleHeight", All).Invoke(null, new object[] { top, int.Parse(a[2]), int.Parse(a[3]), 1.0 }));
         }
+        else if (a[0] == "caption")         // THEME...: its title bar's colour, its text's, and the first as a COLORREF
+        {
+            foreach (string th in a.Skip(1))
+            {
+                var bg = (System.Drawing.Color)overlay.GetMethod("ThemeCaptionBg", All).Invoke(null, new object[] { th });
+                var text = (System.Drawing.Color)overlay.GetMethod("ThemeCaptionText", All).Invoke(null, new object[] { th });
+                object cref = overlay.GetMethod("ToColorRef", All).Invoke(null, new object[] { bg });
+                Console.WriteLine("{0} #{1:x2}{2:x2}{3:x2} #{4:x2}{5:x2}{6:x2} {7:x6}", th, bg.R, bg.G, bg.B, text.R, text.G, text.B, cref);
+            }
+        }
+        else if (a[0] == "icon")            // FOLDER THEME...
+        {
+            foreach (string th in a.Skip(2))
+                Console.WriteLine(app.GetMethod("ThemeIconPath", All).Invoke(null, new object[] { a[1], th }));
+        }
         else                                // theme FILE: read while another program holds the file, then again
         {
             var o = (IDisposable)Activator.CreateInstance(overlay);
@@ -1442,6 +1457,27 @@ class ChartbookExe(unittest.TestCase):
         with open(f, "w", encoding="utf-8") as fh:
             json.dump({"settings": {"theme": "light"}}, fh)
         self.assertEqual(self.check("theme", f), "ember-gold|light")
+
+    def test_title_bar_colours_of_every_theme(self):
+        want = {"ember-gold": ("#140d05", "#e8ded4"), "bone-ink": ("#161511", "#dfd9ce"),
+                "midnight-blue": ("#071225", "#dce4f0"), "amethyst-night": ("#0e0919", "#e1daec"),
+                "lantern-green": ("#08130d", "#e7e5d8"), "light": ("#f8f8f6", "#17181c")}
+        want["walnut"], want["dark"] = want["ember-gold"], want["midnight-blue"]      # their names before
+        lines = [f"{th} {bg} {text} {bg[5:7]}{bg[3:5]}{bg[1:3]}" for th, (bg, text) in want.items()]
+        self.assertEqual(self.check("caption", *want).splitlines(), lines)
+
+    def test_icon_of_every_theme(self):
+        d = scratch_dir()
+        icons = os.path.join(d, "icons")
+        os.mkdir(icons)
+        usual = os.path.join(icons, "chartbook.ico")
+        themes = ["ember-gold", "walnut", "bone-ink", "midnight-blue", "dark", "amethyst-night", "lantern-green", "light"]
+        self.assertEqual(self.check("icon", d, *themes).splitlines(), [usual] * len(themes), "no icon of their own")
+        own = {th: os.path.join(icons, f"chartbook-{th}.ico") for th in ("bone-ink", "midnight-blue", "amethyst-night", "light")}
+        for f in (*own.values(), os.path.join(icons, "chartbook-ember-gold.ico")):       # none for lantern-green
+            _touch(f)
+        own["dark"] = own["midnight-blue"]
+        self.assertEqual(self.check("icon", d, *themes).splitlines(), [own.get(th, usual) for th in themes])
 
 
 class AppManifest(unittest.TestCase):

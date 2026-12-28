@@ -49,7 +49,7 @@ import { riskPrefsChanged } from "./risk.js";                                   
 import { DENSITIES, CHANGE_STYLES, normDensity, normChangeStyle } from "./watch-model.js";
 import { TR_INTRADAY_TIP, TR_INTRADAY_TOAST } from "./total-return.js";
 import { THEMES, SCHEMES, normTheme, normScheme, resolvePageTheme, normPageThemes, sidebarTabSlot, drawerSlot,
-         applyViewThemeAttrs, PAGE_THEME_IDS } from "./theme.js";
+         applyViewThemeAttrs, PAGE_THEME_IDS, themeIconHref } from "./theme.js";
 import { menuMove, menuTypeahead, isTypeaheadKey } from "./menu-nav.js";
 import { setTip } from "./tooltip.js";
 import { MENU_TIPS } from "./events.js";             // item 16: the marker toggles' tooltips
@@ -763,9 +763,19 @@ export function followThemeColor(){
   const sync = () => {
     const c = getComputedStyle(document.documentElement).getPropertyValue("--surface-1").trim();
     if(c && meta.content !== c) meta.content = c;
+    syncThemeIcons();
   };
   sync();
   new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-scheme"] });
+}
+const LOGO_IMGS = ".logo img, #errBox .err-head img, #stopDlg .err-head img, .chart-mark img";
+/** The favicon and the page's logos show the icon of the chart view's theme (written only on a change). The charts'
+    corner marks are chart.js's own (makeMark, applyTheme). */
+export function syncThemeIcons(){
+  const doc = globalThis.document, href = themeIconHref(resolvePageTheme("chart", state));
+  const put = (el, attr) => { if(el?.getAttribute && el.setAttribute && el.getAttribute(attr) !== href) el.setAttribute(attr, href); };
+  put(doc?.querySelector?.('link[rel="icon"]'), "href");
+  for(const img of doc?.querySelectorAll?.(LOGO_IMGS) || []) put(img, "src");
 }
 /** Apply per-view data-theme / data-scheme attributes onto scoped UI containers. */
 export function syncPageThemes(){
@@ -792,7 +802,7 @@ export function setThemeAttrs(el = document.documentElement){
   if(!el?.dataset) return;
   el.dataset.theme = resolvePageTheme("chart", state);
   el.dataset.scheme = normScheme(state.scheme);
-  if(el === globalThis.document?.documentElement) syncPageThemes();
+  if(el === globalThis.document?.documentElement){ syncPageThemes(); syncThemeIcons(); }
 }
 /** Item 48: the new palette is applied in place (applyOptions on every chart and series), then
     the watchlist sparklines and the drawing overlay are repainted. No fetch, no rebuild, and the

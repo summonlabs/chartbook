@@ -117,7 +117,7 @@ import { refUnit, refInterval, refServes, refReach, refBasis, PER_RANK } from ".
 import { timeIndex } from "./candles.js";
 import { trApplies, trBar, trBars, trFactor, hasAdjustment, alignLiveFactors } from "./total-return.js";
 import { extBands, updateBands, sameBands, bandRects } from "./extended.js";
-import { chartPalette, resolvePageTheme } from "./theme.js";
+import { chartPalette, resolvePageTheme, themeIconHref, DEFAULT_THEME } from "./theme.js";
 import { withAlpha } from "./color.js";
 import { convertsBars, wallAt, instantOf, crossLabel, tickLabel, dayTimeTick, sameWallDay, formatTickAxis } from "./timezone.js";
 import { normLook, gridLines, watermarkText, scaleMargins, candleLook } from "./prefs.js";
@@ -457,22 +457,28 @@ export function createOptions(lw, t, intraday, { fmt = null, look = normLook(nul
    lightweight-charts drew its TradingView logo. Final audit LOGO (2026-12-01): the mark is the owner's logo,
    icons/chartbook.svg (the dark rounded tile with its silver rim, the faceted silver "C", three white candles),
    shown through an <img>: the drawing's gradient ids stay inside the image's own document, so any number of charts
-   on a page (a 4-chart layout has 4 marks) never repeat an id, and every logo of the app is that one file. Its dark
-   tile is the same in every theme. MARK_SRC is resolved from this module's own URL (../icons/), so it holds on any
-   page that loads chart.js (the self-test page's frames too); the app's Content-Security-Policy allows it (img-src
-   'self'). Decorative: aria-hidden with an empty alt, no Tab stop, no pointer (app.css .cd-mark: a press there is
+   on a page (a 4-chart layout has 4 marks) never repeat an id. The other themes show the same drawing in their own
+   colours (markSrc: icons/chartbook-<theme>.svg; the view's applyTheme changes the image in place). MARK_SRC, the
+   default theme's, is resolved from this module's own URL (../icons/), as they are, so it
+   holds on any page that loads chart.js (the self-test page's frames too); the app's Content-Security-Policy allows
+   it (img-src 'self'). Decorative: aria-hidden with an empty alt, no Tab stop, no pointer (app.css .cd-mark: a press there is
    the chart's), class-based with no id. app.css places it 10 px from the plot's corner as the library placed its
    logo, above the time axis when that pane shows it (.on-axis). One per chart view, in the pane that owns it
    (updateMark). */
 export const MARK_SRC = new URL("../icons/chartbook.svg", import.meta.url).href;
 export const MARK_SIZE = 22;
-/** The mark's element, made in `doc`: <span class="cd-mark" aria-hidden="true"><img src=MARK_SRC alt=""></span>. */
+/** The mark's image for the chart view's theme. */
+function markSrc(){
+  const th = resolvePageTheme("chart", state);
+  return th === DEFAULT_THEME ? MARK_SRC : new URL("../" + themeIconHref(th), import.meta.url).href;
+}
+/** The mark's element, made in `doc`: <span class="cd-mark" aria-hidden="true"><img src=markSrc() alt=""></span>. */
 export function makeMark(doc){
   const m = doc.createElement("span");
   m.className = "cd-mark";
   m.setAttribute("aria-hidden", "true");
   const img = doc.createElement("img");
-  img.setAttribute("src", MARK_SRC);
+  img.setAttribute("src", markSrc());
   img.setAttribute("alt", "");
   img.setAttribute("width", String(MARK_SIZE));
   img.setAttribute("height", String(MARK_SIZE));
@@ -3650,6 +3656,8 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     const t = palette();
     themeShown = t;
     if(!main) return;
+    const markImg = mark?.firstChild, src = markSrc();   // the corner mark in the theme's colours
+    if(markImg && markImg.getAttribute("src") !== src) markImg.setAttribute("src", src);
     const o = themeOptions(t);
     applyWatermark();                                    // item 47: its colour (before: the theme's options stay the last applied)
     main.chart.applyOptions(o);                          // item 41 part 2: one chart (its pane separators too)

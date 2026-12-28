@@ -6,7 +6,7 @@ launch/README.txt text eol=crlf
 offline.html text eol=lf
 sw.js text eol=lf
 *.js text eol=lf
-icons/chartbook.svg text eol=lf
+icons/*.svg text eol=lf
 *.png binary
 *.ico binary
 *.icns binary

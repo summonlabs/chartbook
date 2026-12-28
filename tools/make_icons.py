@@ -3,6 +3,9 @@
     python tools/make_icons.py            write the files
     python tools/make_icons.py --check    exit 1 when one of them is not what the drawing gives
 
+icons/chartbook.svg is the default theme's icon. Every other theme gets the same drawing in its own colours
+(THEME_ICON_PALETTES): icons/chartbook-<theme>.svg and .ico.
+
 The drawing uses a small part of SVG: rects (rx), convex polygons, groups that hand on a fill, linear
 gradients in the shape's own box, and strokes of rects. Anything else is refused (ValueError) rather than drawn
 wrong. Coverage is by exact area, so an edge is as smooth as it can be at every size.
@@ -20,6 +23,54 @@ ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 256)
 ICNS = ((b"ic11", 32), (b"ic12", 64), (b"ic07", 128), (b"ic13", 256), (b"ic08", 256), (b"ic14", 512), (b"ic09", 512), (b"ic10", 1024))
 NS = "{http://www.w3.org/2000/svg}"
 RECT_ATTRS = {"x", "y", "width", "height", "rx", "fill", "stroke", "stroke-width", "stroke-opacity"}
+
+# The non-default themes' icon colours, matched to css/tokens.css: a gradient's stops in order, the inner hairline's
+# stroke, the ledger lines' fill.
+THEME_ICON_PALETTES = {
+    "bone-ink": {
+        "cbBg": ("#29261f", "#161511", "#0d0c09"), "cbRim": ("#dfd4c2", "#a89a84", "#544d42"), "hairline": "#d0c2ab",
+        "cbSpine": ("#c4b59d", "#7a7060"), "cbPageL": ("#f0ebe2", "#cbc3b5"), "cbPageR": ("#dcd5c8", "#f7f3ec"),
+        "ledger": "#7d7568", "cbCandle": ("#e2d6c3", "#b8a890")},
+    "midnight-blue": {
+        "cbBg": ("#142747", "#071225", "#030814"), "cbRim": ("#9bc9f5", "#5c8ec2", "#244269"), "hairline": "#8fc0f0",
+        "cbSpine": ("#7aaee0", "#3a6394"), "cbPageL": ("#e8f0fa", "#bccbdd"), "cbPageR": ("#d2dfef", "#f3f8ff"),
+        "ledger": "#5f7591", "cbCandle": ("#96c6f5", "#5b90c7")},
+    "amethyst-night": {
+        "cbBg": ("#261937", "#0e0919", "#06030c"), "cbRim": ("#cbb6f2", "#8d6fc2", "#422d69"), "hairline": "#c4b0ea",
+        "cbSpine": ("#a88cd9", "#5e458c"), "cbPageL": ("#efeaf8", "#c8bddb"), "cbPageR": ("#ddd4ee", "#f7f4fc"),
+        "ledger": "#766691", "cbCandle": ("#c8b2f0", "#9474ca")},
+    "lantern-green": {
+        "cbBg": ("#173322", "#08130d", "#030805"), "cbRim": ("#b6e0c2", "#76a885", "#2e543c"), "hairline": "#a4d3b1",
+        "cbSpine": ("#8ebd9b", "#497558"), "cbPageL": ("#edf3eb", "#c3d1c5"), "cbPageR": ("#d8e4da", "#f6faf5"),
+        "ledger": "#627a6a", "cbCandle": ("#a9d9b7", "#75ab86")},
+    "light": {
+        "cbBg": ("#ffffff", "#f2f4fa", "#e2e7f4"), "cbRim": ("#4f7dff", "#2962ff", "#173eb5"), "hairline": "#2962ff",
+        "cbSpine": ("#3a6cf5", "#1b46bf"), "cbPageL": ("#ffffff", "#dce2f0"), "cbPageR": ("#e8edf7", "#ffffff"),
+        "ledger": "#6b758c", "cbCandle": ("#3b73ff", "#1e53e5")},
+}
+GRADIENTS = ("cbBg", "cbRim", "cbSpine", "cbPageL", "cbPageR", "cbCandle")
+
+
+# ---- a theme's colours ----
+def _recolour(text, pattern, colours, what):
+    """`text` with the #rrggbb after each match of `pattern` replaced by `colours` in order (ValueError unless as many)."""
+    left = list(colours)
+    out, n = re.subn(f"({pattern})#[0-9a-fA-F]{{6}}", lambda m: m.group(1) + (left.pop(0) if left else ""), text)
+    if n != len(colours):
+        raise ValueError(f"{what}: {n} colours in the drawing, {len(colours)} in the palette")
+    return out
+
+
+def render_theme_svg(base_svg_text, palette):
+    """The drawing in a theme's colours: the same text but for its colours, with LF line ends."""
+    text = base_svg_text.replace("\r\n", "\n").replace("\r", "\n")
+    for gid in GRADIENTS:
+        m = re.search(rf'<linearGradient id="{gid}".*?</linearGradient>', text, re.S)
+        if not m:
+            raise ValueError(f"no gradient {gid}")
+        text = text[:m.start()] + _recolour(m.group(0), 'stop-color="', palette[gid], gid) + text[m.end():]
+    text = _recolour(text, ' stroke="', (palette["hairline"],), "hairline")
+    return _recolour(text, '<g fill="', (palette["ledger"],), "ledger")
 
 
 # ---- reading the drawing ----
@@ -285,24 +336,36 @@ def bmp_entry(size, rgba):
     return struct.pack("<IiiHHIIiiII", 40, size, size * 2, 1, 32, 0, 0, 0, 0, 0, 0) + bytes(pixels) + bytes(mask)
 
 
-def build():
-    """{path from the project's folder: bytes} of every icon file."""
-    with open(SVG, encoding="utf-8", newline="") as f:
-        view, ops = parse_svg(f.read())
-    px = {s: render(s, view, ops) for s in sorted({*ICO_SIZES, 128, 192, 512, 1024})}
-    pngs = {s: png(s, px[s]) for s in (32, 64, 128, 192, 256, 512, 1024)}
+def ico_file(px):
+    """The .ico of the ICO_SIZES images in `px` ({size: RGBA bytes}): BMP entries, PNG from 256 px up."""
     ico, blobs, at = struct.pack("<HHH", 0, 1, len(ICO_SIZES)), [], 6 + 16 * len(ICO_SIZES)
     for s in ICO_SIZES:
-        blob = pngs[s] if s >= 256 else bmp_entry(s, px[s])
+        blob = png(s, px[s]) if s >= 256 else bmp_entry(s, px[s])
         ico += struct.pack("<BBBBHHII", s % 256, s % 256, 0, 0, 1, 32, len(blob), at)
         blobs.append(blob)
         at += len(blob)
+    return ico + b"".join(blobs)
+
+
+def build():
+    """{path from the project's folder: bytes} of every icon file."""
+    with open(SVG, encoding="utf-8", newline="") as f:
+        base = f.read()
+    view, ops = parse_svg(base)
+    px = {s: render(s, view, ops) for s in sorted({*ICO_SIZES, 128, 192, 512, 1024})}
+    pngs = {s: png(s, px[s]) for s in (32, 64, 128, 192, 256, 512, 1024)}
     entries = [(kind, pngs[s]) for kind, s in ICNS]
     toc = b"".join(kind + struct.pack(">I", len(b) + 8) for kind, b in entries)
     body = b"TOC " + struct.pack(">I", len(toc) + 8) + toc + b"".join(k + struct.pack(">I", len(b) + 8) + b for k, b in entries)
-    return {"icons/chartbook-192.png": pngs[192], "icons/chartbook-512.png": pngs[512],
-            "icons/chartbook.ico": ico + b"".join(blobs), "icons/chartbook.icns": b"icns" + struct.pack(">I", len(body) + 8) + body,
-            "images/logo.png": pngs[256]}
+    out = {"icons/chartbook-192.png": pngs[192], "icons/chartbook-512.png": pngs[512],
+           "icons/chartbook.ico": ico_file(px), "icons/chartbook.icns": b"icns" + struct.pack(">I", len(body) + 8) + body,
+           "images/logo.png": pngs[256]}
+    for theme, palette in THEME_ICON_PALETTES.items():
+        text = render_theme_svg(base, palette)
+        view, ops = parse_svg(text)
+        out[f"icons/chartbook-{theme}.svg"] = text.encode("utf-8")
+        out[f"icons/chartbook-{theme}.ico"] = ico_file({s: render(s, view, ops) for s in ICO_SIZES})
+    return out
 
 
 def main(argv=None):

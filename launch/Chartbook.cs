@@ -46,10 +46,6 @@ static class ChartbookLauncher
         try { SetCurrentProcessExplicitAppUserModelID(AppId); } catch { }
 
         exe = Process.GetCurrentProcess().MainModule.FileName;
-        string ico = Path.Combine(here, "icons", "chartbook.ico");
-        big = LoadImage(IntPtr.Zero, ico, 1 /*IMAGE_ICON*/, 256, 256, 0x10 /*LR_LOADFROMFILE*/);
-        small = LoadImage(IntPtr.Zero, ico, 1, 16, 16, 0x10);
-
         string data = Path.Combine(here, "userdata");
         bool attach = false;
         var fwd = ReadArgs(args, ref data, ref attach);
@@ -65,12 +61,16 @@ static class ChartbookLauncher
             if (EventWaitHandle.TryOpenExisting(openName, out there)) { there.Set(); there.Dispose(); return 0; }
         }
 
+        // the theme is known before any window is: its first frame has the right icon and title bar
+        overlay = new TitleOverlay();
+        overlay.RefreshPrefs(dataFile);
+        LoadThemeIcons(overlay.Theme);
+
         // heard from its first moment: the window is there some 50 ms before it is shown
         hook = OnWindowEvent;
         foreach (uint e in new uint[] { EVENT_FOREGROUND, EVENT_MOVESIZESTART, EVENT_MOVESIZEEND, EVENT_MIN_START, EVENT_MIN_END, EVENT_SHOW, EVENT_HIDE, EVENT_LOCATION, EVENT_NAME })
             SetWinEventHook(e, e, IntPtr.Zero, hook, 0, 0, 0x0002 /*WINEVENT_SKIPOWNPROCESS*/);
 
-        overlay = new TitleOverlay();
         if (attach)
         {
             hwnd = ChartbookWindows().FirstOrDefault();
@@ -175,7 +175,7 @@ static class ChartbookLauncher
     }
     static void EnterTray()
     {
-        if (overlay != null) overlay.HideOverlay();
+        if (overlay != null) { overlay.HideOverlay(); overlay.Detach(); }
         hwnd = IntPtr.Zero; opening = false; looks = 0;
         bool first = tray == null;
         if (first)
@@ -187,7 +187,7 @@ static class ChartbookLauncher
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Quit", null, (o, e) => { Launcher("--stop"); Application.Exit(); });
             tray = new NotifyIcon { Text = "ChartBook", ContextMenuStrip = menu,
-                                    Icon = new System.Drawing.Icon(Path.Combine(here, "icons", "chartbook.ico"), SystemInformation.SmallIconSize) };
+                                    Icon = new System.Drawing.Icon(ThemeIconPath(here, iconTheme), SystemInformation.SmallIconSize) };
             tray.DoubleClick += (o, e) => Reopen();
         }
         tray.Visible = true;
@@ -202,7 +202,7 @@ static class ChartbookLauncher
     }
 
     static HashSet<IntPtr> before;
-    static string exe, placeFile, titleFile;
+    static string exe, placeFile, titleFile, iconTheme;     // iconTheme: the theme `big` and `small` were loaded for
     static IntPtr big, small, hwnd = IntPtr.Zero;
     static DateTime deadline;
     static Place saved, last;
@@ -224,8 +224,7 @@ static class ChartbookLauncher
         {
             if (ev == EVENT_MOVESIZESTART)
             {
-                moving = true;
-                if (overlay != null) overlay.HideOverlay();
+                moving = true;      // the overlay stays and follows the window (MoveFast)
                 return;
             }
             if (ev == EVENT_MOVESIZEEND)
@@ -240,7 +239,11 @@ static class ChartbookLauncher
                 if (overlay != null) overlay.HideOverlay();
                 return;
             }
-            if (moving) return;
+            if (moving)
+            {
+                if (ev == EVENT_LOCATION && overlay != null) overlay.MoveFast(hwnd);
+                return;
+            }
             if (shown) SyncOverlay();
             if (!opening) return;
         }
@@ -259,6 +262,7 @@ static class ChartbookLauncher
             hwnd = h;
             if (saved != null) saved.Move(h);       // first: the browser answers once the window is up, a blink later
             Tag(h, exe);
+            overlay.Attach(h, dataFile);            // still hidden: its title bar never shows another colour
             SetIcons();
             overlay.Seed(true);
             up |= IsWindowVisible(h);               // named after it was shown: no EVENT_SHOW is left to wait for
@@ -276,7 +280,7 @@ static class ChartbookLauncher
     {
         if (hwnd == IntPtr.Zero && !opening)
         {
-            if (overlay != null) overlay.HideOverlay();
+            if (overlay != null) { overlay.HideOverlay(); overlay.RefreshPrefs(dataFile); }     // a browser tab can change the theme
             if (asked != null && asked.WaitOne(0)) { Reopen(); return; }
             if (++looks % 25 == 0 && !ServerUp()) Application.Exit();       // stopped from a browser tab
             return;
@@ -308,6 +312,7 @@ static class ChartbookLauncher
                 if (overlay != null) overlay.InvalidateGeometry();
                 SyncOverlay();
             }
+            else if (overlay != null && overlay.DpiChanged(hwnd)) SyncOverlay();        // dragged to a monitor of another scale
             return;
         }
         SyncOverlay();
@@ -319,14 +324,14 @@ static class ChartbookLauncher
     sealed class TitleOverlay : Form
     {
         static readonly Regex TitleRe = new Regex(@"^(.*?)([▲▼■](?:\s*[+\-]?\d+(?:\.\d+)?%)?)(.*)$", RegexOptions.Compiled);
-        static readonly Color DarkTextActive = Color.White;
-        static readonly Color DarkTextInactive = Color.FromArgb(0xA8, 0xAD, 0xB8);
-        static readonly Color LightTextActive = Color.FromArgb(0x17, 0x18, 0x1C);
-        static readonly Color LightTextInactive = Color.FromArgb(0x6B, 0x72, 0x80);
+        static readonly Color LightTextActive = ThemeCaptionText("light");
 
         IntPtr ownerHwnd = IntPtr.Zero;
         bool visibleNow = false;
         int lastX, lastY, lastW, lastH;
+        int lastLeftPad, lastRightPad, lastTopInset;        // from the window's frame to the overlay, for MoveFast
+        IntPtr captionHwnd = IntPtr.Zero;   // the window ApplyCaptionTheme coloured
+        bool captionActive, dwmColored;     // dwmColored: Windows 11 draws the title bar in the theme's colour
         IntPtr pageHwnd = IntPtr.Zero;      // the browser's page inside the window: its top is the title bar's bottom
         string lastTitle = "", prefix = "", accent = "", suffix = "";
         string theme = "ember-gold", scheme = "green-red";
@@ -340,7 +345,93 @@ static class ChartbookLauncher
         Font cachedFont;
         uint fontDpi = 0;
 
+        public string Theme { get { return theme; } }
+
         public void InvalidateGeometry() { pageHwnd = IntPtr.Zero; }
+
+        // ---- the title bar's own colours: --surface-1 and --text of css/tokens.css
+        static Color ThemeCaptionBg(string th)
+        {
+            switch (NormTheme(th))
+            {
+                case "bone-ink": return Color.FromArgb(0x16, 0x15, 0x11);
+                case "midnight-blue": return Color.FromArgb(0x07, 0x12, 0x25);
+                case "amethyst-night": return Color.FromArgb(0x0E, 0x09, 0x19);
+                case "lantern-green": return Color.FromArgb(0x08, 0x13, 0x0D);
+                case "light": return Color.FromArgb(0xF8, 0xF8, 0xF6);
+                default: return Color.FromArgb(0x14, 0x0D, 0x05);
+            }
+        }
+        static Color ThemeCaptionText(string th)
+        {
+            switch (NormTheme(th))
+            {
+                case "bone-ink": return Color.FromArgb(0xDF, 0xD9, 0xCE);
+                case "midnight-blue": return Color.FromArgb(0xDC, 0xE4, 0xF0);
+                case "amethyst-night": return Color.FromArgb(0xE1, 0xDA, 0xEC);
+                case "lantern-green": return Color.FromArgb(0xE7, 0xE5, 0xD8);
+                case "light": return Color.FromArgb(0x17, 0x18, 0x1C);
+                default: return Color.FromArgb(0xE8, 0xDE, 0xD4);
+            }
+        }
+        static int ToColorRef(Color c) { return c.R | (c.G << 8) | (c.B << 16); }
+
+        /// The title's text colour: the theme's, or in an inactive window that at 65 % over the title bar. A sampled
+        /// title bar (Windows 10) can be light in a dark theme and the reverse: then a theme that is readable there.
+        static Color TextFor(string th, bool darkBg, bool active)
+        {
+            if (!darkBg) th = "light";
+            else if (th == "light") th = "ember-gold";
+            Color t = ThemeCaptionText(th), b = ThemeCaptionBg(th);
+            if (active) return t;
+            return Color.FromArgb((t.R * 65 + b.R * 35) / 100, (t.G * 65 + b.G * 35) / 100, (t.B * 65 + b.B * 35) / 100);
+        }
+
+        /// Have Windows draw the title bar of `target` in the theme's colours. True when it does (Windows 11).
+        static bool ApplyCaptionTheme(IntPtr target, string th)
+        {
+            try
+            {
+                int dark = NormTheme(th) == "light" ? 0 : 1, bg = ToColorRef(ThemeCaptionBg(th)), text = ToColorRef(ThemeCaptionText(th));
+                DwmSetWindowAttribute(target, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, ref dark, 4);
+                bool colored = DwmSetWindowAttribute(target, 35 /*DWMWA_CAPTION_COLOR*/, ref bg, 4) == 0;
+                DwmSetWindowAttribute(target, 36 /*DWMWA_TEXT_COLOR*/, ref text, 4);
+                return colored;
+            }
+            catch { return false; }
+        }
+
+        /// The theme's title bar for `target`: when it is new here, and again as it is activated or deactivated, should
+        /// the browser have set its own meanwhile. A changed theme is applied by RefreshPrefs.
+        public void Attach(IntPtr target, string settingsPath)
+        {
+            RefreshPrefs(settingsPath);
+            bool active = GetForegroundWindow() == target;
+            if (target == captionHwnd && active == captionActive) return;
+            captionHwnd = target; captionActive = active;
+            dwmColored = ApplyCaptionTheme(target, theme);
+        }
+        public void Detach() { captionHwnd = IntPtr.Zero; }
+
+        public bool DpiChanged(IntPtr target)
+        {
+            try { return visibleNow && GetDpiForWindow(target) != curDpi; } catch { return false; }
+        }
+
+        /// Follow the window while it is dragged or resized: its frame and nothing else is looked at.
+        public void MoveFast(IntPtr target)
+        {
+            if (!visibleNow || !IsHandleCreated) return;
+            RECT ef;
+            if (DwmGetWindowAttribute(target, 9 /*DWMWA_EXTENDED_FRAME_BOUNDS*/, out ef, 16 /*sizeof RECT*/) != 0
+                && !GetWindowRect(target, out ef)) return;
+            int x = ef.L + lastLeftPad, y = ef.T + lastTopInset, w = (ef.R - lastRightPad) - x;
+            if (w < 60) { HideOverlay(); return; }
+            if (x == lastX && y == lastY && w == lastW) return;
+            bool sameW = w == lastW;
+            lastX = x; lastY = y; lastW = w;
+            SetWindowPos(Handle, IntPtr.Zero, x, y, w, lastH, 0x0004 /*SWP_NOZORDER*/ | 0x0010 /*SWP_NOACTIVATE*/ | (sameW ? 0x0001u /*SWP_NOSIZE*/ : 0u));
+        }
 
         /// Height of the title bar from `titleTop` to the page. 0 when the page starts at the frame's top (full
         /// screen: there is no title bar); the usual height when no page was found (`pageTop` null).
@@ -403,6 +494,7 @@ static class ChartbookLauncher
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             DoubleBuffered = true;
+            ResizeRedraw = true;            // the title's "..." moves with the width
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Color.Black;
         }
@@ -457,7 +549,7 @@ static class ChartbookLauncher
             if (IsHandleCreated) ShowWindow(Handle, 0 /*SW_HIDE*/);
         }
 
-        static string NormTheme(string t)
+        public static string NormTheme(string t)
         {
             if (t == "walnut" || t == "gold") return "ember-gold";
             if (t == "dark" || t == "midnight") return "midnight-blue";
@@ -466,12 +558,13 @@ static class ChartbookLauncher
             return "ember-gold";
         }
 
-        void RefreshPrefs(string path)
+        public void RefreshPrefs(string path)
         {
             if (string.IsNullOrEmpty(path)) return;
             var now = DateTime.UtcNow;
-            if ((now - lastPrefsCheck).TotalMilliseconds < 1000.0) return;
+            if ((now - lastPrefsCheck).TotalMilliseconds < 250.0) return;
             lastPrefsCheck = now;
+            bool changed = false;
             try
             {
                 if (!File.Exists(path)) return;
@@ -491,6 +584,7 @@ static class ChartbookLauncher
                 if (nextTheme != theme)
                 {
                     theme = nextTheme;
+                    changed = true;
                     hasActiveBg = false;
                     hasInactiveBg = false;
                     lastSampleAt = DateTime.MinValue;
@@ -500,6 +594,9 @@ static class ChartbookLauncher
                 if (sm.Success) scheme = sm.Groups[1].Value;
             }
             catch { }
+            if (!changed) return;
+            if (captionHwnd != IntPtr.Zero) dwmColored = ApplyCaptionTheme(captionHwnd, theme);
+            LoadThemeIcons(theme);
         }
 
         static Color AccentFor(string glyph, string th, string sch, bool darkBg)
@@ -540,7 +637,9 @@ static class ChartbookLauncher
 
         public void Sync(IntPtr target, string settingsPath)
         {
-            if (target == IntPtr.Zero || !IsWindow(target) || !IsWindowVisible(target) || IsIconic(target))
+            if (target == IntPtr.Zero || !IsWindow(target)) { HideOverlay(); return; }
+            Attach(target, settingsPath);       // also for a window without an overlay now: another page, minimised, full screen
+            if (!IsWindowVisible(target) || IsIconic(target))
             {
                 HideOverlay();
                 return;
@@ -585,8 +684,8 @@ static class ChartbookLauncher
             int w = (ef.R - rightPad) - x;
             int h = titleH;
             if (w < 60) { HideOverlay(); return; }
+            lastLeftPad = leftPad; lastRightPad = rightPad; lastTopInset = topInset;
 
-            RefreshPrefs(settingsPath);
             var now = DateTime.UtcNow;
             bool active = GetForegroundWindow() == target;
             if (!hasActiveState || active != lastActive)
@@ -597,7 +696,7 @@ static class ChartbookLauncher
                 lastSampleAt = DateTime.MinValue;
             }
             bool settled = now >= sampleFrom && (now - activeChangedAt).TotalMilliseconds >= 120.0;
-            bool needSample = settled && (!(active ? hasActiveBg : hasInactiveBg) || (now - lastSampleAt).TotalMilliseconds >= 250.0);
+            bool needSample = !dwmColored && settled && (!(active ? hasActiveBg : hasInactiveBg) || (now - lastSampleAt).TotalMilliseconds >= 250.0);
             if (needSample)
             {
                 int sy = titleTop + titleH / 2;
@@ -638,16 +737,10 @@ static class ChartbookLauncher
                 catch { }
             }
 
-            Color fallback = theme == "light" ? Color.FromArgb(0xF8, 0xF8, 0xF6)
-                           : theme == "bone-ink" ? Color.FromArgb(0x16, 0x15, 0x11)
-                           : theme == "midnight-blue" ? Color.FromArgb(0x07, 0x12, 0x25)
-                           : theme == "amethyst-night" ? Color.FromArgb(0x0E, 0x09, 0x19)
-                           : theme == "lantern-green" ? Color.FromArgb(0x08, 0x13, 0x0D)
-                           : Color.FromArgb(0x14, 0x0D, 0x05);
-            Color bg = active ? (hasActiveBg ? activeBg : fallback) : (hasInactiveBg ? inactiveBg : fallback);
+            Color fallback = ThemeCaptionBg(theme);
+            Color bg = dwmColored ? fallback : active ? (hasActiveBg ? activeBg : fallback) : (hasInactiveBg ? inactiveBg : fallback);
             bool darkBg = (0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B) < 128.0;
-            Color baseCol = darkBg ? (active ? DarkTextActive : DarkTextInactive)
-                                   : (active ? LightTextActive : LightTextInactive);
+            Color baseCol = TextFor(theme, darkBg, active);
             Color accCol = AccentFor(m.Groups[2].Value, theme, scheme, darkBg);
 
             bool repaint = title != lastTitle || bg != curBg || baseCol != curBase || accCol != curAccent || dpi != curDpi;
@@ -719,9 +812,53 @@ static class ChartbookLauncher
 
     static void SetIcons()
     {
-        if (big == IntPtr.Zero || SendMessage(hwnd, WM_GETICON, (IntPtr)1, IntPtr.Zero) == big) return;
-        SendMessage(hwnd, WM_SETICON, (IntPtr)1 /*ICON_BIG*/, big);
-        if (small != IntPtr.Zero) SendMessage(hwnd, WM_SETICON, (IntPtr)0 /*ICON_SMALL*/, small);
+        if (big == IntPtr.Zero) return;
+        // both are looked at: the browser can replace one alone
+        if (SendMessage(hwnd, WM_GETICON, (IntPtr)1, IntPtr.Zero) != big
+            || (small != IntPtr.Zero && SendMessage(hwnd, WM_GETICON, (IntPtr)0, IntPtr.Zero) != small))
+        {
+            SendMessage(hwnd, WM_SETICON, (IntPtr)1 /*ICON_BIG*/, big);
+            if (small != IntPtr.Zero) SendMessage(hwnd, WM_SETICON, (IntPtr)0 /*ICON_SMALL*/, small);
+        }
+    }
+
+    /// icons\\chartbook-(theme).ico, or icons\\chartbook.ico for ember-gold and for a theme without its own.
+    static string ThemeIconPath(string hereDir, string th)
+    {
+        th = TitleOverlay.NormTheme(th);
+        string usual = Path.Combine(hereDir, "icons", "chartbook.ico");
+        if (th == "ember-gold") return usual;
+        string own = Path.Combine(hereDir, "icons", "chartbook-" + th + ".ico");
+        return File.Exists(own) ? own : usual;
+    }
+
+    /// The theme's icon for the window and the tray. The old one stays when the new one cannot be read.
+    static void LoadThemeIcons(string th)
+    {
+        if (here == null || (iconTheme == th && big != IntPtr.Zero)) return;
+        string ico = ThemeIconPath(here, th);
+        IntPtr newBig = LoadImage(IntPtr.Zero, ico, 1 /*IMAGE_ICON*/, 256, 256, 0x10 /*LR_LOADFROMFILE*/);
+        if (newBig == IntPtr.Zero) return;
+        IntPtr oldBig = big, oldSmall = small;
+        big = newBig;
+        small = LoadImage(IntPtr.Zero, ico, 1, 16, 16, 0x10);
+        iconTheme = th;
+        if (hwnd != IntPtr.Zero && IsWindow(hwnd))
+        {
+            SendMessage(hwnd, WM_SETICON, (IntPtr)1 /*ICON_BIG*/, big);
+            SendMessage(hwnd, WM_SETICON, (IntPtr)0 /*ICON_SMALL*/, small);
+        }
+        // only now: the window no longer uses them
+        if (oldBig != IntPtr.Zero) DestroyIcon(oldBig);
+        if (oldSmall != IntPtr.Zero) DestroyIcon(oldSmall);
+        if (tray == null) return;
+        try
+        {
+            var old = tray.Icon;
+            tray.Icon = new System.Drawing.Icon(ico, SystemInformation.SmallIconSize);
+            if (old != null) old.Dispose();
+        }
+        catch { }
     }
 
     // ---- where the window was: <data folder>\window.txt, "max|normal L T W H  nL nT nW nH" in screen pixels (the place on
@@ -901,6 +1038,7 @@ static class ChartbookLauncher
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadImage(IntPtr inst, string name, int type, int cx, int cy, int flags);
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr hIcon);
     [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SetCurrentProcessExplicitAppUserModelID(string id);
 

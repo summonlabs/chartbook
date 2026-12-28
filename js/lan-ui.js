@@ -1,6 +1,7 @@
 /* ---------------- PC-side Remote Access UI (ported from Tephra) ----------------
    - Clean Settings > Remote access panel: toggle switch, single LAN URL + Copy button, calm
-     instructions, automatic Windows Firewall setup on enable, and linked devices with Remove
+     instructions, automatic Windows Firewall setup on enable (or with one button when the
+     firewall is found to keep phones out later), and linked devices with Remove
    - Floating centered Knock dialog (above Settings) with large 000 000 numeric input that
      auto-submits on the 6th digit, smooth countdown bar (M:SS), mismatch caption, and Don't link
    Never mounts on a remote LAN origin (only on localhost PC). */
@@ -29,6 +30,9 @@ let lastStatus = null;
 let panelHost = null;
 let asking = false;
 let fwError = "";
+let lastFw = null;        // {supported, allowed, network, detail}: the firewall as the server last saw it
+let fwChecked = "";       // the address lastFw was asked for: once per address (it starts PowerShell)
+let fwAsk = 0;            // bumped by every firewall request and switch: an older look is dropped
 
 let knockEl = null;
 let knockTitle = null;
@@ -173,35 +177,78 @@ function renderKnockDialog(knocks){
   if(typeof requestAnimationFrame === "function") requestAnimationFrame(() => knockInp?.focus?.());
 }
 
-/** The switch was not saved: say why, and show what the server does now (off stops it even then). */
-async function configFailed(r){
-  fwError = r.data?.error || "ChartBook could not save this change.";
+const panelShown = () => !!panelHost && panelHost.offsetParent !== null;
+
+/** Phone access is on: look once per address whether Windows Firewall lets phones in, so a rule
+    that is missing (made for another python.exe, or never) is offered here. */
+async function checkFirewallSoon(){
+  const url = lastStatus?.enabled && lastStatus.running ? lastStatus.url : "";
+  if(!url || asking || url === fwChecked || !panelShown()) return;
+  const ask = ++fwAsk;
+  fwChecked = url;
+  try{
+    const r = await storeApi("GET", "/api/lan/status?fw=1", { timeout: 15000 });
+    if(ask !== fwAsk || r.status !== 200 || !r.data?.firewall) return;
+    lastFw = r.data.firewall;
+    if(lastFw.allowed) fwError = "";
+    paintPanel();
+  }catch{ /* looked at again when the section is next shown */ }
+}
+
+/** Let phones in: the server asks Windows, which asks the user, so this may take a minute. */
+async function runFirewallAllow(){
+  fwAsk++;
+  asking = true;
+  fwError = "";
+  fwChecked = "";
+  paintPanel();
+  try{
+    const fw = await storeApi("POST", "/api/lan/firewall", { body: "{}", timeout: 90000 });
+    lastFw = fw.data?.firewall || lastFw;
+    fwError = fw.data?.error || (fw.status === 200 ? "" : "ChartBook could not ask Windows about its firewall.");
+    if(fw.status === 200 && fw.data?.firewall) fwChecked = lastStatus?.url || "";
+  }catch{
+    fwError = "Windows Firewall did not answer in time. Try again.";
+  }finally{
+    asking = false;
+    paintPanel();
+  }
+  checkFirewallSoon();       // no answer: what the firewall does now decides whether the button shows
+}
+
+/** Save the switch. Not saved: say why, and show what the server does now (off stops it even then). */
+async function saveEnabled(enabled){
+  try{
+    const r = await storeApi("POST", "/api/lan/config", { body: JSON.stringify({ enabled }) });
+    if(r.status === 200 && r.data){ lastStatus = r.data; return; }
+    fwError = r.data?.error || "ChartBook could not save this change.";
+  }catch{
+    fwError = "ChartBook did not answer in time. Try again.";
+  }
   await fetchStatus();
 }
 
 async function switchRemote(on){
   fwError = "";
+  fwAsk++;
+  lastFw = null;
+  fwChecked = "";
   if(!on){
     asking = false;
-    const r = await storeApi("POST", "/api/lan/config", { body: JSON.stringify({ enabled: false }) });
-    if(r.status === 200 && r.data) lastStatus = r.data;
-    else await configFailed(r);
+    await saveEnabled(false);
     hideKnock();
     paintPanel();
     return;
   }
   asking = true;
   paintPanel();
-  const r = await storeApi("POST", "/api/lan/config", { body: JSON.stringify({ enabled: true }) });
-  if(r.status === 200 && r.data) lastStatus = r.data;
-  else await configFailed(r);
-  if(!fwError && lastStatus?.running && lastStatus.url){
+  try{
+    await saveEnabled(true);
+    if(!fwError && lastStatus?.running && lastStatus.url) await runFirewallAllow();
+  }finally{
+    asking = false;
     paintPanel();
-    const fw = await storeApi("POST", "/api/lan/firewall", { body: "{}" });
-    if(fw.status === 200 && fw.data?.error) fwError = fw.data.error;
   }
-  asking = false;
-  paintPanel();
 }
 
 function paintPanel(){
@@ -230,8 +277,14 @@ function paintPanel(){
   row.append(txt, ctl);
   wrap.append(row);
 
-  const errMsg = fwError || st?.error || "";
+  const fwBlocks = !!(st?.running && st.url && lastFw?.supported && !lastFw.allowed && !asking);
+  const errMsg = fwError || st?.error || (fwBlocks && lastFw.detail) || "";
   if(errMsg) wrap.append(el("p", "lan-err", errMsg));
+  if(fwBlocks && lastFw.network !== "Public"){        // on a public network the rule would let nothing in
+    const fix = el("div", "lan-link");
+    fix.append(btn("btn", "Allow in Windows Firewall", () => runFirewallAllow()));
+    wrap.append(fix);
+  }
 
   if(st?.running && st.url){
     const link = el("div", "lan-link");
@@ -268,12 +321,21 @@ function startPolling(){
   if(pollTimer) return;
   pollTimer = setInterval(async () => {
     if(typeof document !== "undefined" && document.hidden) return;
-    if(!lastStatus?.enabled && !(panelHost && panelHost.offsetParent !== null)) return;
+    if(!lastStatus?.enabled && !panelShown()) return;
     const st = await fetchStatus();
     if(!st) return;
     renderKnockDialog(st.knocks);
-    if(panelHost && panelHost.offsetParent !== null && !asking) paintPanel();
+    if(panelShown() && !asking){ paintPanel(); checkFirewallSoon(); }
   }, 3000);
+}
+
+function mountPanel(host){
+  panelHost = host;
+  fetchStatus().then(() => {
+    paintPanel();
+    renderKnockDialog(lastStatus?.knocks);
+    checkFirewallSoon();
+  });
 }
 
 /** Boot Remote Access UI on localhost PC (no-op on remote LAN origins or in Node tests). */
@@ -284,12 +346,10 @@ export function initLanUi(){
     id: "remote",
     label: "Remote access",
     order: 75,
-    render: host => {
-      panelHost = host;
-      fetchStatus().then(() => {
-        paintPanel();
-        renderKnockDialog(lastStatus?.knocks);
-      });
+    render: mountPanel,
+    onShow: () => {
+      if(!lastFw?.allowed && !asking) fwChecked = "";      // Windows' own settings may have changed since
+      checkFirewallSoon();
     },
   });
   fetchStatus().then(st => { if(st) renderKnockDialog(st.knocks); });

@@ -5,10 +5,13 @@
      old icon anywhere in the page or the modules; the favicon is the file; css/app.css sizes the images as it sized
      the old inline SVGs. (The corner mark: tests/mark.test.js; offline.html, the PNG / ICO / ICNS files and the
      hash of the drawing: tests/desktop_test.py and tests/launch_test.py.)
+   - Each non-default theme has the same drawing in its own colours, icons/chartbook-<theme>.svg (theme.js themeIconHref;
+     tools/make_icons.py writes them).
    - (browser) The self-test page is served with the app's Content-Security-Policy: the logo and its PNGs load under it,
      and the PNGs are the drawing as the browser itself draws it (192 and 512 px, compared pixel by pixel).
    Runs in Node and in the self-test page. */
 import { INDEX_HTML, APP_CSS } from "./css-tokens.js";
+import { themeIconHref, THEME_IDS, DEFAULT_THEME } from "../js/theme.js";
 
 async function read(rel){
   const url = new URL(rel, import.meta.url);
@@ -37,7 +40,31 @@ export default function(t){
     a.ok(!/\.logo svg|\.err-head svg/.test(css), "no rule for the old inline SVGs");
   });
 
+  t.test("theme icons: themeIconHref: the owner's logo for the default theme (its legacy names and unknown ones too), icons/chartbook-<theme>.svg for the other five", a => {
+    const want = {
+      "ember-gold": "icons/chartbook.svg", "bone-ink": "icons/chartbook-bone-ink.svg", "midnight-blue": "icons/chartbook-midnight-blue.svg",
+      "amethyst-night": "icons/chartbook-amethyst-night.svg", "lantern-green": "icons/chartbook-lantern-green.svg", light: "icons/chartbook-light.svg",
+    };
+    a.eq(Object.keys(want).join(), THEME_IDS.join(), "every theme is checked");
+    for(const [th, href] of Object.entries(want)) a.eq(themeIconHref(th), href, th);
+    for(const th of ["walnut", "gold", "nonsense", undefined, null]) a.eq(themeIconHref(th), "icons/chartbook.svg", String(th));
+    for(const th of ["dark", "midnight"]) a.eq(themeIconHref(th), "icons/chartbook-midnight-blue.svg", th);
+  });
+
   if(globalThis.process?.versions?.node){
+    t.test("theme icons: every non-default theme's SVG is there, with LF line ends and the drawing's six gradients: the owner's logo but for its colours, no two themes alike (python tools/make_icons.py writes them)", async a => {
+      const shape = s => s.replace(/#[0-9a-f]{6}/gi, "#"), base = await read("../icons/chartbook.svg"), seen = new Set([base]);
+      const themes = THEME_IDS.filter(th => th !== DEFAULT_THEME);
+      a.eq(themes.length, 5);
+      for(const th of themes){
+        const svg = await read("../" + themeIconHref(th));
+        a.ok(!svg.includes("\r"), `${th}: LF only`);
+        a.eq([...svg.matchAll(/<linearGradient id="(\w+)"/g)].map(m => m[1]).sort().join(), "cbBg,cbCandle,cbPageL,cbPageR,cbRim,cbSpine", `${th}: the gradients`);
+        a.eq(shape(svg), shape(base), `${th}: the same drawing`);
+        seen.add(svg);
+      }
+      a.eq(seen.size, 6, "six different icons");
+    });
     t.test("final audit LOGO: no module draws a logo of its own (no inline SVG of the old icon's 32-unit tile, none of the new drawing's ids): every logo is icons/chartbook.svg", async a => {
       const { readdirSync } = await import("node:fs");
       const files = readdirSync(new URL("../js/", import.meta.url)).filter(f => f.endsWith(".js"));

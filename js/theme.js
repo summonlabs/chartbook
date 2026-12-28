@@ -38,6 +38,12 @@ export const normTheme = (v, fallback = DEFAULT_THEME) => {
   return THEME_IDS.includes(m) ? m : fallback;
 };
 export const normScheme = v => SCHEME_IDS.includes(v) ? v : DEFAULT_SCHEME;
+/** The app icon of a theme, relative to index.html (tools/make_icons.py draws the files): the owner's logo for the
+    default theme, the same drawing in the theme's colours for the others. */
+export function themeIconHref(theme){
+  const t = normTheme(theme);
+  return t === DEFAULT_THEME ? "icons/chartbook.svg" : `icons/chartbook-${t}.svg`;
+}
 
 export const PAGE_THEME_SLOTS = [
   { id: "chart",       group: "chrome", label: "Chart",       hint: "Main chart panes, top bar, drawing rail, right icon rail and Data explorer" },

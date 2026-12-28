@@ -1,4 +1,5 @@
 """Tests for Chartbook's zero-dependency encrypted LAN access (server/lan_crypto.py & server/lan.py)."""
+import base64
 import contextlib
 import http.client
 import io
@@ -471,6 +472,68 @@ class LanEndToEndTests(unittest.TestCase):
         self.assertIn("-RemoteAddress LocalSubnet", open_ps)
         self.assertIn(f"-Program '{exe}'", open_ps)
         self.assertNotIn('"', open_ps)
+
+    def test_encoded_command_is_the_script(self):
+        script = lan._fw_open_ps("C:\\J\u00fcrgen''s\\python.exe", 8086)
+        self.assertEqual(base64.b64decode(lan._ps_encoded(script), validate=True).decode("utf-16-le"), script)
+
+    @unittest.skipUnless(os.name == "nt", "python.exe and pythonw.exe")
+    def test_firewall_opens_for_the_sibling_python_too(self):
+        folder = os.path.join(self._tmp.name, "it's")
+        os.mkdir(folder)
+        con, win = (os.path.join(folder, n) for n in ("python.exe", "pythonw.exe"))
+        quoted = lambda p: p.replace("'", "''")
+        open(con, "wb").close()
+        self.assertEqual(lan._fw_sibling_exes(quoted(con)), [quoted(con)], "no pythonw.exe there")
+        self.assertEqual(lan._fw_open_ps(quoted(con), 8086).count("New-NetFirewallRule"), 1)
+        open(win, "wb").close()
+        self.assertEqual(lan._fw_sibling_exes(quoted(con)), [quoted(con), quoted(win)])
+        self.assertEqual(lan._fw_sibling_exes(quoted(win)), [quoted(win), quoted(con)])
+        for exe in (con, win):
+            script = lan._fw_open_ps(quoted(exe), 8086)
+            self.assertEqual(script.count("New-NetFirewallRule -DisplayName 'Chartbook phone page'"), 2)
+            self.assertEqual(script.count("Disable-NetFirewallRule"), 2)
+            self.assertLess(script.index("Remove-NetFirewallRule"), script.index("New-NetFirewallRule"))
+            for p in (con, win):
+                self.assertIn(f"-LocalPort 8086-8095 -RemoteAddress LocalSubnet -Profile Private -Program '{quoted(p)}'", script)
+        self.assertEqual(lan._fw_open_ps(quoted(con), 8086, extras=[]).count("New-NetFirewallRule"), 1)
+
+    @unittest.skipUnless(os.name == "nt", "Windows Firewall")
+    def test_allow_asks_for_elevation_with_an_encoded_command(self):
+        """Nothing here reaches Windows: the look, the elevation and the wait are stand-ins."""
+        def allow(looks, elevated=True):
+            with mock.patch.object(lan, "_fw_look", side_effect=looks) as look, \
+                    mock.patch.object(lan, "_is_windows_admin", return_value=False), \
+                    mock.patch.object(lan, "_ps", side_effect=AssertionError("PowerShell was started")), \
+                    mock.patch.object(lan.time, "sleep"), \
+                    mock.patch.object(lan, "_run_as_admin", return_value=elevated) as admin:
+                return lan.allow_windows_firewall("192.168.4.23", 8086), admin, look
+
+        no, yes = (False, "Private", False), (True, "Private", True)
+        got, admin, look = allow([no, no, yes])
+        self.assertTrue(got["ok"])
+        self.assertEqual(look.call_count, 3, "it stops at the first look that finds the rule")
+        program, args = admin.call_args.args
+        self.assertEqual(program, "powershell.exe")
+        head, _, b64 = args.rpartition(" ")
+        self.assertEqual(head, "-NoProfile -WindowStyle Hidden -EncodedCommand")
+        self.assertEqual(base64.b64decode(b64).decode("utf-16-le"), lan._fw_open_ps(lan._fw_exe(), 8086))
+
+        got, admin, _ = allow([yes])
+        self.assertTrue(got["ok"])
+        admin.assert_not_called()
+
+        got, _, _ = allow([no, no], elevated=False)
+        self.assertFalse(got["ok"] or got["firewall"]["allowed"])
+        self.assertIn("was told not to", got["error"])
+
+        got, _, look = allow([no] * 14)
+        self.assertEqual(look.call_count, 14, "before, 12 times after, and once for the answer")
+        self.assertIn("allow ChartBook there.", got["error"])
+
+        slow = lan.subprocess.TimeoutExpired(["powershell.exe", "a long script"], 6)
+        got, _, _ = allow([slow, slow])
+        self.assertNotIn("script", got["error"] + got["firewall"]["detail"])
 
     @unittest.skipUnless(os.name == "nt", "Windows PowerShell")
     def test_firewall_look_counts_only_rules_for_this_port_and_network(self):
