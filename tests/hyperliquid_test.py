@@ -411,10 +411,10 @@ class Days(unittest.TestCase):
         h.trades = [{"px": "45001", "sz": "2", "time": NOW * 1000 + 5, "tid": 12}, {"px": "45000", "sz": "1", "time": NOW * 1000, "tid": 11}]
         for iv in ("tick", "1s"):
             m = call(app, "chart", f"symbol=BTCUSDC.P&interval={iv}&range=1d")[1]["chart"]["result"][0]["meta"]
-            self.assertEqual(m["tickTids"], [11, 12], iv)
+            self.assertEqual(m["tickTids"][-2:], [11, 12], iv)
         app, _, _ = make()                                                    # no trades: the day's price is none of them
         m = call(app, "chart", "symbol=BTCUSDC.P&interval=tick&range=1d")[1]["chart"]["result"][0]["meta"]
-        self.assertEqual(m["tickTids"], [None])
+        self.assertEqual(set(m["tickTids"]), {None})
 
 
 class Straddles(unittest.TestCase):

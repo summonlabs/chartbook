@@ -3752,6 +3752,25 @@ class LiveWindowPresence(unittest.TestCase):
             httpd.shutdown(); httpd.server_close()
 
 
+class SubminuteHistory(unittest.TestCase):
+    """server/submin.py: a 1s or tick chart's bars from the 1-minute ones."""
+    ROWS = [(600, 10.0, 12.0, 9.0, 11.0, 90), (660, 11.0, 11.5, 8.0, 8.5, 60), (720, None, None, None, None, None), (780, 8.5, 8.5, 8.5, 8.5, 30), (840, 9.0, 9.2, 8.9, 9.1, 10)]
+
+    def test_prices_are_the_minutes_own_in_order(self):
+        from server import submin
+        ticks = submin.fill(self.ROWS, "tick", 850)
+        self.assertEqual([(b[0], b[4]) for b in ticks[:8]], [(600, 10.0), (620, 9.0), (640, 12.0), (659, 11.0), (660, 11.0), (680, 11.5), (700, 8.0), (719, 8.5)])
+        self.assertEqual([(b[0], b[4]) for b in ticks[8:9]], [(780, 8.5)], "a minute at one price is one tick; an empty one none")
+        self.assertTrue(all(840 <= b[0] < 850 for b in ticks[9:]), "the minute that has begun ends at the newest price's moment")
+        sec = submin.fill(self.ROWS, "1s", 850)
+        self.assertEqual(sec[:3], [(620, 10.0, 10.0, 9.0, 9.0, 30), (640, 9.0, 12.0, 9.0, 12.0, 30), (659, 12.0, 12.0, 11.0, 11.0, 30)])
+        for out in (ticks, sec):
+            self.assertAlmostEqual(sum(b[5] for b in out), 190, msg="the volume is the minutes'")
+            self.assertEqual([b[0] for b in out], sorted({b[0] for b in out}), "one bar a second, ascending")
+        self.assertEqual(submin.fill([(840, 9, 9, 9, 9, 0)], "tick", 840), [], "the quote's own row is no minute")
+        self.assertEqual(len(submin.fill([(i * 60, 1, 2, 1, 2, 1) for i in range(5000)], "1s", 300000)), submin.FILL_BARS)
+
+
 if __name__ == "__main__":
     print(f"upstream client for the live tests: {sup.make_client(HTTP_KIND).name}", flush=True)
     result = unittest.main(exit=False, verbosity=1).result

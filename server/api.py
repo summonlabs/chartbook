@@ -19,7 +19,7 @@ import webbrowser
 import time
 import urllib.parse
 
-from . import VERSION, access
+from . import VERSION, access, submin
 from .cache import TTLCache, Served, error_body, is_failure
 from .hyperliquid import HL_INFO, Hyperliquid, handle as hl_handle, is_perp
 from .hlhistory import History
@@ -407,7 +407,7 @@ def combine_spark(parts):
 # ---- routes: (query string, now) -> Plan | Multi ----
 
 def _combine_submin(want):
-    """Transform a Yahoo 1m chart response into a seed point for 1s or tick live-only charts."""
+    """A Yahoo 1m chart answer as a 1s or tick chart: its prices (server/submin.py), then the newest one."""
     def run(parts):
         s = parts[0]
         if not 200 <= s.status < 300:
@@ -435,13 +435,17 @@ def _combine_submin(want):
                 ts_val = ts_list[-1]
             if px is None or ts_val is None:
                 return s
+            cols = [q.get(k) or [] for k in ("open", "high", "low", "close", "volume")]
+            rows = [(t, *(c[i] if i < len(c) else None for c in cols)) for i, t in enumerate(ts_list)]
+            past = submin.fill(rows, want, int(ts_val))
+            meta["filled"] = len(past)              # the first ones: js/candles.js marks them
+            if meta.get("previousClose") is not None:
+                meta["chartPreviousClose"] = meta["previousClose"]
+            out_ts, out_q = submin.columns(past + [(int(ts_val), px, px, px, px, 0)])
             if want == "tick":
                 meta["isTick"] = True
-                meta["tickTimes"] = [float(ts_val)]
-                out_ts = [1]
-            else:
-                out_ts = [int(ts_val)]
-            out_q = {"open": [px], "high": [px], "low": [px], "close": [px], "volume": [0]}
+                meta["tickTimes"] = [float(t) for t in out_ts]
+                out_ts = list(range(1, len(out_ts) + 1))
             d["chart"]["result"] = [{"meta": meta, "timestamp": out_ts, "indicators": {"quote": [out_q]}}]
             return Served(s.status, json.dumps(d).encode("utf-8"), s.cache, s.age)
         except (ValueError, KeyError, TypeError, IndexError):
@@ -454,7 +458,7 @@ def r_chart(qs, now):
     sym = q.symbol()
     iv = want = q.choice("interval", INTERVALS | frozenset(DERIVED) | SUBMIN_INTERVALS)
     if want in SUBMIN_INTERVALS:
-        params = [("range", "1d"), ("interval", "1m"), ("includePrePost", "true" if q.flag("prepost") else "false"),
+        params = [("range", "2d"), ("interval", "1m"), ("includePrePost", "true" if q.flag("prepost") else "false"),
                   ("events", "div,split")]
         plan = Plan("chart", "yahoo", f"v8/finance/chart/{qsym(sym)}?" + urllib.parse.urlencode(params), TTL_CHART_LIVE)
         return Multi([plan], _combine_submin(want))

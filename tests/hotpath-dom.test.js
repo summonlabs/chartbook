@@ -2019,37 +2019,41 @@ export default function(t){
     });
   });
 
-  t.test("local: 1s and tick charts: the note says since when they were collected (never 1970), a return keeps the bars, a pane says how many bars it waits for", async a => {
+  t.test("local: 1s and tick charts: full from the first moment, no note, a return keeps the live bars, each chart has what the other heard", async a => {
     await withPage({}, async env => {
       await startSync();
       const Lo = await import("../js/loader.js"), H = await import("../js/history.js"), T = await import("../js/toolbar.js");
       const note = env.dom.doc.createElement("div"); note.id = "histNote"; note.hidden = true; env.dom.doc.body.appendChild(note);
-      let at = Math.floor(Date.now() / 1000) - 600, vol = 5000;
+      let at = Math.floor(Date.now() / 1000) - 600, vol = 5000; const t0 = at;
       env.chart = q => {
         const iv = q.get("interval");
         if(iv === "5m"){ const t = Array.from({ length: 30 }, (_, i) => Math.floor(at / 300) * 300 - (29 - i) * 300), c = t.map(() => 50);
           return { chart: { error: null, result: [{ meta: { symbol: q.get("symbol"), currency: "USD", gmtoffset: 0, exchangeTimezoneName: "UTC", instrumentType: "EQUITY", regularMarketTime: at, regularMarketPrice: 50 },
             timestamp: t, indicators: { quote: [{ open: c, high: c, low: c, close: c, volume: c }] } }] } }; }
         if(iv !== "1s" && iv !== "tick") return null;
-        const px = 50 + at % 7;
+        const px = 50 + at % 7, past = Array.from({ length: 300 }, (_, i) => t0 - (300 - i) * 20), ts = [...past, at], p = ts.map((t, i) => i < 300 ? 50 + i % 5 : px);
         return { chart: { error: null, result: [{ meta: { symbol: q.get("symbol"), currency: "USD", gmtoffset: 0, exchangeTimezoneName: "UTC", instrumentType: "EQUITY", regularMarketTime: at,
-          regularMarketPrice: px, regularMarketVolume: vol, ...(iv === "tick" ? { tickTimes: [at] } : {}) }, timestamp: [iv === "tick" ? 1 : at], indicators: { quote: [{ open: [px], high: [px], low: [px], close: [px], volume: [0] }] } }] } };
+          regularMarketPrice: px, regularMarketVolume: vol, filled: 300, ...(iv === "tick" ? { tickTimes: ts } : {}) }, timestamp: iv === "tick" ? ts.map((_, i) => i + 1) : ts,
+          indicators: { quote: [{ open: p, high: p, low: p, close: p, volume: ts.map((_, i) => i < 300 ? 9 : 0) }] } }] } };
       };
       const idle = async () => { for(let i = 0; i < 200; i++){ await new Promise(r => setTimeout(r, 5)); if(!Lo.chartView().busy) break; } RAF.flush(); };
+      state.loadSeq = 100000;                               // (past the loads an earlier case numbered on the same chart)
       Object.assign(state, { symbol: "SUBM", interval: "1d", range: "1d", prepost: false, type: "candles", candles: [], meta: null, compares: [], timezone: "utc" });
       state.ind = { ...state.ind, rsi: true, macd: false, rs: false, events: false };
-      const clock = t => new Date(t * 1000).toISOString().slice(0, 19).replace("T", " ");
-      for(const iv of ["1s", "tick"]){
-        const first = at;
-        T.chooseInterval(iv); await idle(); H.historyRangeChanged(pc());
-        a.eq(note.textContent, `Collected since · ${clock(first)} (Yahoo has no ${iv === "tick" ? "tick" : "1-second"} history)`); a.ok(!note.hidden);
-        for(let k = 0; k < 3; k++){ at += 5; vol += 100; await Lo.refreshLive(pc()); }
-        a.eq(state.candles.length, 4, iv + ": a bar an answer"); a.eq(state.candles.map(b => b.volume).join(), "0,0,100,100", "what traded between them");
-        T.chooseInterval("5m"); await idle(); at += 40;
-        T.chooseInterval(iv); await idle();
-        a.eq(state.candles.length, 5, iv + ": back on it, the bars collected and the newest"); a.eq(Math.floor(state.candles[0].ts), first);
-        at += 5;
-      }
+      const live = () => state.candles.filter(b => !b.est);
+      T.chooseInterval("1s"); await idle(); H.historyRangeChanged(pc());
+      a.eq(state.candles.length, 301, "300 bars of history and the newest price"); a.ok(note.hidden && !note.textContent, "no note");
+      a.ok(Number.isFinite(pc().view.values("rsi")?.[300] ?? NaN) || !pc().view.shownIndicators().rsi, "an indicator has its value at once");
+      for(let k = 0; k < 3; k++){ at += 5; vol += 100; await Lo.refreshLive(pc()); }
+      a.eq(live().length, 4, "a bar an answer"); a.eq(live().map(b => b.volume).join(), "0,0,100,100", "what traded between them");
+      a.ok(live().slice(2).every((b, i) => b.open === live()[i + 1].close), "each opens where the one before it closed");
+      T.chooseInterval("tick"); await idle(); H.historyRangeChanged(pc());
+      a.eq(live().length, 4, "a tick chart opened now has them too"); a.ok(state.candles.length > 295); a.ok(note.hidden);
+      for(let k = 0; k < 2; k++){ at += 5; vol += 50; await Lo.refreshLive(pc()); }
+      T.chooseInterval("5m"); await idle(); at += 40;
+      T.chooseInterval("1s"); await idle();
+      a.eq(live().map(b => Math.floor(b.ts) - t0).join(), "0,5,10,15,20,25,65", "back on 1s: its own, the ticks' and the newest");
+      a.ok(state.candles.every((b, i) => !i || b.time > state.candles[i - 1].time), "ascending");
     });
   });
 

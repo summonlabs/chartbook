@@ -4,11 +4,11 @@ import { foldTrades1s, foldTradesTick, seedTids, parseMessage, subminExcess, ran
 import { parseTrades } from "../js/hl-stream.js";
 import { barTimeText, formatTickAxis } from "../js/timezone.js";
 import { IV_MAIN, INTERVALS, normIvBar, editIvBar } from "../js/state.js";
-import { mergeSeconds, mergeTicks, keepShown } from "../js/history-model.js";
-import { mergeRecord, joinCollected, collectedNow } from "../js/bar-store-model.js";
+import { mergeLiveBars, keepShown } from "../js/history-model.js";
+import { mergeRecord, joinCollected, collectedNow, fromOther } from "../js/bar-store-model.js";
 import { tradedSince } from "../js/stream-model.js";
-import { track, barsNeeded, updateLast, periodLookup } from "../js/indicators.js";
-import { kindOf, newInstance, calcOf, calcParamsOf, kindIds, legendPlots } from "../js/indicator-model.js";
+import { track, updateLast } from "../js/indicators.js";
+import { kindOf, newInstance, calcOf, calcParamsOf, kindIds } from "../js/indicator-model.js";
 import "../js/custom-indicators.js";
 import { normPrefs, changedPrefs, PREF_DEFAULTS } from "../js/prefs.js";
 import { chartCadence } from "../js/market.js";
@@ -114,9 +114,9 @@ export default t => {
   const T0 = 1700000000, sec = (n, v = 1, c = 100 + n) => ({ time: T0 + n, ts: T0 + n, open: c, high: c, low: c, close: c, volume: v });
   t.test("a 1s chart keeps the bars it collected under an answer that has only the newest", a => {
     const held = [sec(0), sec(1), sec(2)];
-    a.ok(mergeSeconds(held, [sec(1, 0)]) === held, "a quote of a second held changes nothing");
-    a.eq(mergeSeconds(held, [sec(9, 0)]).map(b => b.time - T0).join(), "0,1,2,9", "after a gap");
-    a.eq(mergeSeconds(held, [sec(1, 5), sec(3, 2)]).map(b => `${b.time - T0}:${b.volume}`).join(), "0:1,1:5,2:1,3:2");
+    a.ok(mergeLiveBars(held, [sec(1, 0)], "1s") === held, "a quote of a second held changes nothing");
+    a.eq(mergeLiveBars(held, [sec(9, 0)], "1s").map(b => b.time - T0).join(), "0,1,2,9", "after a gap");
+    a.eq(mergeLiveBars(held, [sec(1, 5), sec(3, 2)], "1s").map(b => `${b.time - T0}:${b.volume}`).join(), "0:1,1:5,2:1,3:2");
     const k = keepShown(held, {}, null, [sec(9, 0)], null, { meta: {}, timestamp: [T0 + 9], indicators: { quote: [{}] } }, "1s");
     a.eq(k.cs.length, 4, "through the chart's own merge");
   });
@@ -164,11 +164,25 @@ export default t => {
     a.ok(seen >= 20, `${seen} kinds`);
   });
 
-  t.test("how many bars an indicator waits for", a => {
-    const need = (kind, params) => { const x = newInstance(kind, []); Object.assign(x.params, params || {}); return barsNeeded(calcOf(x), calcParamsOf(x, { interval: "1s" }), legendPlots(x).map(p => p.part)); };
-    a.eq(need("sma", { n: 20 }), 20); a.eq(need("rsi"), 15); a.eq(need("ema", { n: 5 }), track("ema", Array.from({ length: 9 }, (_, i) => sec(i)), { n: 5 }).vals.findIndex(v => v != null) + 1);
-    a.eq(need("hl52"), null, "a year of bars: never on a 1s chart");
-    for(const k of ["hpmacd", "rsitv", "cmwvf"]) a.ok(need(k) > 1 && need(k) < 200, `${k}: ${need(k)}`);
+  t.test("the filled history stands wherever nobody listened, and gives way to live bars", a => {
+    const est = n => ({ ...sec(n), est: true }), show = l => l.map(b => `${b.ts - T0}${b.est ? "e" : ""}`).join();
+    const held = [est(0), est(20), est(40), sec(60), sec(65)];
+    const back = mergeLiveBars(held, [est(20), est(40), est(60), est(80), est(100), est(120), sec(130, 0)], "1s");
+    a.eq(show(back), "0e,20e,40e,60,65,80e,100e,130", "the break is filled");
+    a.ok(mergeLiveBars(back, back.slice(1), "1s") === back, "the same answer again");
+    const tk = held.map((b, i) => ({ ...b, time: i + 1 })), t2 = mergeLiveBars(tk, [est(80), est(100), sec(130, 0)].map((b, i) => ({ ...b, time: i + 1 })), "tick");
+    a.eq(show(t2), "0e,20e,40e,60,65,80e,100e,130"); a.eq(t2.map(b => b.time).join(), "1,2,3,4,5,6,7,8", "ticks numbered on");
+    a.eq(show(joinCollected([est(0), sec(60)], [est(20), est(90), sec(61)], "1s")), "20e,60,61,90e", "a record: every live bar, the newer fill");
+  });
+
+  t.test("1s and tick charts share what either heard", a => {
+    const stock = { instrumentType: "EQUITY", gmtoffset: 0, exchangeTimezoneName: "UTC" }, coin = { ...stock, instrumentType: "CRYPTOCURRENCY" };
+    const ticks = [sec(1, 5), sec(6, 7), sec(11, 9), sec(300, 1)].map((b, i) => ({ ...b, time: i + 1 }));
+    const s1 = fromOther([{ ...sec(0), est: true }, ...ticks], "1s", stock);
+    a.eq(s1.map(b => `${b.ts - T0}:${b.open - 100}>${b.close - 100}:${b.volume}`).join(), "1:1>1:5,6:1>6:7,11:6>11:9,300:300>300:1", "a second opens where the one before it closed, not over a gap");
+    a.eq(fromOther(s1, "tick", stock).map(b => `${b.time}:${b.ts - T0}:${b.close - 100}`).join(), "1:1:1,2:6:6,3:11:11,4:300:300");
+    a.eq(fromOther(s1, "tick", coin).length, 0, "a coin's second is many trades");
+    a.eq(foldTrades1s(sec(0), [{ price: 90, size: 1, ts: T0 + 5, from: 100 }], null, () => 0).bars.map(b => [b.open, b.high, b.low, b.close].join()).join("|"), "100,100,90,90");
   });
 
   t.test("the timeframe bar: the user's intervals in the user's order; the default as before", a => {

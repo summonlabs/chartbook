@@ -25,9 +25,8 @@
    built and last rendered is the instance's record, its values come from that chart's view and model, and a
    press on one of its controls acts on that chart. */
 import { persist, persistView, setIndicatorOn, removeInstance, replaceInstance, viewOnScreen, ivLabel } from "./state.js";
-import { instancesOf, labelEntries, valueKeyOn, valuesAll, calcOf, calcParamsOf, legendPlots } from "./indicator-model.js";
-import { barsNeeded } from "./indicators.js";
-import { isSubMinute, offsetFnFor } from "./time.js";                  // item 36
+import { instancesOf, labelEntries, valueKeyOn, valuesAll } from "./indicator-model.js";
+import { offsetFnFor } from "./time.js";                  // item 36
 import { chartPalette, resolvePageTheme } from "./theme.js";
 import { readableOn } from "./color.js";
 import { charts, forEachChart } from "./chart-instance.js";
@@ -312,12 +311,6 @@ export function legendRefresh(inst){
   const lastAt = my(inst).lastAt, i = lastAt >= 0 && lastAt < n ? lastAt : n - 1;
   renderAt(inst, i, view.barAt(i));
 }
-/** Local: the bars pane `key`'s indicator needs before its first value (null: not known). A 1s or tick chart collects its
-    bars while it is shown, so its panes say how far they are. */
-function warmUp(m, key){
-  const x = instancesOf(m).find(n => n.id === key);
-  return x ? barsNeeded(calcOf(x), calcParamsOf(x, { interval: m.interval }), legendPlots(x).map(p => p.part)) : null;
-}
 /** Chart `inst`'s legend for bar i of the bars on screen (bar: that bar, or a bar not on screen with i = -1). */
 function renderAt(inst, i, bar){
   const L = my(inst), m = inst.model, view = inst.view;
@@ -395,8 +388,7 @@ function renderAt(inst, i, bar){
   // item 36: every pane label's values
   for(const p of labels.panes.values()){
     const v = r.panes[p.key]; if(!v) continue;
-    const need = i >= 0 && isSubMinute(m.interval) && v.every(x => x == null || x === "—") ? warmUp(m, p.key) : null, wait = need > i + 1;
-    p.vals.forEach((s, k) => put(s, wait ? (k ? "" : `${i + 1} of ${need} bars`) : v[k] ?? "—"));
+    p.vals.forEach((s, k) => put(s, v[k] ?? "—"));
   }
   if(layout.rs && labels.rs){ put(labels.rs.line, r.rsLine); put(labels.rs.avg, r.rsAvg); }   // item 20
 }

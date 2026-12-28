@@ -4,7 +4,7 @@
 import { INITIAL_SPAN, SPANS, HISTORY_DAYS, MIN_BARS, MAX_WINDOW, spanDays, rangeDays, barDays, canShow, rangeInterval, maxWindowDays,
          loadSpan, spanWindow, addMonths, windowStart, windowCovered, windowStartTs, rangeLogical, shownWindow, keepableWindow, keptLogical,
          windowBack, earliestTs, chunkWindow, atDataStart, monthlyCut, wantsOlder, prependBars, withHistory, mergeEvents, dateTarget, dateTargetTs, centreOn,
-         EARLIEST_TS, BACKFILL_BARS, priceRatio, scalePrices, scaleDividends, joinHistory, addedEvents, zoomOf, zoomLogical, mergeTicks, keepShown }
+         EARLIEST_TS, BACKFILL_BARS, priceRatio, scalePrices, scaleDividends, joinHistory, addedEvents, zoomOf, zoomLogical, mergeLiveBars, keepShown }
   from "../js/history-model.js";
 import { revalidateStep } from "../js/switching.js";
 import { parseCandles, fillBucket, refill, fillFor, firstWeekday } from "../js/candles.js";
@@ -50,7 +50,7 @@ export default function(t){
     a.eq(show(keep([B(1, 1.5, 11.5, 9), B(2, 2, 12, 3)])), "1:1:10 2:2:11 3:9:11.5 4:3:12 5:4:13 6:5:14", "a trade that was missed");
     a.eq(show(keep([B(1, 4, 99)])), show(held), "a quote's price of the last trade's second");
     a.eq(show(keep([B(1, 9, 99)])).split(" ").pop(), "6:-:99", "a later one");
-    a.eq(show(mergeTicks([], held)), show(held)); a.eq(mergeTicks(held, []).length, 0);
+    a.eq(show(mergeLiveBars([], held, "tick")), show(held)); a.eq(mergeLiveBars(held, [], "tick").length, 0);
     a.eq(held.map(b => b.time).join(), "1,2,3,4,5", "the bars held are not changed");
     // bars whose oldest went (the 3,000 limit) keep their numbers
     a.eq(show(keepShown(held.slice(2), {}, null, [B(1, 5, 15, 6)], null, { meta: {} }, "tick").cs), "3:3:12 4:4:13 5:5:14 6:6:15");

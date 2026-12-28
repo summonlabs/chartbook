@@ -29,6 +29,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from . import submin
 from .cache import Served, error_body, is_failure
 from .upstream import UpstreamError
 
@@ -421,7 +422,16 @@ class Hyperliquid:
             last_px = _f(days[-1]["c"]) if days else _f(mk.get("mark"))
             if last_px and last_px > 0:
                 trades = [{"price": last_px, "size": 0.0, "ts_ms": int(now * 1000), "tid": None}]
+        # the minutes before the first of them (server/submin.py), so that the chart is full when it opens
+        first = trades[0]["ts_ms"] // 1000 if trades else int(now)
+        try:
+            raw, _ = self._window(mk["coin"], "1m", now - submin.FILL_BARS / 3 * 60, now, TTL_LIVE, now, False, "submin")
+            past = submin.fill([(int(r["t"]) // 1000, *(_f(r[k]) for k in "ohlcv")) for r in self.adjust(raw, mk, "1m")
+                                if (_f(r["v"]) or 0) > 0 and int(r["t"]) // 1000 < first], iv, first)
+        except (UpstreamError, ValueError, KeyError, TypeError):
+            past = []
         extra = {
+            "filled": len(past),
             "tickTids": [t["tid"] for t in trades],     # the trades the page's stream must not add again (stream-model.js)
             "dataGranularity": iv,
             "range": "1d",
@@ -430,37 +440,22 @@ class Hyperliquid:
             "regularMarketTime": int(trades[-1]["ts_ms"] / 1000) if trades else int(now - day_age),
         }
         if iv == "tick":
+            bars = [(t["ts_ms"] / 1000.0, *(t["price"],) * 4, t["size"]) for t in trades]
             extra["isTick"] = True
-            extra["tickTimes"] = [t["ts_ms"] / 1000.0 for t in trades]
-            ts = list(range(1, len(trades) + 1))
-            q = {
-                "open": [t["price"] for t in trades],
-                "high": [t["price"] for t in trades],
-                "low": [t["price"] for t in trades],
-                "close": [t["price"] for t in trades],
-                "volume": [t["size"] for t in trades],
-            }
+            extra["tickTimes"] = [float(b[0]) for b in past + bars]
+            extra["tickTids"] = [None] * len(past) + extra["tickTids"]
         else:
-            buckets = []
+            bars = []
             for t in trades:
-                sec = t["ts_ms"] // 1000
-                px, sz = t["price"], t["size"]
-                if not buckets or buckets[-1][0] != sec:
-                    buckets.append([sec, px, px, px, px, sz])
+                sec, px, sz = t["ts_ms"] // 1000, t["price"], t["size"]
+                if not bars or bars[-1][0] != sec:
+                    bars.append((sec, px, px, px, px, sz))
                 else:
-                    b = buckets[-1]
-                    b[2] = max(b[2], px)
-                    b[3] = min(b[3], px)
-                    b[4] = px
-                    b[5] += sz
-            ts = [b[0] for b in buckets]
-            q = {
-                "open": [b[1] for b in buckets],
-                "high": [b[2] for b in buckets],
-                "low": [b[3] for b in buckets],
-                "close": [b[4] for b in buckets],
-                "volume": [b[5] for b in buckets],
-            }
+                    _, o, h, l, _, v = bars[-1]
+                    bars[-1] = (sec, o, max(h, px), min(l, px), px, v + sz)
+        ts, q = submin.columns(past + bars)
+        if iv == "tick":
+            ts = list(range(1, len(ts) + 1))
         meta = self._meta(sym, mk, now, days, hint, extra)
         body = {"chart": {"result": [{"meta": meta, "timestamp": ts, "indicators": {"quote": [q]}}], "error": None}}
         return Served(200, json.dumps(body).encode("utf-8"), "miss", 0.0)

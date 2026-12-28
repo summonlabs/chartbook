@@ -44,7 +44,7 @@ function parseRows(result, interval){
   const ts = result.timestamp || [], q = (result.indicators?.quote||[])[0] || {};
   const adj = (result.indicators?.adjclose||[])[0]?.adjclose || null;
   const daily = DAILY.includes(interval), bucketed = BUCKETED.includes(interval);
-  const isTick = interval === "tick";
+  const isTick = interval === "tick", filled = meta.filled > 0 ? meta.filled : 0;        // local: server/submin.py
   const tickTimes = isTick && Array.isArray(meta.tickTimes) ? meta.tickTimes : null;
   const tids = isTick && Array.isArray(meta.tickTids) ? meta.tickTids : null;
   const offsetAt = isTick ? (() => 0) : offsetFnFor(meta, ts);
@@ -139,6 +139,7 @@ function parseRows(result, interval){
     }
     else{
       const b = bar(t, o, h, l, c, v, rowTs, af);
+      if(i < filled) b.est = true;                         // from the 1-minute prices: a live bar takes its place
       if(tids && tids[i] != null) b.tid = tids[i];         // a tick chart's trade by its id (stream-model.js seedTids)
       out.push(b);
     }

@@ -29,7 +29,7 @@ import { fetchChart, isAbortError, abortChannel } from "./api.js";
 import { parseCandles } from "./candles.js";
 import { activeChart, forEachChart, channelOf } from "./chart-instance.js";
 import { viewShown, prependShown, rightOffsetNow, diskOlder, shortShown } from "./loader.js";
-import { isPerp, chunkWindow, atDataStart, monthlyCut, wantsOlder, windowCovered, windowStartTs, rangeLogical, dateTarget, dateTargetTs, centreOn,
+import { chunkWindow, atDataStart, monthlyCut, wantsOlder, windowCovered, windowStartTs, rangeLogical, dateTarget, dateTargetTs, centreOn,
          historyDays, EARLIEST_TS } from "./history-model.js";
 import { hasExtendedPeriods, markExtended } from "./extended.js";
 import { offsetFnFor, dateStr, isSubMinute } from "./time.js";
@@ -243,9 +243,7 @@ export async function goToDate(inst, day){
   return { ok: true, note };
 }
 const dayWords = (b, iv = "", meta = null) => !b ? "" : isSubMinute(iv) ? barTimeText(b, state.timezone, undefined, iv, offsetFnFor(meta)).replace(/\.\d+$/, "") : fmtDayKey(typeof b.time === "string" ? b.time : dateStr(b.time), { weekday: false, year: true });
-/** Local: 1s and tick bars are collected while a chart shows them: no feed here sends their history. */
-const collectedWords = (iv, sym) => ` (${isPerp(sym) ? "Hyperliquid sends only its latest trades" : `Yahoo has no ${iv === "tick" ? "tick" : "1-second"} history`})`;
-const limitWords = (iv, sym) => isSubMinute(iv) ? collectedWords(iv, sym) : historyDays(iv, sym) ? ` (${IV_WORDS[iv] || ivLabel(iv)} bars go back ${historyDays(iv, sym)} days)` : "";
+const limitWords = (iv, sym) => isSubMinute(iv) ? "" : historyDays(iv, sym) ? ` (${IV_WORDS[iv] || ivLabel(iv)} bars go back ${historyDays(iv, sym)} days)` : "";
 /** Fix round 2: the words for the first bar on screen as the start: "Start of available data" (with an intraday
     interval's limit), or, for M bars that start well after the symbol's first trade (Yahoo's monthly series reaches
     1985 at the earliest: history-model.js monthlyCut), "Start of monthly bars" and how far D and W go back. */
@@ -253,8 +251,7 @@ function startWords(inst, v){
   const b = inst.model.candles[0], ft = inst.model.meta?.firstTradeDate;
   if(b && monthlyCut({ interval: v.interval, firstTs: b.ts, firstTrade: ft }))
     return { lead: "Start of monthly bars", day: dayWords(b), tail: ` (daily and weekly bars go back to ${fmtDayKey(dateStr(ft), { weekday: false, year: true })})` };
-  if(isSubMinute(v.interval)) return { lead: "Collected since", day: dayWords(b, v.interval, inst.model.meta), tail: limitWords(v.interval, v.symbol) };
-  return { lead: "Start of available data", day: dayWords(b), tail: limitWords(v.interval, v.symbol) };
+  return { lead: "Start of available data", day: dayWords(b, v.interval, inst.model.meta), tail: limitWords(v.interval, v.symbol) };
 }
 
 /* ---- the note in a chart's main pane ---- */
@@ -265,7 +262,7 @@ function noteText(inst){
   if(!r || r.from > 0.5) return "";                                  // the first bar is not in view
   if(cur.busy) return "Loading earlier bars…";
   if(!cur.start) return "";
-  if(isFred(v.symbol)) return "";                                     // (the series' own first value; nothing more exists)
+  if(isFred(v.symbol) || isSubMinute(v.interval)) return "";                                     // (the series' own first value; nothing more exists)
   const s = startWords(inst, v);
   return `${s.lead} · ${s.day}${s.tail}`;
 }

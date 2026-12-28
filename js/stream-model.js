@@ -301,7 +301,8 @@ export function foldTrades1s(lastBar, trades, meta = null, offAt = offsetFnFor(m
       if(bars.length && bars[bars.length - 1].ts === Math.floor(cur.ts)) bars[bars.length - 1] = cur;
       else bars.push(cur);
     } else if(!cur || time > cur.time){
-      cur = { time, ts: sec, open: t.price, high: t.price, low: t.price, close: t.price, volume: sz, live: true };
+      const o = fin(t.from) ? t.from : t.price;               // (the price it moved from, where the feed is polled)
+      cur = { time, ts: sec, open: o, high: Math.max(o, t.price), low: Math.min(o, t.price), close: t.price, volume: sz, live: true };
       bars.push(cur);
     } else continue;
     noteSeen(seen, t);
@@ -335,13 +336,14 @@ export function foldTradesTick(lastBar, trades, seen = null){
 /** Local: the shares traded between two of Yahoo's answers, from its day's volume so far: a 1s or tick chart of a stock gets
     them on the price that came with the second one, so volume indicators work there. `was`: the last answer's state (null:
     none yet), `view` the chart's view, `vol` the day's volume, `ts` its second. Nothing is counted over a gap (another view,
-    MAX_VOL_GAP_S without an answer) or when the day's volume starts again. -> {view, vol, ts, owed: not on a bar yet}. */
+    MAX_VOL_GAP_S without an answer) or when the day's volume starts again. -> {view, vol, ts, owed: not on a bar yet,
+    follows: the last answer was just before this one, so a 1s bar opens at its price}. */
 export const MAX_VOL_GAP_S = 60;
 export function tradedSince(was, view, vol, ts){
   const same = was && was.view === view && ts - was.ts <= MAX_VOL_GAP_S;
-  if(!fin(vol) || !(vol > 0)) return { view, vol: same ? was.vol : null, ts, owed: same ? was.owed : 0 };
+  if(!fin(vol) || !(vol > 0)) return { view, vol: same ? was.vol : null, ts, owed: same ? was.owed : 0, follows: !!same };
   const more = same && fin(was.vol) && vol > was.vol ? vol - was.vol : 0;
-  return { view, vol, ts, owed: (same ? was.owed : 0) + more };
+  return { view, vol, ts, owed: (same ? was.owed : 0) + more, follows: !!same };
 }
 
 /** A gate that lets the buffered ticks through at most every `minMs`: add(tick); wait(now) -> ms until they may be

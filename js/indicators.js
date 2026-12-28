@@ -720,22 +720,6 @@ export function track(kind, cs, params = {}){
   return new C({ ...DEFAULTS[kind], ...params }).init(cs || []);
 }
 
-/** Local: how many bars `kind` with `params` needs before it shows its first value (a tracker over made-up bars; `parts`: the outputs that
-    count, default all), or null
-    when WARM_MAX are not enough. Asked while a 1s or tick chart is still collecting its bars. */
-const WARM_MAX = 1500, warm = new Map();
-export function barsNeeded(kind, params = {}, parts = null){
-  const id = kind + JSON.stringify([params, parts]);
-  if(!warm.has(id)){
-    const cs = Array.from({ length: WARM_MAX }, (_, i) => { const c = 100 + Math.sin(i * 1.7) + Math.cos(i * 0.31); return { time: 86400 + i, ts: 86400 + i, open: c, high: c + 0.5, low: c - 0.5, close: c + 0.1, volume: 10 }; });
-    const tr = track(kind, cs, params), cols = tr.keys ? tr.keys.filter(k => !parts || parts.includes(k)).map(k => tr.vals[k]) : [tr.vals];
-    let n = null;
-    for(let i = 0; i < WARM_MAX && n == null; i++) if(cols.some(c => c[i] != null)) n = i + 1;
-    warm.set(id, n);
-  }
-  return warm.get(id);
-}
-
 /** A live tick for tracker `tr`: `bar` replaces the last bar (same time) or is appended (later
     time). Updates tr.out in place and returns {point}: the new last output point(s) (one
     {time, value}; Bollinger {up, mid, lo}; MACD {line, signal, hist}) or null while the indicator

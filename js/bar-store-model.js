@@ -26,10 +26,10 @@
    one block; anything else a bar carries (partial, fill, live, prevClose, a later item's field) rides along as is. */
 import { DAILY_INTERVALS } from "./state.js";
 import { dateStr, dayToEpoch, bucketStart } from "./time.js";
-import { HISTORY_DAYS, spanDays, barSeconds, addMonths, priceRatio, mergeEvents } from "./history-model.js";
+import { HISTORY_DAYS, spanDays, barSeconds, addMonths, priceRatio, mergeEvents, fillBetween } from "./history-model.js";
 import { seamRatio, scaleFactors } from "./total-return.js";
 import { isFred } from "./userdata.js";
-import { MAX_SUBMIN_BARS, SUBMIN_TRIM } from "./stream-model.js";
+import { MAX_SUBMIN_BARS, SUBMIN_TRIM, MAX_VOL_GAP_S, foldTrades1s } from "./stream-model.js";
 
 export const DB_NAME = "chartdesk-history";
 export const DB_VERSION = 1;
@@ -296,16 +296,28 @@ export function collectedNow(bars, nowS, max = MAX_SUBMIN_BARS - SUBMIN_TRIM){
   const kept = (bars || []).filter(b => b.ts >= nowS - SUBMIN_KEEP_S);
   return kept.length > max ? kept.slice(kept.length - max) : kept;
 }
-/** Local: two runs of collected bars in one: every second, or every trade (by its id, else by its moment and price; the
-    ticks numbered on from the first one). `newer`'s copy of a bar in both. */
+/** Local: two runs of collected bars in one: every live second, or every live trade (by its id, else by its moment and
+    price); `newer`'s copy of a bar in both. The filled ones (`est`) are `newer`'s, else `older`'s. Ticks numbered on. */
 export function joinCollected(older, newer, interval){
   const key = b => interval === "1s" ? b.time : b.tid ?? `${b.ts}:${b.close}`, all = new Map();
-  for(const b of older || []) all.set(key(b), b);
-  for(const b of newer || []) all.set(key(b), b);
-  const out = [...all.values()].sort((a, b) => a.ts - b.ts);
+  for(const b of older || []) if(!b.est) all.set(key(b), b);
+  for(const b of newer || []) if(!b.est) all.set(key(b), b);
+  const est = l => (l || []).filter(b => b.est), fill = est(newer).length ? est(newer) : est(older);
+  const out = fillBetween([...all.values()].sort((a, b) => a.ts - b.ts), fill);
   if(interval !== "tick" || !out.length) return out;
   const first = out[0].time;
   return out.map((b, i) => b.time === first + i ? b : { ...b, time: first + i });
+}
+/** Local: the live bars a chart at the other of the two intervals collected, as bars of `to`: a 1s chart takes a tick
+    chart's trades; a tick chart takes a stock's seconds, each of which is one price (a coin's hold many trades: none). */
+export const otherOf = interval => interval === "1s" ? "tick" : "1s";
+export function fromOther(bars, to, meta){
+  const live = (bars || []).filter(b => !b.est);
+  if(to === "1s"){
+    const own = meta?.instrumentType !== "CRYPTOCURRENCY";
+    return foldTrades1s(null, live.map((b, i) => ({ price: b.close, size: b.volume, ts: b.ts, from: own && i && b.ts - live[i - 1].ts <= MAX_VOL_GAP_S ? live[i - 1].close : null })), meta).bars;
+  }
+  return meta?.instrumentType === "CRYPTOCURRENCY" ? [] : live.map((b, i) => ({ time: i + 1, ts: b.ts, open: b.close, high: b.close, low: b.close, close: b.close, volume: b.volume || 0, live: true }));
 }
 /** The record to store when `incoming` ({bars, meta, events, dataAt, fetchedAt, atStart}) is written over `existing`
     (a record with unpacked `bars`, or null), at UTC second `nowS`. Returns {bars, meta, events, dataAt, fetchedAt,

@@ -15,7 +15,7 @@
    come back before the merged record is put). The page going hidden (another tab, minimised) still writes at once
    (flushSaves on visibilitychange: the page is alive then); pagehide tries too. */
 import { createBarStore } from "./bar-store.js";
-import { diskKey, sliceForView, sliceMeta, coversSpan, tailPlan, olderFromRecord, mergeRecord, formingFrom, parseDiskKey, isCollected, collectedNow } from "./bar-store-model.js";
+import { diskKey, sliceForView, sliceMeta, coversSpan, tailPlan, olderFromRecord, mergeRecord, formingFrom, parseDiskKey, isCollected, collectedNow, joinCollected, fromOther, otherOf } from "./bar-store-model.js";
 import { cacheEntry } from "./switching.js";
 import { atDataStart } from "./history-model.js";
 
@@ -146,16 +146,19 @@ export const chartDiskTier = {
       request finds no answer (the server stopped), so a symbol seen before still displays offline. */
   async get(key, view){
     if(!store || !view || !view.symbol) return null;
-    const rec = await record(diskKey(view.symbol, view.interval, view.prepost));
-    if(!rec || !rec.bars || !rec.bars.length) return null;
+    let rec = await record(diskKey(view.symbol, view.interval, view.prepost));
     if(isCollected(view.interval)){
-      // local: 1s and tick bars, collected while a chart showed them: the last day's, then the answer's trades on them
-      const bars = collectedNow(rec.bars, nowS());
+      // local: 1s and tick bars, collected while a chart showed either: the last day's, then the answer's on them
+      const other = await record(diskKey(view.symbol, otherOf(view.interval), view.prepost));
+      if(!rec && !other) return null;
+      const own = rec?.bars || [], bars = collectedNow(joinCollected(other ? fromOther(other.bars, view.interval, other.meta) : [], own, view.interval), nowS());
+      rec = rec || other;
       if(!bars.length) return null;
       const e = cacheEntry(view, rec.meta, bars, rec.events, rec.dataAt);
       e.disk = { tail: null, dataAt: rec.dataAt, fetchedAt: rec.fetchedAt, covered: true };
       return e;
     }
+    if(!rec || !rec.bars || !rec.bars.length) return null;
     const covered = coversSpan(rec.bars, view.span, view.interval, rec.atStart);
     const { bars, from, prevClose } = sliceForView(rec.bars, covered ? view : { ...view, span: "max" });
     if(!bars.length) return null;

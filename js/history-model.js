@@ -470,7 +470,7 @@ function foldLiveLast(held, fresh){
     last price stamped with its second (server/api.py's seed): it counts only when it is later than every trade held. ->
     `fresh` when nothing is held, `held` itself when the answer brings no other trade, else the trades of both by their
     moment (`ts`), numbered on from the first one held (so trades that only follow leave every number held as it is). */
-export function mergeTicks(held, fresh){
+function realTicks(held, fresh){
   const hs = held || [], fr = fresh || [];
   if(!hs.length || !fr.length) return fr;
   const ids = new Set(hs.map(b => b.tid).filter(id => id != null)), last = hs[hs.length - 1];
@@ -484,7 +484,7 @@ export function mergeTicks(held, fresh){
 /** Local: a 1s chart's answer `fresh` for the bars held `held`: the seconds of both. No feed sends these bars again, so none
     held is lost; of one second in both, the copy with more volume stands (the held one on a tie). A bar with no volume in
     the answer is a quote's last price (server/api.py's seed): it counts only when it is later than every bar held. */
-export function mergeSeconds(held, fresh){
+function realSeconds(held, fresh){
   const hs = held || [], fr = fresh || [];
   if(!hs.length || !fr.length) return fr;
   const last = hs[hs.length - 1].time, at = new Map(hs.map((b, i) => [b.time, i])), out = hs.slice();
@@ -495,6 +495,32 @@ export function mergeSeconds(held, fresh){
     else if(b.time > last || b.volume > 0){ out.push(b); changed = true; }
   }
   return changed ? out.sort((a, b) => a.time - b.time) : hs;
+}
+/** Local: a 1s or tick chart's bars: the live ones of both (realTicks, realSeconds), and between them the ones made from the
+    1-minute prices (`est`, server/submin.py): the answer's, and before its first the held ones. They fill every stretch
+    nobody listened to, so a chart is whole when it opens and after a break. -> `held` itself when nothing changed. */
+export function mergeLiveBars(held, fresh, interval){
+  const hs = held || [], fr = fresh || [];
+  if(!hs.length || !fr.length) return fr;
+  const real = b => !b.est, live = (interval === "tick" ? realTicks : realSeconds)(hs.filter(real), fr.filter(real));
+  const fill = fr.filter(b => b.est), from = fill.length ? fill[0].ts : Infinity;
+  const all = fillBetween(live, hs.filter(b => b.est && b.ts < from).concat(fill));
+  const first = hs[0].time, out = interval === "tick" ? all.map((b, i) => b.time === first + i ? b : { ...b, time: first + i }) : all;
+  return out.length === hs.length && out.every((b, i) => b === hs[i] || sameBar(b, hs[i])) ? hs : out;
+}
+const sameBar = (a, b) => a.time === b.time && a.ts === b.ts && a.open === b.open && a.high === b.high && a.low === b.low && a.close === b.close && (a.volume || 0) === (b.volume || 0);
+/** Live bars `live` and the filled ones `fill` (both ascending by `ts`) in one: no filled bar within FILL_GAP_S of a live one. */
+const FILL_GAP_S = 15;
+export function fillBetween(live, fill){
+  const out = [];
+  let i = 0;
+  for(const b of fill){
+    while(i < live.length && live[i].ts <= b.ts) out.push(live[i++]);
+    if((i > 0 && b.ts - live[i - 1].ts < FILL_GAP_S) || (i < live.length && live[i].ts - b.ts < FILL_GAP_S)) continue;
+    out.push(b);
+  }
+  while(i < live.length) out.push(live[i++]);
+  return out;
 }
 /** Final audit A10 fix round 1: what Yahoo's answer `fresh` (parsed bars of v8 result `r`, for `interval`) leaves of the
     bars held for the same data (`held`: a chart's bars, a memory copy's, a bar-cache record's, a tab's daily history;
@@ -509,8 +535,7 @@ export function mergeSeconds(held, fresh){
     answer's first are the caller's: joinHistory, joinBars). */
 export function keepAnswer(held, fresh, r, interval, heldMeta = null){
   const hs = held || [];
-  if(interval === "tick") return mergeTicks(hs, fresh);
-  if(interval === "1s") return mergeSeconds(hs, fresh);
+  if(interval === "tick" || interval === "1s") return mergeLiveBars(hs, fresh, interval);
   let fr = uncarryDay(fresh, hs, r?.meta, interval);
   if(!hs.length || !fr || !fr.length) return fr;
   fr = foldLiveLast(hs, fr);

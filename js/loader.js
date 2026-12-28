@@ -26,7 +26,7 @@ import { loadIndicator, paintChartArea, showLoadPane, hideLoadPane, loadPaneView
 import { renderIntervalButtons, renderRangeButtons, renderTypeBtn } from "./toolbar.js";
 import { compareFollow, compareTick } from "./compare.js";   // item 20
 import { parseCandles, liveRangeFor, mergeLive, sameLiveTick, liveMeta, liveTrade, fillBucket, fillFor, refill, uncarryDay, lackBucket } from "./candles.js";
-import { splitAfterTail, DISK_WAIT_MS } from "./bar-store-model.js";   // item 27: the tail after a disk paint
+import { splitAfterTail, DISK_WAIT_MS, isCollected, joinCollected, fromOther, otherOf } from "./bar-store-model.js";   // item 27: the tail after a disk paint
 import { loadSpan, spanWindow, rangeLogical, keptLogical, zoomOf, zoomLogical, windowBack, keepShown, laterHeld, mergeEvents, prependBars, scaleDividends, addedEvents } from "./history-model.js";   // item 18
 import { historyShown } from "./history.js";   // item 18: the backfill follows the bars on screen
 import { normPrefs } from "./prefs.js";
@@ -576,7 +576,7 @@ function keepOlder(inst, view, cs, events, r = null){
   // day never opens with the day before's extremes (Yahoo's restamped row). Fix round 1: one pure helper with the
   // prefetch (history-model.js keepShown / keepAnswer): a live last bar folds into the forming bar on screen, and a bar
   // on screen that was cut short when it was taken is not put back for a period that has ended since. Local: a tick chart's
-  // two answers meet by their trades' ids and moments, never by the bars' numbers (history-model.js mergeTicks)
+  // two answers meet by their trades' ids and moments, never by the bars' numbers (history-model.js mergeLiveBars)
   return keepShown(m.candles, m.meta, L.shownEvents, cs, events, r, view.interval);
 }
 /** Put a cached copy of `view` on screen at once: the steps of a load's apply, with no request.
@@ -655,7 +655,7 @@ function speakView(view){
 function lookDisk(inst, view, seq, place, t0){
   const L = my(inst);
   let p;
-  try{ p = Promise.resolve(diskTier.get(chartCacheKey(view), view)); }catch(e){ p = Promise.resolve(null); }
+  try{ p = Promise.resolve(diskGet(chartCacheKey(view), view)); }catch(e){ p = Promise.resolve(null); }
   const got = p.catch(() => null);
   const look = got.then(entry => entry && entry.disk?.covered !== false && L.answerSeq !== seq
                                  && paintCached(inst, entry, view, seq, place, t0, "disk") ? entry : null).catch(() => null);
@@ -914,10 +914,15 @@ async function keepPrefetched(view, ans){
 }
 /** Final audit A10 fix round 2: the bar cache's copy of `view` (any length: a shorter record still holds the bars an
     answer may blank), or null; never throws. */
+/** The disk tier's copy; local: of a 1s or tick view with what memory holds of it and the disk does not yet. */
+async function diskGet(key, view){
+  const e = await diskTier.get(key, view), mem = isCollected(view.interval) ? chartCache.peek(key) : null;
+  return e && mem ? { ...e, candles: joinCollected(e.candles, mem.candles, view.interval) } : e;
+}
 async function diskCopy(key, view){
   if(!diskTier?.get) return null;
   try{
-    const e = await diskTier.get(key, view);
+    const e = await diskGet(key, view);
     return e && Array.isArray(e.candles) && e.candles.length ? e : null;
   }catch(err){ return null; }                              // a disk tier must never break a prefetch
 }
@@ -925,6 +930,17 @@ async function diskCopy(key, view){
     bars on screen when it was left. Final audit A10b: history-model.js laterHeld (of the same last period, the later
     quote: was the later last bar's ts, a tie for two D copies of one forming day). */
 const laterCopy = (a, b) => laterHeld(a, b, e => e.candles);
+/** Local: before a 1s or tick chart is painted: what the other of the two collected meanwhile goes into this one's memory
+    copy (one with no filled bars is not painted: its answer, or the disk's copy, is merged over these). */
+function shareCollected(view){
+  if(!isCollected(view.interval)) return;
+  const keyAt = iv => chartCacheKey({ ...view, interval: iv }), sib = chartCache.peek(keyAt(otherOf(view.interval))), own = chartCache.peek(keyAt(view.interval));
+  const more = sib ? fromOther(sib.candles, view.interval, sib.meta) : [];
+  if(!more.length) return;
+  const cs = joinCollected(more, own?.candles, view.interval);
+  if(own){ own.candles = cs; if(sib.meta?.regularMarketTime > own.meta?.regularMarketTime) own.meta = { ...own.meta, regularMarketTime: sib.meta.regularMarketTime, regularMarketPrice: sib.meta.regularMarketPrice }; }
+  else chartCache.put(cacheEntry(view, { ...sib.meta, dataGranularity: view.interval, filled: 0, tickTids: null, tickTimes: null }, cs, sib.events, sib.dataAt));
+}
 /** Prefetch `sym`'s chart at the interval and range choosing it would load (the current ones; item 25: from a FRED
     series the user's own) for `slot` ("pointer" | "keys"), after `delay` ms (switching.js PREFETCH_DELAY_MS for a
     resting pointer, 0 for keyboard focus). */
@@ -1031,7 +1047,9 @@ export async function loadChart(fit=true, opts={}){
   if(user) cellHooks.loading?.(inst);
   // item 50: memory first, painted right here (no await before it); else the spinner, the disk tier
   // (item 27) and the network race
-  const painted = user && paintCached(inst, chartCache.get(chartCacheKey(view)), view, seq, place, t0, "memory");
+  shareCollected(view);
+  const memCopy = chartCache.get(chartCacheKey(view));
+  const painted = user && !(memCopy && isCollected(view.interval) && !memCopy.candles.some(b => b.est)) && paintCached(inst, memCopy, view, seq, place, t0, "memory");
   let diskLook = null;
   if(user && !painted){
     // item 45: the bars on screen stay (never dimmed) until this view's are parsed; the 2 px bar
@@ -1423,7 +1441,7 @@ export async function refreshLive(inst = activeChart()){
         const tsVal = meta.regularMarketTime || Math.floor(Date.now() / 1000);
         L.dayVol = tradedSince(L.dayVol, streamViewId(key), meta.regularMarketVolume, tsVal);
         if(!prev || meta.regularMarketPrice !== prev.close || tsVal > Math.floor(prev.ts || 0)){
-          if(applyTicks(inst, sym, [{ price: meta.regularMarketPrice, size: L.dayVol.owed, ts: tsVal, at: Date.now() }])) L.dayVol.owed = 0;
+          if(applyTicks(inst, sym, [{ price: meta.regularMarketPrice, size: L.dayVol.owed, ts: tsVal, at: Date.now(), from: L.dayVol.follows && prev ? prev.close : null }])) L.dayVol.owed = 0;
         }
       }
       return;
