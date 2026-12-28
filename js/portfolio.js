@@ -69,7 +69,7 @@ import { buildBook, portfolioView, convertTxs, sortRows, parseSort, nextSort, PO
          sortTxs, cashOf, newId, openSymbols, normTx, missingSplits, rememberMapping, typeWord, cleanAccountName, sameAccount, ACCOUNT_NAME_MAX,
          txErrors } from "./portfolio-model.js";
 import { dividendModel, dividendTx, recordedBefore } from "./dividends-model.js";
-import { mountDividends, paintDividends } from "./portfolio-dividends.js";
+import { mountDividends, paintDividends, ownAmount } from "./portfolio-dividends.js";
 
 export { isPortfolioDialogOpen, closePortfolioDialog };
 const K = s => String(s ?? "").trim().toUpperCase();
@@ -750,6 +750,13 @@ function saveTx(tx, editId = null){
   announceSoon("portfolio", "Saved.", 200);
   return true;
 }
+/** What the dividend transactions `list` pay, each in its symbol's own currency: one sum per currency
+    ("$12.50, 2,500 JPY"), never yen and dollars in one. */
+function dividendCash(list){
+  const sums = new Map();
+  for(const t of list){ const cur = currencyOf(t.symbol) || BASE; sums.set(cur, (sums.get(cur) || 0) + cashOf(t)); }
+  return [...sums].map(([cur, v]) => ownAmount(v, cur, { fmtMoney, baseCurrency: BASE })).join(", ");
+}
 /** Item 29: record past dividends (dividends-model.js pastDividends entries) as dividend
     transactions in one edit, through the same commit as every edit, with one Undo for them all. */
 function addDividends(list){
@@ -762,9 +769,9 @@ function addDividends(list){
   }
   if(!added.length) return 0;
   edited();
-  const total = added.reduce((s, t) => s + cashOf(t), 0);
-  const what = added.length === 1 ? `Dividend ${added[0].symbol} ${added[0].date} ${fmtMoney(total)} added`
-                                  : `${added.length} dividends added (${fmtMoney(total)})`;
+  const cash = dividendCash(added);
+  const what = added.length === 1 ? `Dividend ${added[0].symbol} ${added[0].date} ${cash} added`
+                                  : `${added.length} dividends added (${cash})`;
   toast(what, 10000, { id: "pfo-div", action: { label: "Undo", run: () => {
     const q = pf();
     let n = 0;
@@ -781,8 +788,8 @@ function removeDividends(ids){
   for(const id of ids || []){ const i = p.transactions.findIndex(x => x.id === id); if(i >= 0) gone.push({ i, t: p.transactions.splice(i, 1)[0] }); }
   if(!gone.length) return 0;
   edited();
-  const total = gone.reduce((s, g) => s + cashOf(normTx(g.t)), 0);
-  const what = gone.length === 1 ? `Dividend ${gone[0].t.symbol} ${gone[0].t.date} ${fmtMoney(total)} removed` : `${gone.length} dividends removed (${fmtMoney(total)})`;
+  const cash = dividendCash(gone.map(g => g.t));
+  const what = gone.length === 1 ? `Dividend ${gone[0].t.symbol} ${gone[0].t.date} ${cash} removed` : `${gone.length} dividends removed (${cash})`;
   toast(what, 10000, { id: "pfo-div", action: { label: "Undo", run: () => {
     const q = pf();
     let n = 0;

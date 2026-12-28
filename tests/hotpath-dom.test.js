@@ -9499,6 +9499,144 @@ function item29(t){
            `${rel(-10)} 10 sh × $0.50 · not paid yet (pays ${rel(10)}) | ${rel(-100)} 10 sh × $0.50`, "the older one paid ~80 days ago: nothing said");
     });
   });
+
+  t.test("item 29, currencies: the section painted with a payer in yen. Without a rate: A year and the next payment are a dash, the tooltips and the note say why, the offers and the doubles are in yen (never $2,500.00); with one (1/150): the totals, A year and the next payment in dollars, the offers still in yen", async a => {
+    await withPage({}, async env => {
+      const PD = await import("../js/portfolio-dividends.js"), DM = await import("../js/dividends-model.js");
+      const PM = await import("../js/portfolio-model.js"), F = await import("../js/format.js");
+      // portfolio.js's own element helpers (not exported), as mountDividends takes them
+      const doc = env.dom.doc, host = doc.body.appendChild(doc.createElement("div"));
+      const el = (tag, cls, text) => { const e = doc.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; };
+      const group = (parent, cls, title) => { const sec = el("section", cls), h = el("h3", null, title); sec.append(h); parent.append(sec); return { sec, head: h, h }; };
+      const rowsList = (parent, ids) => {
+        const dl = el("dl", "dt-rows"), out = {};
+        for(const [id, label] of ids){ const row = el("div", "dt-row"), dt = el("dt", null, label), dd = el("dd"); row.append(dt, dd); dl.append(row); out[id] = { row, dt, dd }; }
+        parent.append(dl); return out;
+      };
+      const D = PD.mountDividends(host, { el, group, rowsList });
+      const fmtMoney = v => PM.money(v, { fmt: (x, d) => F.fmtNum(x, d) });
+      const c = { setText: (e, x) => { if(e.textContent !== x) e.textContent = x; }, setCls: (e, x) => { e.className = x; }, setAttr: (e, k, v) => e.setAttribute(k, v),
+                  fmtMoney, fmtMoneyShort: fmtMoney, openSymbol(){}, add(){}, remove(){}, edit(){}, repaint(){}, accountName: () => "", many: false, hasTxs: true,
+                  year: "2026", baseCurrency: "USD", sigExtra: true, fallback: null };
+      // 100 9999.T bought at 2,000 JPY, now 3,000, 100 JPY a year (25 a quarter), September's recorded twice (added here, and the
+      // broker's row on its pay date); 10 KOX bought at $60, now $80, $2.12 a year, no payment dates yet
+      const txs = [T28("t1", "2025-01-06", "buy", "9999.T", 100, 2000), T28("t2", "2025-01-06", "buy", "KOX", 10, 60),
+                   { ...T28("n1", "2026-09-10", "dividend", "9999.T", 100, 25), note: "Ex-date 2026-09-10" }, T28("b1", "2026-09-25", "dividend", "9999.T", 0, 2500)];
+      const info = { "9999.T": { divs: ["2025-12-10", "2026-03-10", "2026-06-10", "2026-09-10"].map(day => ({ day, amount: 25 })), splits: [], quote: { dividendRate: 100 }, summary: null },
+                     KOX: { divs: null, splits: [], quote: { dividendRate: 2.12 }, summary: null } };
+      const paint = rate => PD.paintDividends(D, DM.dividendModel({ book: PM.buildBook(txs), txs, accountIds: ["a1"], infoOf: s => info[s] || null, today: "2026-11-18", year: "2026",
+        priceOf: s => s === "KOX" ? 80 : 3000, rateOf: s => s === "KOX" ? 1 : rate, currencyOf: s => s === "KOX" ? "USD" : "JPY" }), c);
+      const row = sym => D.tbody.children.find(r => r.textContent.startsWith(sym)), year = sym => row(sym).children[1].textContent;
+      const order = () => D.tbody.children.map(r => r.querySelector("b").textContent).join();
+      const inYen = when => {
+        a.eq(D.offers.children.map(li => li.textContent).join(" | "), ["2026-06-10", "2026-03-10", "2025-12-10"].map(d => `${d}9999.T2,500 JPY100 sh × 25.00 JPYAdd✎`).join(" | "), when + ": the offers in yen");
+        a.eq(D.offers.children[0].querySelector(".pfo-dadd").getAttribute("aria-label"), "Add the 9999.T dividend of 2026-06-10: 2,500 JPY");
+        a.eq(D.twice.children.map(li => li.textContent).join(" | "), "2026-09-109999.T2,500 JPYadded here 2026-09-10 · also 2026-09-25 2,500 JPYRemove", when + ": the doubles too");
+        a.ok(D.twice.children[0].querySelector(".pfo-drm").getAttribute("aria-label").startsWith("Remove the 9999.T dividend added here on 2026-09-10, 2,500 JPY:"));
+        a.ok(!/\$(2,500|5,000|10,000)/.test(D.g.sec.textContent), when + ": no yen amount written as dollars");
+      };
+
+      paint(null);                                             // no rate
+      a.eq(order(), "KOX,9999.T", "the one left out last");
+      a.eq(year("9999.T"), "—"); a.eq(year("KOX"), "$21.20");
+      const tip = row("9999.T").dataset.tip;
+      a.ok(tip.startsWith("9999.T: 100 shares × 100.00 JPY a year (Yahoo's forward rate) = 10,000 JPY (no JPY to USD rate just now: left out of the totals)"), tip);
+      a.ok(!tip.includes("$"), tip); a.eq(row("9999.T").querySelector(".pfo-open").getAttribute("aria-label"), tip + ". Open its chart");
+      a.eq(D.note.textContent, "No payment dates yet for KOX: not in the months. No JPY to USD rate just now: 9999.T is left out of the totals.");
+      a.eq(D.rows.income.dd.textContent, "$21.20", "KOX alone"); a.eq(D.rows.all.dd.textContent, "$0.00", "no yen counted as dollars");
+      a.eq(D.up.children.map(li => li.textContent).join(" | "), "2026-12-10est.9999.T—100 sh × 25.00 JPY");
+      const upTip = D.up.children[0].dataset.tip;
+      a.ok(upTip.endsWith("your 100 shares would receive 2,500 JPY") && !upTip.includes("$"), upTip);
+      inYen("no rate");
+
+      paint(1 / 150);                                          // the rate came
+      a.eq(order(), "9999.T,KOX", "by income");
+      a.eq(year("9999.T"), "$66.67", "10,000 JPY / 150"); a.eq(year("KOX"), "$21.20");
+      a.ok(row("9999.T").dataset.tip.includes("× 100.00 JPY a year (Yahoo's forward rate) = $66.67 at today's JPY rate"), row("9999.T").dataset.tip);
+      a.eq(D.note.textContent, "No payment dates yet for KOX: not in the months.", "no rate missing");
+      a.eq(D.rows.income.dd.textContent, "$87.87", "66.67 + 21.20"); a.eq(D.rows.ytd.dd.textContent, "$33.33", "5,000 JPY / 150"); a.eq(D.rows.all.dd.textContent, "$33.33");
+      a.eq(D.up.children.map(li => li.textContent).join(" | "), "2026-12-10est.9999.T$16.67100 sh × 25.00 JPY");
+      inYen("with a rate");
+    });
+  });
+
+  t.test("item 29, currencies: the toasts of dividends added and removed name each amount in its symbol's currency (2,500 JPY, was $2,500.00) and total a batch per currency ($12.50, 5,000 JPY, never one sum of both); each Undo puts the transactions back as they were", async a => {
+    const txs = [T28("t1", "2026-01-05", "buy", "9999.T", 100, 2000), T28("t2", "2026-01-05", "buy", "PFA", 25, 100)];
+    await pfPage(txs, async ({ PF, S, env, clock, hist, start, tab }) => {
+      hist.handler = sym => {
+        if(sym !== "9999.T") return divHistory(sym, sym === "PFA" ? ["2026-08-10"] : []);
+        const h = divHistory(sym, ["2026-03-10", "2026-06-10"], 25); h.chart.result[0].meta.currency = "JPY"; return h;
+      };
+      const live = env.dom.doc.createElement("div"); live.id = "feedAnnounce"; env.dom.doc.body.appendChild(live);
+      await start();
+      const sec = tab().querySelector(".pfo-div"), offers = () => sec.querySelector(".pfo-doff").children, twice = () => sec.querySelector(".pfo-dtwice").children;
+      const list = () => JSON.stringify(S.getDoc().portfolio.transactions), toast = () => env.$("#toasts").children.at(-1);
+      const said = () => toast().querySelector(".toast-msg").textContent;
+      const press = async b => { click(b); await clock.advance(0); };
+      const undo = async (was, what) => { await press(toast().querySelector(".toast-btn")); a.eq(list(), was, what + ": Undo"); };
+      const before = list();
+      a.eq(offers().map(li => li.dataset.k).join(), "PFA|a1|2026-08-10,9999.T|a1|2026-06-10,9999.T|a1|2026-03-10");
+      // one in yen
+      await press(offers()[1].querySelector(".pfo-dadd"));
+      a.eq(said(), "Dividend 9999.T 2026-06-10 2,500 JPY added");
+      await undo(before, "one in yen"); a.eq(offers().length, 3, "offered again");
+      // dollars and yen in one batch: a sum each
+      await press(sec.querySelector(".pfo-dall"));
+      a.eq(said(), "3 dividends added ($12.50, 5,000 JPY)");
+      await undo(before, "a mixed batch"); a.eq(offers().length, 3);
+      // one in dollars, then a batch in yen alone: one sum
+      await press(offers()[0].querySelector(".pfo-dadd"));
+      a.eq(said(), "Dividend PFA 2026-08-10 $12.50 added");
+      await press(sec.querySelector(".pfo-dall"));
+      a.eq(said(), "2 dividends added (5,000 JPY)");
+      // the broker's rows of June's and August's come in from another window: Remove takes the ones added here out
+      const prev = JSON.parse(JSON.stringify(S.getDoc()));
+      S.getDoc().portfolio.transactions.push(T28("b1", "2026-06-24", "dividend", "9999.T", 0, 2500), T28("b2", "2026-08-13", "dividend", "PFA", 0, 12.5));
+      PF.portfolioRemote(prev, S.getDoc()); await clock.advance(0);
+      a.eq(twice().map(li => li.dataset.k.split("|")[0]).join(), "PFA,9999.T");
+      const doubled = list();
+      await press(twice()[1].querySelector(".pfo-drm"));
+      a.eq(said(), "Dividend 9999.T 2026-06-10 2,500 JPY removed");
+      await clock.advance(200);
+      a.ok(live.textContent.includes("Dividend 9999.T 2026-06-10 2,500 JPY removed."), "and read out so: " + live.textContent);
+      await undo(doubled, "removed, in yen"); a.eq(twice().length, 2);
+      await press(twice()[0].querySelector(".pfo-drm"));
+      a.eq(said(), "Dividend PFA 2026-08-10 $12.50 removed");
+      await undo(doubled, "removed, in dollars");
+    });
+  });
+
+  t.test("item 29, currencies: a symbol with dividends only (never bought here, so not one of the value chart's) whose currency has no rate: the tab's own timer asks JPYUSD=X again a minute after its try with no tick (was: never), then its dividend counts and nothing more is due", async a => {
+    const txs = [T28("t1", "2026-01-05", "buy", "PFA", 10, 100), T28("d1", "2026-09-15", "dividend", "9999.T", 0, 2500)];
+    await pfPage(txs, async ({ PF, PFM, clock, hist, start, tab }) => {
+      hist.handler = sym => perfHistory(sym);
+      const QS = await import("../js/quote-store.js"), f0 = globalThis.fetch;
+      let asks = 0, rate = null;
+      globalThis.fetch = async (url, init) => {
+        const u = new URL(String(url), LOCATION.href);
+        if(u.pathname !== "/api/quote" || u.searchParams.get("symbols") !== "JPYUSD=X") return f0(url, init);
+        asks++;
+        if(rate == null) return f0(url, init);                 // 503, as without a crumb
+        return { status: 200, ok: true, headers: { get: () => null }, json: async () => ({ quoteResponse: { result: [{ symbol: "JPYUSD=X", regularMarketPrice: rate }], error: null } }) };
+      };
+      try{
+        QS.storeQuotes([{ symbol: "9999.T", quoteType: "EQUITY", currency: "JPY", regularMarketPrice: 3000, regularMarketChangePercent: 0, regularMarketTime: PF_T0 / 1000 - 60 }], PF_T0, PF_T0);
+        await start();
+        const sec = tab().querySelector(".pfo-div"), note = () => sec.querySelector(".pfo-dnote").textContent;
+        const all = () => sec.querySelectorAll(".dt-row").find(r => r.dataset.r === "all").querySelector("dd").textContent;
+        a.eq(hist.asks("9999.T"), 0, "not one of the value chart's symbols");
+        a.eq(asks, 1, "the rate asked"); a.eq(all(), "$0.00", "2,500 JPY is not $2,500");
+        a.ok(note().endsWith("No JPY to USD rate just now: 9999.T is left out of the totals."), note());
+        a.eq(PF.portfolioInfo().retry.length, 0, "no history to ask again"); a.eq(PF.portfolioInfo().retryArmed, true, "the timer is the rate's");
+        await clock.advance(PFM.RETRY_MS - 2000);
+        a.eq(asks, 1, "not before the minute");
+        rate = 1 / 150;
+        await clock.advance(3000);
+        a.eq(asks, 2, "a minute after its try"); a.eq(all(), "$16.67", "2,500 JPY / 150"); a.ok(!note().includes("rate just now"), note());
+        a.eq(PF.portfolioInfo().retryArmed, false, "nothing due: no timer");
+      }finally{ globalThis.fetch = f0; QS.clearQuotes(); }
+    });
+  });
 }
 
 /* ---------------- item 30 fix round 2: js/alerts.js itself on the fake page ----------------

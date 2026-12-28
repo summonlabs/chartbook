@@ -26,9 +26,10 @@ export const OFFERS_SHOWN = 5;
 export const FOCUS_WAIT_MS = 3000;
 const FREQ_WORDS = { 12: "monthly", 4: "quarterly", 2: "twice a year", 1: "yearly" };
 /** An amount in the symbol's own currency `cur`: "2,500 JPY" (a share: "25.00 JPY"); dollars when it is the totals' currency
-    (c.baseCurrency) or not known. The code is kept as Yahoo writes it (GBp is pence). */
+    (c.baseCurrency) or not known. The code is kept as Yahoo writes it (GBp is pence). `c` = {fmtMoney, baseCurrency}
+    (portfolio.js's toasts use ownAmount too). */
 const isForeign = (cur, c) => !!cur && cur !== (c.baseCurrency || "USD");
-const ownAmount = (v, cur, c) => isForeign(cur, c) ? `${c.fmtMoney(v).replace("$", "").replace(/\.00$/, "")} ${cur}` : c.fmtMoney(v);
+export const ownAmount = (v, cur, c) => isForeign(cur, c) ? `${c.fmtMoney(v).replace("$", "").replace(/\.00$/, "")} ${cur}` : c.fmtMoney(v);
 const ownPerShare = (v, cur, c) => isForeign(cur, c) ? `${perShareMoney(v).replace("$", "")} ${cur}` : perShareMoney(v);
 const pct = v => v == null ? "—" : (v * 100).toFixed(2) + "%";
 /** Focus is nowhere the user can see: the page, a control just removed, or one inside an element
