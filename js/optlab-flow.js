@@ -108,10 +108,10 @@ export function analyzeChainFlow(chainsByExpiry, { spot = null, nowTs = Math.flo
         const key = flowKey(symbol, expiry, kind, strike), was = prevVols?.get(key);
         nextVols.set(key, volume);
         if(!volume) continue;
-        const price = pos(c.price), side = quoteSide(c);
+        const price = c.src === "est" && c.tradedToday && pos(c.last) ? c.last : pos(c.price), side = quoteSide(c);      // what was paid for it
         const r = {
           key, symbol, expiry, kind, strike, volume, oi, volOi: oi > 0 ? volume / oi : volume,
-          price, bid: c.bid ?? null, ask: c.ask ?? null, last: c.last ?? null, iv: c.iv ?? null, gamma: c.gamma ?? null, delta: c.delta ?? null,
+          price, mark: pos(c.price), bid: c.bid ?? null, ask: c.ask ?? null, last: c.last ?? null, iv: c.iv ?? null, gamma: c.gamma ?? null, delta: c.delta ?? null,
           premium: volume * price * 100, side, sentiment: sideSentiment(kind, side),
           otm: S > 0 && (call ? strike > S : strike < S), dte, moneynessPct: S > 0 ? (strike - S) / S * 100 : null, at: null,
         };

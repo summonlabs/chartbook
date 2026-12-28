@@ -14,7 +14,7 @@ import { openDrawer, closeDrawer, drawerOpen } from "./drawer.js";
 import { registerSidebarTab } from "./sidebar.js";
 import { showChartView } from "./layout.js";
 import { openSearch } from "./search.js";
-import { fetchOptions, fetchQuote, isAbortError, abortChannel } from "./api.js";
+import { fetchOptions, fetchChart, fetchQuote, isAbortError, abortChannel } from "./api.js";
 import { flatSymbols } from "./userdata.js";
 import { activeOf } from "./watchlists-model.js";
 import { expired } from "./options-model.js";
@@ -39,6 +39,9 @@ import {
   impliedVol,
   baseEquitySymbol,
   parseLabChain,
+  overnightChain,
+  nextUsOpen,
+  horizonOf,
   syntheticChain,
   buildTemplate,
   contractAt,
@@ -61,6 +64,7 @@ import {
   exportMatrixCsv,
   expiryClose,
 } from "./optlab-model.js";
+import { priceHistory } from "./optlab-prices.js";
 import { SENTIMENTS, defaultSentimentTarget, formatOptMovePct, recommendStrategies } from "./optlab-optimizer.js";
 import { renderPayoffChart, renderMiniPayoffSvg, renderRecCardChart } from "./optlab-chart.js";
 import { renderHeatmap } from "./optlab-heatmap.js";
@@ -139,8 +143,8 @@ function chartSymbol(){
   const m = activeChart()?.model;
   return K(m?.symbol || "SPY");
 }
-/** The price of `sym`, or null while none is known: never a made-up one. */
-function chartSpotFor(sym){
+/** The price the chart or a quote has of `sym` itself (a perp: the perp's), or null. */
+function ownPrice(sym){
   const m = activeChart()?.model;
   if(m && K(m.symbol) === sym){
     const last = m.candles?.length ? m.candles[m.candles.length - 1]?.close : null;
@@ -149,19 +153,70 @@ function chartSpotFor(sym){
   }
   const q = heldQuote(sym)?.q;
   if(fin(q?.regularMarketPrice) && q.regularMarketPrice > 0) return q.regularMarketPrice;
-  const se = symExpiries.get(sym);
-  if(fin(se?.spot) && se.spot > 0) return se.spot;
   return null;
 }
-/** The price the Builder and the Optimizer work at: chartSpotFor's, else the nominal one a simulated chain was made at. */
-const labSpot = sym => chartSpotFor(sym) ?? symExpiries.get(sym)?.simSpot ?? null;
+/** The price of `sym`, or null while none is known: never a made-up one. */
+function chartSpotFor(sym){
+  const own = ownPrice(sym), se = symExpiries.get(sym);
+  return own ?? (fin(se?.spot) && se.spot > 0 ? se.spot : null);
+}
+/** `sym` is a perp worked with the real options of its stock. */
+const onStock = sym => { const se = symExpiries.get(sym); return !!se && !se.synthetic && !!se.optionSymbol && se.optionSymbol !== sym; };
+/** The price the lab works `sym`'s options at. Real options: their own stock's, of the moment their prices are from (the
+    chain's answer has both), whatever the chart shows: a perp trades while the stock does not. The Overnight preview: the
+    perp's. Simulated ones: the chart's, else the nominal price they were made at. */
+function labSpot(sym){
+  const se = symExpiries.get(sym);
+  if(se?.synthetic) return chartSpotFor(sym) ?? se.simSpot ?? null;
+  if(se) return nightOn(sym) ? night.spot : fin(se.spot) && se.spot > 0 ? se.spot : null;
+  const stock = baseEquitySymbol(sym);                       // (no chain yet)
+  return stock ? ownPrice(stock) : chartSpotFor(sym);
+}
+/** The volatility the chances of `st` are worked out from: its first expiration's own (null while its chain is not here). */
+const oddsIvOf = st => chainFor(st.symbol, horizonOf(st.legs))?.atmIv ?? null;
+
+/* The Overnight preview (a perp of a stock with real options, while the stock's market is closed): every option again at the
+   perp's price, as of the stock's next open. */
+let overnight = false;
+let night = { sym: null, spot: 0, at: 0, open: 0 };          // the perp's price it is worked out at, when that was taken, the next open
+const nightReady = sym => onStock(sym) && ownPrice(sym) != null && [...chainCache].some(([k, e]) => k.startsWith(sym + "|") && e.chain?.closed);
+const nightOn = sym => overnight && night.sym === sym && night.spot > 0;
+function takeNight(sym){
+  const at = Date.now();
+  night = { sym, spot: ownPrice(sym) ?? 0, at, open: nextUsOpen(at / 1000, symExpiries.get(sym)?.off ?? NY_OFF) };
+}
+/** The strategy's legs at the prices of the mode shown. An entry the user typed, or a saved strategy's, stays: it was paid. */
+function repriceForMode(){
+  if(!strategy || strategy.symbol !== labSym) return;
+  for(const l of strategy.legs){
+    const paid = strategy.held || l.typed ? l.price : null;
+    if(l.kind === "stock"){ if(paid == null && labSpot(labSym) != null) l.price = +labSpot(labSym).toFixed(priceDecimals(labSpot(labSym))); }
+    else if(repriceLegFromChain(l) && paid != null) l.price = paid;
+  }
+}
+function setOvernight(on){
+  if(on && !nightReady(labSym)) return;
+  overnight = on; preview = null;
+  if(on) takeNight(labSym);
+  if(!optState.manualTarget) Object.assign(optState, { targetPrice: null, expectedMove: null });
+  optState.results = [];
+  repriceForMode();
+  payoffChanged();
+}
+/** What the head says of the price: {main, side}: the price worked at, and quietly the other one. */
+function headPrice(sym){
+  if(!onStock(sym)) return { main: fmtPrice(symExpiries.has(sym) ? labSpot(sym) : chartSpotFor(sym), chartPrec(sym)), side: "" };
+  const se = symExpiries.get(sym), own = ownPrice(sym), stock = fmtPrice(se.spot, pricePrec(se.spot));
+  return nightOn(sym) && page !== "flow" ? { main: `${se.optionSymbol} est. ${fmtPrice(night.spot, pricePrec(se.spot))}`, side: `last close ${stock}` }
+    : { main: `${se.optionSymbol} ${stock}`, side: own == null ? "" : `perp ${fmtPrice(own, chartPrec(sym))}` };
+}
 function chartPrec(sym){
   const m = activeChart()?.model;
   const p = chartSpotFor(sym);
   return pricePrec(p, m && K(m.symbol) === sym ? m.meta?.priceHint : undefined);
 }
 /** Decimals of the Builder's prices: enough to tell the rows of a symbol under a cent apart. */
-const labPrec = sym => Math.max(chartPrec(sym), priceDecimals(labSpot(sym)));
+const labPrec = sym => Math.max(onStock(sym) ? pricePrec(symExpiries.get(sym).spot) : chartPrec(sym), priceDecimals(labSpot(sym)));
 
 function askRate(){
   if(rateAsked) return;
@@ -184,7 +239,7 @@ function setAutoRate(rate){
   }
   for(const e of chainCache.values()){
     if(!e.raw || !e.chain) continue;
-    const ch = parseLabChain(e.raw, { r: rate, refTime: e.chain.refTs });
+    const ch = parseLabChain(e.raw, { r: rate, refTime: e.chain.refTs, history: e.history });
     if(ch) e.chain = { ...ch, symbol: e.chain.symbol };
   }
   for(const sym of symExpiries.keys()) refreshSyntheticChains(sym);
@@ -200,14 +255,26 @@ function legIvAtRate(leg, from, to){
 }
 
 const chainKey = (sym, date = null) => `${sym}|${date ?? "first"}`;
+/** The loaded chain of exactly this expiration at the last close, or null. */
+const closeChainFor = (sym, exp) => exp == null ? null : chainCache.get(chainKey(sym, exp))?.chain || null;
+/** `chain` as the mode shows it: itself, or the Overnight preview's (worked out once per price of the perp). */
+const nights = new WeakMap();
+function inMode(sym, chain){
+  if(!chain || chain.synthetic || !nightOn(sym)) return chain;
+  const had = nights.get(chain);
+  if(had?.at === night.at) return had.chain;
+  const made = overnightChain(chain, night.spot, night.open);
+  nights.set(chain, { at: night.at, chain: made });
+  return made;
+}
 /** The loaded chain of exactly this expiration, or null. */
-const chainFor = (sym, exp) => exp == null ? null : chainCache.get(chainKey(sym, exp))?.chain || null;
+const chainFor = (sym, exp) => inMode(sym, closeChainFor(sym, exp));
 
 function getChainsMap(sym){
   const out = new Map();
   const prefix = sym + "|";
   for(const [k, v] of chainCache){
-    if(k.startsWith(prefix) && v.chain?.expiry != null) out.set(v.chain.expiry, v.chain);
+    if(k.startsWith(prefix) && v.chain?.expiry != null) out.set(v.chain.expiry, inMode(sym, v.chain));
   }
   return out;
 }
@@ -256,12 +323,33 @@ function saysNoOptions(data){
 }
 /** A refusal is the same word: 404 (a ratio, a FRED series, nothing found) or 400 (no symbol Yahoo could have). */
 const refusesOptions = err => err?.status === 404 || err?.status === 400;
+const HISTORY_TTL_MS = 600000;
+const histories = new Map();           // option symbol -> {at, answer: the promise of priceHistory's}
+/** The stock's own 5-minute prices of the last sessions, which place each last trade; null when they do not come. */
+function historyOf(sym){
+  const had = histories.get(sym);
+  if(had && Date.now() - had.at < HISTORY_TTL_MS) return had.answer;
+  const answer = fetchChart({ symbol: sym, interval: "5m", range: "5d" }, { channel: `optlab-hist:${sym}` }).then(res => priceHistory(res?.data)).catch(() => null)
+    .then(h => { if(!h) histories.delete(sym); return h; });
+  histories.set(sym, { at: Date.now(), answer });
+  return answer;
+}
+/** An answer's chain. One without live quotes is worked out with where the stock was at each last trade. */
+async function readChain(data, optionSymbol){
+  const ch = parseLabChain(data, { r: rateNow, nowMs: Date.now() });
+  if(!ch || ch.quoted || !ch.closed || !ch.rows.length) return { ch, history: null };
+  const history = await historyOf(optionSymbol);
+  return { ch: history ? parseLabChain(data, { r: rateNow, nowMs: Date.now(), history }) : ch, history };
+}
+/** A perp named like a listed symbol that is something else (a coin's BTC, an ETF's BTC): their prices are nowhere near. */
+const notItsStock = (sym, stock) => { const own = ownPrice(sym); return own != null && stock > 0 && (own / stock > 2 || own / stock < 0.5); };
 /** Keep a parsed answer: the symbol's expirations and, under its own expiration, the chain. */
-function keepChain(sym, ch, raw, optionSymbol){
+function keepChain(sym, ch, raw, optionSymbol, history = null){
   ch.symbol = sym;
+  ch.priceOf = optionSymbol;                                 // whose price ch.spot is
   if(symExpiries.get(sym)?.synthetic) for(const [k, e] of chainCache) if(e.chain?.synthetic && k.startsWith(sym + "|")) chainCache.delete(k);
   symExpiries.set(sym, { expiries: ch.expiries, off: ch.off, divYield: ch.divYield, spot: ch.spot, optionSymbol, synthetic: false, at: Date.now() });
-  if(ch.expiry != null) chainCache.set(chainKey(sym, ch.expiry), { chain: ch, raw, at: Date.now(), inflight: false, failed: false });
+  if(ch.expiry != null) chainCache.set(chainKey(sym, ch.expiry), { chain: ch, raw, history, at: Date.now(), inflight: false, failed: false });
 }
 /** The expiration nearest four weeks from now. */
 function nearMonth(expiries){
@@ -291,11 +379,13 @@ function loadChain(sym, date = null, { force = false } = {}){
     paintAllSoon();
     return null;
   };
-  entry.promise = fetchOptions(querySym, date, { channel: `optlab:${sym}:${date ?? "first"}` }).then(res => {
-    if(chainCache.get(key) !== entry) return chainFor(sym, date);      // a newer answer is here (or the page was reset)
-    const ch = parseLabChain(res?.data, { r: rateNow, nowMs: Date.now() });
+  entry.promise = fetchOptions(querySym, date, { channel: `optlab:${sym}:${date ?? "first"}` }).then(async res => {
+    if(chainCache.get(key) !== entry) return closeChainFor(sym, date);      // a newer answer is here (or the page was reset)
+    const { ch, history } = await readChain(res?.data, querySym);
+    if(chainCache.get(key) !== entry) return closeChainFor(sym, date);
+    if(ch && querySym !== sym && notItsStock(sym, ch.spot)) return useSynthetic(sym, date);
     if(!ch?.expiries.length) return saysNoOptions(res?.data) && !known() ? useSynthetic(sym, date) : fail();
-    keepChain(sym, ch, res.data, querySym);
+    keepChain(sym, ch, res.data, querySym, history);
     if(date == null) chainCache.delete(key);
     if(sym === labSym){
       if(activeExpiry == null || !ch.expiries.includes(activeExpiry)) activeExpiry = nearMonth(ch.expiries);
@@ -309,7 +399,7 @@ function loadChain(sym, date = null, { force = false } = {}){
   }).catch(err => {
     entry.inflight = false;
     const newer = chainCache.get(key);
-    if(newer !== entry) return newer?.inflight ? newer.promise : chainFor(sym, date);
+    if(newer !== entry) return newer?.inflight ? newer.promise : closeChainFor(sym, date);
     if(isAbortError(err)){ paintAllSoon(); return null; }              // (a page that still needs it asks again: ensureChain)
     return refusesOptions(err) && !known() ? useSynthetic(sym, date) : fail();
   }).finally(() => {
@@ -388,7 +478,7 @@ function setLabSymbol(sym){
   if(labSym === next) return false;
   labSym = next;
   activeExpiry = null; preview = null;
-  rangePct = null; ivShift = 0; dateFrac = 0;
+  rangePct = null; ivShift = 0; dateFrac = 0; overnight = false;
   Object.assign(optState, { targetPrice: null, expectedMove: null, manualTarget: false, expiry: null, results: [] });
   opSeq++;
   for(const [k, e] of chainCache) if(e.failed && k.startsWith(next + "|")) chainCache.delete(k);
@@ -405,7 +495,7 @@ function openStrategy(st){
   const exps = [...new Set(st.legs.filter(l => l.expiry && !expired(l.expiry, off, now)).map(l => l.expiry))];
   setLabSymbol(st.symbol);
   opSeq++; preview = null;
-  strategy = st;
+  strategy = st; strategy.held = true;
   activeExpiry = exps[0] ?? activeExpiry;
   rangePct = null; ivShift = 0; dateFrac = 0;
   askChain(st.symbol, activeExpiry);
@@ -472,12 +562,13 @@ function currentSummary(strat = shown()){
   const spot = labSpot(strat.symbol);
   if(spot == null) return null;
   const off = symExpiries.get(strat.symbol)?.off ?? NY_OFF, nowTs = labNow(strat);
-  const atNow = strategySummary(strat, { spot, nowTs, evalTs: nowTs, ivShift, off });
+  const chanceIv = oddsIvOf(strat), atNow = strategySummary(strat, { spot, chanceIv, nowTs, evalTs: nowTs, ivShift, off });
   const evalTs = evalTsNow(atNow, nowTs);
-  return { sum: evalTs === nowTs ? atNow : strategySummary(strat, { spot, nowTs, evalTs, ivShift, off }), spot, off, nowTs, evalTs };
+  return { sum: evalTs === nowTs ? atNow : strategySummary(strat, { spot, chanceIv, nowTs, evalTs, ivShift, off }), spot, off, nowTs, evalTs };
 }
 /** Put `leg` on contract `c` of `ch`: strike, price, volatility and expiration all from that one chain. */
 function setLegContract(leg, ch, c, strat = strategy){
+  delete leg.typed;
   Object.assign(leg, { kind: c.kind, expiry: ch.expiry, strike: c.strike, price: legEntryPrice(c, leg.side, strat.fillMode || "mid"), iv: c.iv ?? ch.atmIv ?? leg.iv });
 }
 /** Move `leg` to `strike` of its own expiration's chain. False, and nothing changed, when no such contract is listed. */
@@ -580,6 +671,7 @@ function previewMove(legId, strike, all){
   paintKpis();
   paintVisSoon();
 }
+const ESTIMATED = "There are no live quotes, so each price is an estimate: one volatility curve through the last trades, each matched with where the stock was at that moment, at the stock's closing price.";
 function statusMeta(sym){
   const se = symExpiries.get(sym);
   if(se?.synthetic) return { label: "Simulated", cls: "sim", tip: `Theoretical BSM chain (no Yahoo options for ${sym}). Adjust Sim IV in More ▾.` };
@@ -589,9 +681,10 @@ function statusMeta(sym){
     return failed ? { label: "Not loaded", cls: "", tip: `The option chain of ${sym} did not load.` } : { label: "Loading", cls: "", tip: `Loading the option chain of ${sym}.` };
   }
   if(se?.optionSymbol && se.optionSymbol !== sym){
-    return { label: `${se.optionSymbol} options`, cls: "", tip: `Real Yahoo equity option chain for ${se.optionSymbol} mapped from ${sym}${ch?.closed ? ` (last close ${ch.sessionDay || ""})` : ""}.` };
+    if(ch.overnight && page !== "flow") return { label: "Overnight estimate", cls: "", tip: `Every ${se.optionSymbol} option worked out again at the perp's price, for the stock's next open, at the volatility it had at the last close. No quote is shown: these are estimates.` };
+    return { label: `${se.optionSymbol} options`, cls: "", tip: `The real options of ${se.optionSymbol}, at ${se.optionSymbol}'s own price${ch.closed ? ` at the last close (${ch.sessionDay || ""})` : ""}, not the perp's. ${ch.closed && !ch.quoted ? ESTIMATED : ""}`.trim() };
   }
-  if(ch?.closed) return { label: "Closed", cls: "", tip: `Market closed: last session prices (${ch.sessionDay || "prior close"}), T=0 calibrated IV.` };
+  if(ch?.closed) return { label: "Closed", cls: "", tip: `Market closed: prices of the last session (${ch.sessionDay || "prior close"}). ${ch.quoted ? "" : ESTIMATED}`.trim() };
   return { label: "Live", cls: "", tip: "Live Yahoo option chain with T=0 calibrated implied volatility." };
 }
 
@@ -607,6 +700,15 @@ export function optlabChartLevels(sym){
   return pinned ? levels(pinned, 0) : [];
 }
 
+const NIGHT_MS = 30000;                // the preview follows the perp this often at most
+/** The user is in one of the lab's fields: a repaint would take what is being typed. */
+const typing = () => { const at = document.activeElement; return !!at && /^(INPUT|SELECT|TEXTAREA)$/.test(at.tagName || "") && !!viewCtx?.root?.contains?.(at); };
+function paintHeadPrice(){
+  if(!viewCtx?.symPx) return;
+  const h = headPrice(labSym);
+  viewCtx.symPx.textContent = h.main;
+  viewCtx.symSide.textContent = h.side; viewCtx.symSide.hidden = !h.side;
+}
 /** Called by js/loader.js on symbol changes and bar updates. Keeps Sidebar, Drawer & Fullscreen in sync. */
 export function optlabTick(){
   if(!started) return;
@@ -633,11 +735,26 @@ export function optlabTick(){
     const s = chartSpotFor(cSym);
     const now = Date.now();
     if(s == null) return;
+    if(onStock(cSym) && notItsStock(cSym, symExpiries.get(cSym).spot)){      // (the chart's price came after the chain)
+      for(const k of [...chainCache.keys()]) if(k.startsWith(cSym + "|")) chainCache.delete(k);
+      symExpiries.delete(cSym); strategy = null; activeExpiry = null;
+      useSynthetic(cSym);
+      return;
+    }
     if(lastLiveSpot !== null && s !== lastLiveSpot && now - tickThrottle > 1500){
       tickThrottle = now;
       lastLiveSpot = s;
-      if(viewCtx?.symPx) viewCtx.symPx.textContent = fmtPrice(s, chartPrec(cSym));
+      paintHeadPrice();
+      // the options and the stock's price they are worked at come together: asked again while the market trades
+      const e = chainCache.get(chainKey(cSym, activeExpiry));
+      if(e?.chain?.closed === false && !e.inflight && now - e.at > CHAIN_TTL_MS && !typing()) loadChain(cSym, activeExpiry);
     } else if(lastLiveSpot === null) lastLiveSpot = s;
+    if(nightOn(cSym) && now - night.at > NIGHT_MS && Math.abs(ownPrice(cSym) / night.spot - 1) > 0.001 && !preview && !typing()){
+      takeNight(cSym);
+      if(!optState.manualTarget) Object.assign(optState, { targetPrice: null, expectedMove: null });
+      repriceForMode();
+      payoffChanged();
+    }
   }
 }
 
@@ -774,7 +891,9 @@ function paintSidebar(){
 
   const head = el("div", "olab-side-head");
   const symTxt = el("span", "olab-sym-txt num", sym);
-  symTxt.append(el("span", "olab-sym-px", fmtPrice(chartSpotFor(sym), chartPrec(sym))));      // ("—" while none is known)
+  const hp = headPrice(sym);
+  symTxt.append(el("span", "olab-sym-px", hp.main));         // ("—" while none is known)
+  if(hp.side) symTxt.append(el("span", "olab-sym-side", hp.side));
   const sm = statusMeta(labSym);
   const tag = el("span", `olab-status-tag ${sm.cls}`, sm.label);
   tag.title = sm.tip;
@@ -885,6 +1004,7 @@ function mountView(host, { isFs }){
   }
 
   let symBtn, symName, symPx;
+  const symSide = el("span", "olab-sym-side num", ""); symSide.hidden = true;
   if(isFs){
     symBtn = btn("olab-fs-sym num", "", () => openSearch("set"), "Search / change symbol");
     symName = el("span", null, "");
@@ -898,6 +1018,13 @@ function mountView(host, { isFs }){
   }
 
   const statusTag = el("span", "olab-status-tag");
+  const modeSeg = el("div", "olab-seg olab-night");
+  modeSeg.setAttribute("role", "group"); modeSeg.setAttribute("aria-label", "Prices");
+  const nightBtns = [["Last close", false, "The stock's options at its last close"], ["Overnight preview", true, "Estimates: every option at the perp's price, for the stock's next open"]].map(([lbl, on, tip]) => {
+    const b = btn("olab-seg-b", lbl, () => { if(nightOn(labSym) !== on) setOvernight(on); }, tip);
+    modeSeg.append(b);
+    return [b, on];
+  });
   const followBtn = btn("olab-mini-btn outlined", "", () => { syncSymbol(chartSymbol(), { forceBuild: true }); paintView(); });
   const chartChkLbl = el("label", "olab-chk");
   const chartChk = el("input"); chartChk.type = "checkbox";
@@ -910,9 +1037,9 @@ function mountView(host, { isFs }){
     : btn("olab-mini-btn outlined", "Fullscreen ⤢", () => openOptLabFullscreen(page), "Open OptionStrat-style Fullscreen Studio (Alt+Shift+O)");
 
   if(isFs){
-    top.append(symBtn, statusTag, tabs, followBtn, el("span", "olab-acts-sp"), chartChkLbl, saveBtn, modeBtn);
+    top.append(symBtn, symSide, statusTag, modeSeg, tabs, followBtn, el("span", "olab-acts-sp"), chartChkLbl, saveBtn, modeBtn);
   } else {
-    top.append(tabs, symBtn, statusTag, followBtn, el("span", "olab-acts-sp"), chartChkLbl, saveBtn, modeBtn);
+    top.append(tabs, symBtn, symSide, statusTag, modeSeg, followBtn, el("span", "olab-acts-sp"), chartChkLbl, saveBtn, modeBtn);
   }
 
   const pop = el("div", "olab-pop");
@@ -920,7 +1047,7 @@ function mountView(host, { isFs }){
 
   root.append(top, pop, main);
   host.append(root);
-  viewCtx = { isFs, root, tabBtns, symName, symPx, statusTag, followBtn, chartChk, saveBtn, pop, saveForm: null, main, visHost: null, kpiHost: null, sliderHost: null, railHost: null };
+  viewCtx = { isFs, root, tabBtns, symName, symPx, symSide, modeSeg, nightBtns, statusTag, followBtn, chartChk, saveBtn, pop, saveForm: null, main, visHost: null, kpiHost: null, sliderHost: null, railHost: null };
 }
 
 function doExportCsv(){
@@ -943,7 +1070,9 @@ function paintView(){
   if(drawerApi && !viewCtx.isFs) drawerApi.setTitle(`Options Lab · ${labSym} · ${PAGES.find(x => x[0] === page)[1]}`);
   for(const [id, b] of viewCtx.tabBtns) b.setAttribute("aria-pressed", String(id === page));
   viewCtx.symName.textContent = labSym;
-  viewCtx.symPx.textContent = fmtPrice(chartSpotFor(labSym), chartPrec(labSym));
+  paintHeadPrice();
+  viewCtx.modeSeg.hidden = !nightReady(labSym) || page === "flow";        // (Flow is what was traded)
+  for(const [b, on] of viewCtx.nightBtns) b.setAttribute("aria-pressed", String(nightOn(labSym) === on));
   viewCtx.statusTag.textContent = sm.label;
   viewCtx.statusTag.className = `olab-status-tag ${sm.cls}`;
   viewCtx.statusTag.title = sm.tip;
@@ -1095,7 +1224,7 @@ function paintBuildPage(prec){
       if(expiry !== l.expiry || kind !== l.kind){ relistLeg(l, { expiry, kind }, { follow: expiry !== l.expiry }); return; }
       if(patch.side != null) l.side = patch.side;
       if(patch.qty != null) l.qty = Math.max(1, Math.min(MAX_LEG_QTY, patch.qty));
-      if(patch.price != null) l.price = patch.price;
+      if(patch.price != null){ l.price = patch.price; l.typed = true; }
       if(patch.ivOffset != null) l.ivOffset = patch.ivOffset;
       if(patch.enabled != null) l.enabled = patch.enabled;
       if(patch.reprice) repriceLegFromChain(l);
@@ -1319,7 +1448,7 @@ function buildLegsTable(se, prec){
     const pxWrap = el("div", "olab-px-cell");
     const pxIn = el("input", "scr-field num olab-px"); pxIn.type = "number"; pxIn.step = "0.01"; pxIn.min = "0"; pxIn.value = l.price.toFixed(priceDecimals(l.strike ?? l.price));
     const entryPx = n => +n.toFixed(priceDecimals(l.strike ?? n, 4));
-    onNumber(pxIn, n => n >= 0, n => { l.price = entryPx(n); payoffChanged(); });
+    onNumber(pxIn, n => n >= 0, n => { l.price = entryPx(n); l.typed = true; payoffChanged(); });
     pxWrap.append(pxIn);
     if(l.kind !== "stock"){
       const c = contractAt(map.get(l.expiry), l.strike, l.kind);
@@ -1345,6 +1474,20 @@ function buildLegsTable(se, prec){
   return wrap;
 }
 
+/** Where the prices of `st`'s legs are from, when that is not a live quote ("" when it is). In the Overnight preview: what the
+    trade was worth at the last close, and what it is estimated to be worth at the open. */
+function priceNote(st){
+  const cs = st.legs.filter(l => l.enabled !== false).map(l => ({ l, ch: chainFor(st.symbol, l.expiry), c: contractAt(chainFor(st.symbol, l.expiry), l.strike, l.kind) }));
+  const opt = cs.filter(x => x.l.kind !== "stock");
+  if(!opt.length || opt.some(x => !x.c)) return "";
+  if(opt[0].ch.overnight){
+    const at = pick => cs.reduce((s, { l, c }) => s + l.side * l.qty * (l.kind === "stock" ? pick(null) : 100 * pick(c)), 0), day = fmtDay(night.open);
+    return `Value at last close ${fmtSignedMoney(at(c => c ? c.was : opt[0].ch.close.spot))} · at the open ${day} about ${fmtSignedMoney(at(c => c ? c.price : night.spot))} (estimate)`;
+  }
+  if(opt.some(x => x.c.src === "est")) return opt[0].ch.quoted ? "Estimated: one leg has no usable quote" : `Estimated from last trades, at the ${opt[0].ch.sessionDay ? fmtDay(opt[0].ch.refTs) : "last"} close`;
+  return opt.some(x => x.c.src === "model") ? "Estimated: too few trades to price every leg" : opt.some(x => x.c.src === "last") ? "From this session's last trades, not from quotes" : "";
+}
+
 function paintKpis(){
   if(!viewCtx?.kpiHost) return;
   viewCtx.kpiHost.textContent = "";
@@ -1367,6 +1510,8 @@ function paintKpis(){
     k("BREAKEVEN", beText)
   );
   viewCtx.kpiHost.append(row);
+  const note = priceNote(strat);
+  if(note) viewCtx.kpiHost.append(el("p", "olab-est-note", note));
 
   if(greeksOpen){
     const gWrap = el("div", "olab-greeks-bar");
@@ -1827,7 +1972,7 @@ function paintOptimizerPage(spot, prec){
       optState.results = recommendStrategies(map, {
         primaryExpiry: pExp,
         nowTs: map.get(pExp).refTs,
-        spot,
+        spot: map.get(pExp).spot,
         sentiment: optState.sentiment,
         targetPrice: optState.targetPrice,
         expectedMove: isDir ? optState.expectedMove : null,
@@ -1855,7 +2000,8 @@ function paintOptimizerPage(spot, prec){
 function paintOptCards(host, prec, spot, targetOpts = {}){
   host.textContent = "";
   if(!optState.results.length){
-    host.append(el("div", "olab-empty", "No strategies matched this target price and budget. Try adjusting Target Price, picking a farther expiration, or clearing Budget."));
+    host.append(el("div", "olab-empty", getChainsMap(labSym).get(optState.expiry)?.curved === false ? "Too few of these options have a quote or a recent trade to price a strategy. Pick another expiration."
+      : "No strategies matched this target price and budget. Try adjusting Target Price, picking a farther expiration, or clearing Budget."));
     return;
   }
   for(const item of optState.results){
@@ -1879,7 +2025,7 @@ function paintOptCards(host, prec, spot, targetOpts = {}){
     left.append(rLine, el("div", "olab-rm-sub num", `${fmtMoneyAbs(Math.round(item.pnlAtTarget), 0)} Profit`));
 
     const right = el("div", "olab-rm-col right");
-    const chPct = Math.round((item.chance || 0) * 100);
+    const chPct = Math.min(99, Math.round((item.chance || 0) * 100));      // (nothing here is certain)
     const chCls = chPct >= 55 ? "up" : chPct >= 35 ? "" : "down";
     const cLine = el("div", "olab-rm-line");
     cLine.append(
@@ -1910,7 +2056,8 @@ function paintOptCards(host, prec, spot, targetOpts = {}){
       paintSidebar();
     });
 
-    card.append(title, metrics, chartBox, openBtn);
+    const note = item.basis ? priceNote({ ...st, symbol: labSym }) : "";
+    card.append(title, metrics, ...(note ? [el("p", "olab-est-note", note)] : []), chartBox, openBtn);
     host.append(card);
   }
 }
@@ -2000,12 +2147,12 @@ async function scanFlowRadar(alive){
     if(!alive()) return;
     flow.note = `Scanning ${sym} (${i + 1} of ${syms.length})`;
     flowChanged();
-    let ch = null, raw = null;
-    try{ raw = (await fetchOptions(sym, null, { channel: FLOW_CHANNEL }))?.data; ch = parseLabChain(raw, { r: rateNow }); }
+    let ch = null, raw = null, history = null;
+    try{ raw = (await fetchOptions(sym, null, { channel: FLOW_CHANNEL }))?.data; ({ ch, history } = await readChain(raw, sym)); }
     catch(e){ if(isAbortError(e)) return; }
     if(!alive()) return;
     if(!ch?.rows.length || ch.expiry == null){ none.push(sym); continue; }
-    keepChain(sym, ch, raw, sym);
+    keepChain(sym, ch, raw, sym, history);
     chains.push(ch);
     analyzeFlow(chains);
   }
@@ -2027,11 +2174,12 @@ function armFlowLive(){
 function openFlowContract(r){
   const st = cleanStrategy({
     symbol: r.symbol, name: r.kind === "call" ? "Long Call" : "Long Put", templateId: r.kind === "call" ? "long-call" : "long-put",
-    legs: [{ kind: r.kind, side: 1, qty: 1, strike: r.strike, expiry: r.expiry, price: r.price, iv: r.iv }],
+    legs: [{ kind: r.kind, side: 1, qty: 1, strike: r.strike, expiry: r.expiry, price: r.mark ?? r.price, iv: r.iv }],
     rate: rateNow, divYield: symExpiries.get(r.symbol)?.divYield ?? 0,
   });
   if(!st) return;
   openStrategy(st);
+  delete strategy.held;                                      // (a contract to look at, not a position paid for)
   page = "build";
   paintView();
   paintSidebar();
@@ -2295,8 +2443,8 @@ function paintSavedPage(){
   const tbody = el("tbody");
   for(const s of rows){
     const tr = el("tr");
-    const se = symExpiries.get(s.symbol), at = chartSpotFor(s.symbol);
-    const sm = strategySummary(s, { spot: at, nowTs: labNow(s), off: se?.off ?? NY_OFF });
+    const se = symExpiries.get(s.symbol), at = labSpot(s.symbol);
+    const sm = strategySummary(s, { spot: at, chanceIv: oddsIvOf(s), nowTs: labNow(s), off: se?.off ?? NY_OFF });
     const risk = v => at == null ? DASH : v;                 // the price is not known: only what was paid is
     if(at == null) tr.title = `Open ${s.symbol} to see its risk: no price of it is loaded.`;
     const nameTd = el("td", "olab-opt-name");
@@ -2360,7 +2508,7 @@ export function resetOptLabForTests(){
   closeLegPopover();
   stopFlow(); flow = { ...newFlow(), run: flow.run + 1 }; page = "build";
   cleanupChartRO();
-  chainCache.clear(); symExpiries.clear(); strategy = null; preview = null; labSym = null; seenChartSym = null; activeExpiry = null;
+  chainCache.clear(); symExpiries.clear(); histories.clear(); overnight = false; strategy = null; preview = null; labSym = null; seenChartSym = null; activeExpiry = null;
   ivShift = 0; dateFrac = 0; rangePct = null; started = false; sideTab = null; sideEl = null; drawerApi = null;
   savePopOpen = false; addPopOpen = false; morePopOpen = false; greeksOpen = false;
   opSeq++; optState = newOptState(); prefs = cleanOptLabPrefs(null); savedScope = "sym";

@@ -208,9 +208,16 @@ export default t => {
     a.eq(ch.divYield, 0.005);
     const byK = new Map(ch.rows.map(r => [r.strike, r]));
     a.eq(byK.get(195).call.src, "mid"); a.near(byK.get(195).call.price, 8.2, 1e-6);
-    a.eq(byK.get(200).call.src, "last"); a.eq(byK.get(200).call.price, 5.0);
-    a.eq(byK.get(205).call.src, "stale"); a.eq(byK.get(205).call.price, 2.2);
-    a.eq(byK.get(210).call.src, "model"); a.ok(byK.get(210).call.price > 0);
+    // no quote: from the chain's curve, in order with its neighbours, never the old trade itself
+    const px = k => byK.get(k).call.price;
+    for(const k of [200, 205, 210]) a.eq(byK.get(k).call.src, "est");
+    a.ok(px(195) > px(200) && px(200) > px(205) && px(205) > px(210) && px(210) > 0, [195, 200, 205, 210].map(px).join());
+    a.ok(px(195) - px(200) < 5 && px(200) - px(205) < 5);
+    // too few contracts for a curve: this session's own trade, and nothing from another day; neither is recommended on
+    const few = structuredClone(raw), fo = few.optionChain.result[0].options[0]; fo.calls = fo.calls.slice(1, 3); fo.puts = [];
+    const fk = new Map(M.parseLabChain(few, { r: 0.045, nowMs: NOW_MS }).rows.map(r => [r.strike, r.call]));
+    a.eq(fk.get(200).src, "last"); a.eq(fk.get(200).price, 5.0); a.eq(fk.get(205).src, "model"); a.ok(fk.get(205).price !== 2.2);
+    a.ok(!fk.get(200).ok && !fk.get(205).ok);
     // Synthetic chain
     const syn = M.syntheticChain("BTCUSDC.P", 95000, { nowMs: NOW_MS, iv: 0.55 });
     a.ok(syn.synthetic && syn.rows.length >= 25 && syn.expiries.length >= 4);

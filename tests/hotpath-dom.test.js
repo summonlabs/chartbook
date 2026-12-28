@@ -19239,6 +19239,56 @@ async function labPage(fn){
   });
 }
 function optLabPage(t){
+  t.test("options lab: on a stock's perp the stock's options are worked out at the stock's own price, never the perp's", async a => {
+    await labPage(async ({ lab, OL, open, openLegs, drain, all, field }) => {
+      const perp = "NVQXUSDC.P"; Object.assign(state, { symbol: perp, candles: [{ time: lab.at, close: 165 }] }); lab.market = "CLOSED";
+      await open("optimizer", perp);
+      const target = Number(all(".olab-target-in")[0].value), pct = all(".olab-opt-pct")[0].textContent;
+      a.ok(target > 180, `the bullish target is over the stock's 180, not the perp's 165: ${target}`);
+      a.eq(pct, `(+${Math.round((target / 180 - 1) * 100)}%)`.replace(/\+(\d)%/, (m, d) => `+${((target / 180 - 1) * 100).toFixed(1).replace(/\.0$/, "")}%`), "and its percentage is from there");
+      a.ok(all(".olab-rec-card").length > 2, "cards");
+      const share = all(".olab-rec-card").find(c => c.querySelector("h3").textContent === "Covered Call");
+      a.ok(share, "a covered call");
+      const top = all(".olab-top, .olab-fs-top")[0].textContent;
+      a.ok(/180/.test(top) && /165/.test(top), `both prices in the head: ${top}`);
+    });
+  });
+
+  t.test("options lab: the Overnight preview is offered on a stock's perp only while the stock is closed; it works at the perp's price, says it is an estimate with the last close beside it, and goes back", async a => {
+    await labPage(async ({ lab, OL, open, drain, all, button, press }) => {
+      const perp = "NVQXUSDC.P", seg = () => all(".olab-night")[0]; Object.assign(state, { symbol: perp, candles: [{ time: lab.at, close: 165 }] }); lab.market = "CLOSED";
+      await open("optimizer", perp);
+      a.eq(seg().hidden, false); a.eq(button("Last close").getAttribute("aria-pressed") + button("Overnight preview").getAttribute("aria-pressed"), "truefalse", "the last close at first");
+      a.eq(all(".olab-rec-card .olab-est-note").length, 0, "fixture: quoted prices, nothing to say of them");
+      const target = () => Number(all(".olab-target-in")[0].value), before = target();
+      press("Overnight preview"); await drain();
+      a.ok(target() > 165 && target() < before, `the target from the perp's 165: ${target()}`);
+      const cards = all(".olab-rec-card"), notes = all(".olab-rec-card .olab-est-note").map(n => n.textContent);
+      a.ok(cards.length > 2 && notes.length === cards.length, "every card has its line"); a.ok(notes.every(n => /Value at last close .+ at the open .+ about .+\(estimate\)/.test(n)), notes[0]);
+      a.ok(/est\. 165/.test(all(".olab-top, .olab-fs-top")[0].textContent)); a.ok(/Overnight estimate/.test(all(".olab-status-tag")[0].textContent));
+      press("Last close"); await drain();
+      a.eq(target(), before, "back at the stock's own price"); a.eq(all(".olab-rec-card .olab-est-note").length, 0);
+    });
+    await labPage(async ({ lab, open, all }) => {
+      Object.assign(state, { symbol: "NVQXUSDC.P", candles: [{ time: lab.at, close: 165 }] });
+      await open("optimizer", "NVQXUSDC.P");
+      a.eq(all(".olab-night")[0].hidden, true, "the stock trades: there is nothing to preview");
+    });
+    await labPage(async ({ lab, open, all }) => {
+      Object.assign(state, { symbol: "NVQX", candles: [{ time: lab.at, close: 181 }] }); lab.market = "CLOSED";
+      await open("optimizer", "NVQX");
+      a.eq(all(".olab-night")[0].hidden, true, "a stock's own chart"); a.ok(!/181/.test(all(".olab-top, .olab-fs-top")[0].textContent), "its options at its closing price, not the chart's later one");
+    });
+  });
+
+  t.test("options lab: a coin's perp named like a listed fund is not worked with the fund's options", async a => {
+    await labPage(async ({ lab, open, all }) => {
+      const perp = "NVQXUSDC.P"; Object.assign(state, { symbol: perp, candles: [{ time: lab.at, close: 95000 }] });
+      await open("optimizer", perp);
+      a.eq(all(".olab-status-tag")[0].textContent, "Simulated");
+    });
+  });
+
   t.test("options lab: an expiration that fails is asked once however often the page repaints, says so with Retry in the Optimizer and shows no other expiration's cards; Retry asks again", async a => {
     await labPage(async ({ lab, OL, open, drain, all, button, press }) => {
       const e = lab.exps[2]; lab.fail.add(`SPY|${e}`);

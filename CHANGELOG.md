@@ -4,6 +4,8 @@
 
 - Renamed, with its own logo and the Walnut theme as the default.
 - Options Lab: builder, optimizer, flow and saved strategies, with American pricing.
+- Options Lab prices: a stock's options always at the stock's own price and time; while the market is closed one volatility curve per expiration in place of old last trades, and cards say they are estimates; one distribution behind every % Chance; no trade that cannot exist.
+- Overnight preview: on a stock's perp, every option estimated at the perp's price for the next open, beside its value at the last close.
 - Hyperliquid perpetuals, 1s and tick charts, overnight prices.
 - Encrypted access from a phone or another browser on the same network.
 - SEC statements and filings, company comparison, fair value, planning tools.

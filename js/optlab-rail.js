@@ -316,8 +316,9 @@ export function renderStrikeRail(host, opts){
     const spotLine = el("div", "olab-track-spot");
     spotLine.style.left = `${Math.round((spotIdx + 0.5) * COL_W)}px`;
     const spotTag = el("span", "olab-track-spot-dot");
-    spotTag.title = `${strategy?.symbol || chain.symbol} @ ${fmtPrice(spot, prec)}`;
-    const spotLbl = el("span", "olab-track-spot-sym", strategy?.symbol || chain.symbol);
+    const spotOf = chain.priceOf || strategy?.symbol || chain.symbol;
+    spotTag.title = `${spotOf} @ ${fmtPrice(spot, prec)}`;
+    const spotLbl = el("span", "olab-track-spot-sym", spotOf);
     spotLine.append(spotTag, spotLbl);
     track.append(spotLine);
 

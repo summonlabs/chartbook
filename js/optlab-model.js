@@ -4,7 +4,7 @@
    - Drezner-Wesolowsky 10-point Gauss-Legendre bivariate normal CDF (bivariateNcdf)
    - Analytical BSM Greeks (exact when early exercise is optimal never) & smooth finite-difference American Greeks
    - Safeguarded Newton-Raphson + bisection American (and European) IV solver
-   - Yahoo /api/options parser with live mid -> today's last -> prior last -> model waterfall
+   - Yahoo /api/options parser: live quotes, else one volatility curve per expiration (js/optlab-prices.js)
    - Theoretical synthetic chain generator for non-optionable / crypto / offline symbols
    - 37 preset strategy templates (Bullish, Bearish, Neutral, Volatility) + Custom (up to 8 legs)
    - Exact expiration payoff scanning, asymptotic unbounded checks, bisection breakevens
@@ -13,6 +13,8 @@
    - Heatmap matrix, payoff curves, probability density overlay, chart level lines, CSV export */
 import { expiryClose, expiryDay, expired, daysTo, strikeText, straddleVol, IV_MIN } from "./options-model.js";
 import { fmtPrice, fmtDay, fmtPct, DASH } from "./format.js";
+import { chainFaults, fitVolCurve, putInOrder } from "./optlab-prices.js";
+import { isUsMarketHoliday, usEarlyCloses } from "./time.js";
 
 const DAY = 86400;
 const YEAR_S = 365 * DAY;
@@ -361,11 +363,19 @@ function extractDivYield(q){
   return 0;
 }
 
-/** Parse a Yahoo /api/options JSON response into a full Options Lab chain with live/fallback prices,
-    solved IVs, and analytical Greeks. `refTime` (epoch s): the instant the IVs are solved at (default: the
-    quote's own time), given back as `refTs`. An entry at these prices is worth ~$0 P&L at Now only when Now is that same
-    instant: pass the evaluation's nowTs here, or evaluate at the chain's refTs. */
-export function parseLabChain(raw, { r = DEFAULT_RATE, defaultIv = DEFAULT_IV, nowMs = Date.now(), keepExpired = false, refTime = null } = {}){
+const QUOTED_SHARE = 0.6;              // a chain is quoted when this part of the contracts that traded in its session have a bid and an ask
+const TRADE_DAYS = 7;                  // a last trade older than this many days says nothing about the volatility now
+const NEAR_CLOSE_S = 1800;             // without the stock's own bars, only a trade this near its price's time can be placed
+const Z_REACH = 0.15;                  // how far past the outermost trade (as a part of the span) the curve is still believed
+
+/** Parse a Yahoo /api/options JSON response into a full Options Lab chain: a price for every contract that can stand beside
+    the others (js/optlab-prices.js), its volatility and Greeks. A contract's `src`: "mid" (its live quote), "est" (from the
+    chain's volatility curve at the stock's price: a closed market, or a quote that cannot be one), "last" (this session's
+    trade, where too few trades make a curve) or "model" (nothing known of it); `ok`: good enough to recommend a trade on.
+    `history`: the stock's price at a moment (priceHistory). `refTime` (epoch s): the instant the volatilities are solved at
+    (default: the quote's own time), given back as `refTs`. An entry at these prices is worth ~$0 P&L at Now only when Now is
+    that same instant: pass the evaluation's nowTs here, or evaluate at the chain's refTs. */
+export function parseLabChain(raw, { r = DEFAULT_RATE, defaultIv = DEFAULT_IV, nowMs = Date.now(), keepExpired = false, refTime = null, history = null } = {}){
   const res = raw?.optionChain?.result?.[0];
   if(!res || typeof res !== "object" || !Array.isArray(res.expirationDates)) return null;
   const q = res.quote && typeof res.quote === "object" ? res.quote : {};
@@ -380,10 +390,13 @@ export function parseLabChain(raw, { r = DEFAULT_RATE, defaultIv = DEFAULT_IV, n
   const expiry = pos(o?.expirationDate);
   const divYield = extractDivYield(q);
   const refTs = pos(refTime) ?? spotAt ?? nowMs / 1000;
-  const T = expiry != null ? Math.max(0, expiryClose(expiry, off) - refTs) / YEAR_S : 0;
+  const closeTs = expiry != null ? expiryClose(expiry, off) : null;
+  const T = closeTs != null ? Math.max(0, closeTs - refTs) / YEAR_S : 0;
+  const mstate = typeof q.marketState === "string" ? q.marketState.toUpperCase() : null;
+  const closed = mstate ? mstate !== "REGULAR" : null;
 
   // Pass 1: parse raw sides
-  const byStrike = new Map();
+  const byStrike = new Map(), all = [];
   for(const side of ["calls", "puts"]){
     const kind = side === "calls" ? "call" : "put";
     for(const c of Array.isArray(o?.[side]) ? o[side] : []){
@@ -391,85 +404,156 @@ export function parseLabChain(raw, { r = DEFAULT_RATE, defaultIv = DEFAULT_IV, n
       if(k == null || (c.contractSize != null && c.contractSize !== "REGULAR")) continue;
       let bid = pos(c.bid), ask = pos(c.ask);
       if(bid != null && ask != null && bid > ask) bid = ask = null;
-      const two = bid != null && ask != null;
-      const mid = two ? (bid + ask) / 2 : null;
-      const last = pos(c.lastPrice);
-      const tradedToday = fin(c.lastTradeDate) && sessDay != null && dayNo(c.lastTradeDate, off) >= sessDay;
-      const yahooIv = two && pos(c.impliedVolatility) != null && c.impliedVolatility >= IV_MIN && c.impliedVolatility <= IV_HI
-        ? c.impliedVolatility : null;
+      const last = pos(c.lastPrice), lastAt = pos(c.lastTradeDate);
       const oi = fin(c.openInterest) && c.openInterest >= 0 ? Math.round(c.openInterest) : null;
       const vol = fin(c.volume) && c.volume >= 0 ? Math.round(c.volume) : null;
       const row = byStrike.get(k) || { strike: k, call: null, put: null };
-      if(!row[kind]) row[kind] = { strike: k, kind, bid, ask, mid, last, tradedToday, yahooIv, oi, vol, symbol: c.contractSymbol || "" };
+      if(!row[kind]){
+        row[kind] = { strike: k, kind, bid, ask, mid: bid != null && ask != null ? (bid + ask) / 2 : null, last, lastAt,
+                      tradedToday: lastAt != null && sessDay != null && dayNo(lastAt, off) >= sessDay, yahooIv: pos(c.impliedVolatility), oi, vol, symbol: c.contractSymbol || "" };
+        all.push(row[kind]);
+      }
       byStrike.set(k, row);
     }
   }
   const rows = [...byStrike.values()].sort((a, b) => a.strike - b.strike);
 
-  // Estimate ATM IV from live two-sided quotes, else straddle inversion, else defaultIv
-  let atmIv = null;
-  if(rows.length){
+  // A closed market's few quotes are left over from other days: they count only while the whole chain still has them
+  const traded = all.filter(c => c.tradedToday), quoted = !closed || (traded.length > 0 && traded.filter(c => c.mid != null).length >= QUOTED_SHARE * traded.length);
+  for(const c of all){
+    if(!quoted || c.mid == null) c.bid = c.ask = c.mid = null;
+    if(c.mid == null || !(c.yahooIv >= IV_MIN && c.yahooIv <= IV_HI)) c.yahooIv = null;
+  }
+
+  // Pass 2: the chain's volatility curve, from its quotes and, where there are none, from its last trades
+  const solveAt = (price, S, k, years, kind) => { const v = years > 1e-6 ? impliedVol(price, S, k, years, r, divYield, kind) : null; return v != null && v >= 0.03 && v <= 4.0 ? v : null; };
+  const zAt = (k, S, years) => Math.log(k / S) / Math.sqrt(years);
+  const zOf = k => zAt(k, spot, T);
+  const priceAt = (k, iv, kind) => bsPrice(spot, k, T, r, divYield, iv, kind);
+  const obs = [];
+  if(T > 1e-6) for(const c of all){
+    let S = spot, years = T, px = c.mid, err, aged = 0;
+    if(px != null) err = Math.max(0.005, (c.ask - c.bid) / 2);
+    else {
+      const age = c.last != null && c.lastAt != null && spotAt != null ? spotAt - c.lastAt : null;
+      if(age == null || age > TRADE_DAYS * DAY) continue;
+      S = history?.(c.lastAt) ?? (Math.abs(age) <= NEAR_CLOSE_S ? spot : null);
+      if(S == null) continue;
+      const days = Math.max(0, sessDay - dayNo(c.lastAt, off));
+      years = (closeTs - c.lastAt) / YEAR_S; px = c.last; err = 0.01 + 0.015 * px;       // a trade is at the bid or the ask
+      aged = 0.004 * clamp(age / 3600, 0, 6.5) + 0.03 * days;                              // and the volatility has moved since
+    }
+    const iv = solveAt(px, S, c.strike, years, c.kind);
+    if(iv == null) continue;
+    const vega = 100 * bsGreeks(S, c.strike, years, r, divYield, iv, c.kind).vega;
+    obs.push({ z: zAt(c.strike, S, years), iv, sd: Math.hypot(err / Math.max(1e-9, vega), 0.01, aged) });
+  }
+  const curve = fitVolCurve(obs);
+  const reach = curve ? Math.max(0.05, Z_REACH * (curve.hi - curve.lo)) : 0;
+  const curveIv = k => clamp(curve.at(zOf(k)), 0.03, 4.0);
+  if(curve) for(const kind of ["call", "put"]){
+    const mine = rows.map(x => x[kind]).filter(Boolean);
+    putInOrder(mine.map(c => ({ strike: c.strike, price: priceAt(c.strike, curveIv(c.strike), kind) })), kind, spot).forEach((px, i) => { mine[i].curvePx = px; });
+  }
+
+  let atmIv = curve ? clamp(curve.atm, 0.03, 4.0) : null;
+  if(atmIv == null){                   // too few for a curve: the contracts at the money, their straddle, else defaultIv
     const near = rows.filter(x => x.call && x.put)
-      .sort((a, b) => Math.abs(a.strike - spot) - Math.abs(b.strike - spot) || a.strike - b.strike)
-      .slice(0, 3);
-    const liveIvs = near.flatMap(x => [x.call.yahooIv, x.put.yahooIv]).filter(v => v != null);
-    if(liveIvs.length) atmIv = liveIvs.reduce((a, b) => a + b, 0) / liveIvs.length;
-    if(atmIv == null && T >= 3600 / YEAR_S){
-      for(const x of near){
-        const cp = x.call.mid ?? x.call.last, pp = x.put.mid ?? x.put.last;
-        if(cp != null && pp != null){
-          const est = straddleVol(spot, x.strike, cp + pp, T);
-          if(est != null && est >= 0.03 && est <= 4.0){ atmIv = est; break; }
-        }
-      }
+      .sort((a, b) => Math.abs(a.strike - spot) - Math.abs(b.strike - spot) || a.strike - b.strike).slice(0, 3);
+    const ivs = near.flatMap(x => [x.call.yahooIv, x.put.yahooIv]).filter(v => v != null), today = c => c.mid ?? (c.tradedToday ? c.last : null);
+    if(ivs.length) atmIv = ivs.reduce((a, b) => a + b, 0) / ivs.length;
+    else if(T >= 3600 / YEAR_S) for(const x of near){
+      const cp = today(x.call), pp = today(x.put), est = cp != null && pp != null ? straddleVol(spot, x.strike, cp + pp, T) : null;
+      if(est != null && est >= 0.03 && est <= 4.0){ atmIv = est; break; }
     }
+    atmIv = clamp(atmIv ?? defaultIv, 0.03, 4.0);
   }
-  if(atmIv == null) atmIv = clamp(defaultIv, 0.03, 4.0);
 
-  // Pass 2: finalize pricing waterfall, T=0 calibrated IV (so Mid entry yields $0.00 P&L at Now), and live Greeks
-  for(const row of rows){
-    for(const kind of ["call", "put"]){
-      const c = row[kind];
-      if(!c) continue;
-      let price, src;
-      if(c.mid != null){ price = c.mid; src = "mid"; }
-      else if(c.tradedToday && c.last != null){ price = c.last; src = "last"; }
-      else if(c.last != null){ price = c.last; src = "stale"; }
-      else { price = bsPrice(spot, c.strike, T, r, divYield, atmIv, kind); src = "model"; }
-      let iv = null;
-      if(src !== "model" && T > 1e-6){
-        const solved = impliedVol(price, spot, c.strike, T, r, divYield, kind);
-        if(solved != null && solved >= 0.03 && solved <= 4.0) iv = solved;
-      }
-      if(iv == null) iv = c.yahooIv ?? atmIv;
-      const g = bsGreeks(spot, c.strike, T, r, divYield, iv, kind);
-      c.price = price;
-      c.src = src;
-      c.iv = iv;
-      c.delta = g.delta;
-      c.gamma = g.gamma;
-      c.theta = g.theta;
-      c.vega = g.vega;
-      c.rho = g.rho;
+  // Pass 3: quotes whose middle cannot stand beside the other prices, the one farthest from the curve first. The curve's
+  // price takes its place: within the quote when it lies there, else the quote is refused
+  const half = c => Math.max(0.005, (c.ask - c.bid) / 2);
+  const quote = c => c.mid != null && !c.refused, offCurve = c => curve ? Math.abs(c.mid - c.curvePx) / half(c) : half(c);
+  for(const kind of ["call", "put"]){
+    const mine = rows.map(x => x[kind]).filter(Boolean);
+    for(;;){
+      const list = mine.filter(c => quote(c) || curve).map(c => ({ strike: c.strike, price: quote(c) ? c.mid : c.curvePx, c }));
+      const bad = new Set(chainFaults(list, kind, spot, x => quote(x.c) ? half(x.c) : 0)), left = mine.filter(c => quote(c) && bad.has(c.strike));
+      if(!left.length) break;
+      const worst = left.reduce((b, c) => offCurve(c) > offCurve(b) ? c : b), px = worst.curvePx ?? null;
+      if(px != null && !worst.moved && px >= worst.bid && px <= worst.ask){ worst.mid = px; worst.moved = true; }
+      else worst.refused = true;
     }
   }
 
-  const mstate = typeof q.marketState === "string" ? q.marketState.toUpperCase() : null;
+  // Pass 4: the price, the volatility that gives it at refTs (so Mid entry yields $0.00 P&L at Now), the Greeks
+  for(const c of all){
+    let iv = null;
+    if(c.mid != null && !c.refused){ c.price = c.mid; c.src = "mid"; iv = solveAt(c.price, spot, c.strike, T, c.kind); }
+    else if(curve){ c.price = c.curvePx; c.src = "est"; iv = solveAt(c.price, spot, c.strike, T, c.kind); }
+    else if(c.tradedToday && c.last != null && !chainFaults([{ strike: c.strike, price: c.last }], c.kind, spot).length){
+      c.price = c.last; c.src = "last"; iv = solveAt(c.price, spot, c.strike, T, c.kind);
+    } else { c.price = priceAt(c.strike, atmIv, c.kind); c.src = "model"; }
+    if(iv == null) iv = curve ? curveIv(c.strike) : c.yahooIv ?? atmIv;
+    if(c.refused){ c.bid = c.ask = c.mid = null; }
+    const z = curve ? zOf(c.strike) : 0;
+    c.ok = c.src === "mid" || (c.src === "est" && z >= curve.lo - reach && z <= curve.hi + reach);
+    const g = bsGreeks(spot, c.strike, T, r, divYield, iv, c.kind);
+    Object.assign(c, { iv, curveIv: curve ? curveIv(c.strike) : iv, delta: g.delta, gamma: g.gamma, theta: g.theta, vega: g.vega, rho: g.rho });
+  }
+
   return {
     symbol: String(res.underlyingSymbol || q.symbol || "").toUpperCase(),
     spot,
     spotAt,
     refTs,
     off,
-    closed: mstate ? mstate !== "REGULAR" : null,
+    closed,
+    quoted: quoted && all.some(c => c.mid != null),
+    curved: !!curve,
+    volAt: curve ? S => clamp(curve.at(zOf(S)), 0.03, 4.0) : () => atmIv,
     sessionDay: sessDay == null ? null : new Date(sessDay * DAY * 1000).toISOString().slice(0, 10),
     divYield,
+    rate: r,
     expiries,
     expiry,
     atmIv,
     synthetic: false,
     rows,
   };
+}
+
+/** The next moment the stock's own market is open (epoch s): now, during a session. */
+export function nextUsOpen(nowTs, off = -5 * 3600){
+  const day = dayNo(nowTs, off), sec = nowTs + off - day * DAY;
+  for(let d = day; d < day + 12; d++){
+    const dow = (d + 4) % 7;
+    if(dow === 0 || dow === 6 || isUsMarketHoliday(d * DAY)) continue;
+    const open = d * DAY - off + 9.5 * 3600, end = usEarlyCloses(new Date(d * DAY * 1000).getUTCFullYear()).has(d * DAY) ? 13 * 3600 : 16 * 3600;
+    if(d > day || sec < 9.5 * 3600) return open;
+    if(sec < end) return nowTs;
+  }
+  return nowTs;
+}
+
+/** The Overnight preview of a real chain: every contract again, with the stock at `spot` (its perp's price) at the moment
+    `at`, each strike at the volatility it had last. An estimate from end to end: no quote and no trade is left in it. `was`:
+    the contract's price at the last close. */
+export function overnightChain(ch, spot, at){
+  const r = ch.rate ?? DEFAULT_RATE, T = Math.max(0, expiryClose(ch.expiry, ch.off) - at) / YEAR_S, tick = priceDecimals(spot, 4);
+  const mid = ch.volAt(spot), price = new Map();
+  for(const kind of ["call", "put"]){                         // (at another stock price two of the old volatilities can put far strikes out of order)
+    const mine = ch.rows.map(x => x[kind]).filter(Boolean);
+    putInOrder(mine.map(c => ({ strike: c.strike, price: bsPrice(spot, c.strike, T, r, ch.divYield, c.curveIv, kind) })), kind, spot).forEach((px, i) => price.set(mine[i], px));
+  }
+  const re = c => {
+    if(!c) return null;
+    const g = bsGreeks(spot, c.strike, T, r, ch.divYield, c.curveIv, c.kind), px = price.get(c);
+    const iv = Math.abs(px - g.price) < 1e-9 ? c.curveIv : impliedVol(px, spot, c.strike, T, r, ch.divYield, c.kind) ?? c.curveIv;
+    return { ...c, bid: null, ask: null, mid: null, src: "est", was: c.price, price: +px.toFixed(tick), iv,
+             delta: g.delta, gamma: g.gamma, theta: g.theta, vega: g.vega, rho: g.rho };
+  };
+  return { ...ch, spot, spotAt: at, refTs: at, overnight: true, quoted: false, close: { spot: ch.spot, refTs: ch.refTs }, atmIv: mid,
+           rows: ch.rows.map(x => ({ strike: x.strike, call: re(x.call), put: re(x.put) })) };
 }
 
 /** Auto strike step matching standard exchange conventions; under $2.50, where a 0.50 grid no longer brackets the
@@ -622,7 +706,7 @@ export function legEntryPrice(contract, side, fillMode = "mid"){
     return +(px ?? contract.mid ?? contract.price ?? 0).toFixed(dp);
   }
   if(fillMode === "last"){
-    return +(contract.last ?? contract.mid ?? contract.price ?? 0).toFixed(dp);
+    return +((contract.src === "est" ? null : contract.last) ?? contract.mid ?? contract.price ?? 0).toFixed(dp);      // (an estimate stands beside no trade)
   }
   return +(contract.mid ?? contract.price ?? contract.last ?? 0).toFixed(dp);
 }
@@ -875,8 +959,10 @@ export function logNormalPdf(x, S0, T, r, q, sigma){
 }
 
 /** Comprehensive strategy summary: cost, commissions, maxProfit, maxLoss, breakevens, POP, EV,
-    collateral, and live Greeks snapshot at (spot, evalTs). */
-export function strategySummary(strategy, { spot, evalTs = null, nowTs = null, ivShift = 0, r = null, q = null, off = -5 * 3600 } = {}){
+    collateral, and live Greeks snapshot at (spot, evalTs). `chanceIv`: the volatility of the expiration itself (its chain's
+    atmIv), which POP and EV are worked out from, so that two trades of one expiration never disagree about where the stock
+    may end; without it (no chain) the legs' average stands in. */
+export function strategySummary(strategy, { spot, chanceIv = null, evalTs = null, nowTs = null, ivShift = 0, r = null, q = null, off = -5 * 3600 } = {}){
   const S = pos(spot) ?? 100;
   const legs = (strategy?.legs || []).filter(l => l.enabled !== false);
   const rate = r ?? strategy?.rate ?? DEFAULT_RATE;
@@ -899,6 +985,7 @@ export function strategySummary(strategy, { spot, evalTs = null, nowTs = null, i
   const avgIv = optLegs.length
     ? clamp(optLegs.reduce((s, l) => s + (pos(l.iv) ?? DEFAULT_IV) * (1 + ivShift) + (fin(l.ivOffset) ? l.ivOffset : 0), 0) / optLegs.length, IV_LO, IV_HI)
     : DEFAULT_IV;
+  const oddsIv = pos(chanceIv) ? clamp(chanceIv * (1 + ivShift), IV_LO, IV_HI) : avgIv;
   const impliedMove = T > 0 ? S * avgIv * Math.sqrt(T) : 0;
 
   // Dense price grid covering near 0, all strikes ± tiny offsets, and far upside
@@ -984,8 +1071,8 @@ export function strategySummary(strategy, { spot, evalTs = null, nowTs = null, i
         const a = cuts[i], b = cuts[i + 1];
         const test = b === Infinity ? Math.max(a * 1.25, a + 10) : (a + b) / 2;
         if(pnlAt(test) > zTol){
-          const ca = a <= 0 ? 0 : logNormalCdf(a, S, T, rate, div, avgIv);
-          const cb = b === Infinity ? 1 : logNormalCdf(b, S, T, rate, div, avgIv);
+          const ca = a <= 0 ? 0 : logNormalCdf(a, S, T, rate, div, oddsIv);
+          const cb = b === Infinity ? 1 : logNormalCdf(b, S, T, rate, div, oddsIv);
           prob += Math.max(0, cb - ca);
         }
       }
@@ -999,8 +1086,8 @@ export function strategySummary(strategy, { spot, evalTs = null, nowTs = null, i
     if(T <= 1e-6) ev = pnlAt(S);
     else {
       const zMin = -4.5, zMax = 4.5, steps = 80, dz = (zMax - zMin) / steps;
-      const mu = Math.log(S) + (rate - div - 0.5 * avgIv * avgIv) * T;
-      const sd = avgIv * Math.sqrt(T);
+      const mu = Math.log(S) + (rate - div - 0.5 * oddsIv * oddsIv) * T;
+      const sd = oddsIv * Math.sqrt(T);
       let num = 0, den = 0;
       for(let i = 0; i <= steps; i++){
         const z = zMin + i * dz;
@@ -1025,6 +1112,7 @@ export function strategySummary(strategy, { spot, evalTs = null, nowTs = null, i
     horizonTs,
     T,
     avgIv,
+    oddsIv,
     impliedMove,
     maxProfit: legs.length ? maxProfit : 0,
     maxLoss: legs.length ? maxLoss : 0,
@@ -1247,7 +1335,7 @@ export function buildCurves(strategy, { spot, evalTs = null, nowTs = Math.floor(
   const points = prices.map(price => {
     const exp = evalStrategy(strategy, price, sum.horizonTs, { r: rate, q: div, ivShift, commission: comm, off, priceOnly: true });
     const cur = evalStrategy(strategy, price, evTs, { r: rate, q: div, ivShift, commission: comm, off });
-    const pdf = sum.T > 1e-6 ? logNormalPdf(price, S, T, rate, div, sum.avgIv) : 0;
+    const pdf = sum.T > 1e-6 ? logNormalPdf(price, S, T, rate, div, sum.oddsIv ?? sum.avgIv) : 0;
     if(pdf > maxPdf) maxPdf = pdf;
     return {
       price,

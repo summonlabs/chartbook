@@ -108,14 +108,30 @@ export const OPT_GOALS = Object.freeze([
 
 /** `spot`: the underlying's price. The least premium is 5 cents, in proportion for an underlying under $10. */
 function isLiquid(c, synthetic, spot){
-  if(!c) return false;
+  if(!c || c.ok === false) return false;                    // its price is not known well enough (parseLabChain)
   if(!(c.price >= Math.min(0.05, spot * 0.005))) return false;
   if(synthetic) return true;
+  if(c.src === "est" && !(c.oi > 0) && !c.tradedToday) return false;      // nobody holds it and nobody traded it: there is no market to open it in
   if(c.bid != null && c.ask != null && c.mid > 0){
     if((c.ask - c.bid) / c.mid > 0.35) return false;
   }
   return true;
 }
+
+/** A trade that can exist: something to lose and something to win at expiration, and a spread (as much bought as sold of one
+    kind) that costs or pays less than its strikes are apart. Prices that say otherwise are wrong, however good the trade
+    looks. `sum` = strategySummary's. */
+export function canBe(strategy, sum){
+  const cent = 100 * 10 ** -priceDecimals(Math.max(...strategy.legs.map(l => l.strike || 0)));      // one tick of one contract
+  if(!(sum.maxLoss <= -cent) || !(sum.maxProfit >= cent)) return false;
+  const [a, b] = strategy.legs;
+  if(strategy.legs.length !== 2 || a.kind === "stock" || a.kind !== b.kind || a.expiry !== b.expiry || a.qty !== b.qty || a.side === b.side) return true;
+  const net = Math.abs(a.price - b.price);
+  return net > 0 && net < Math.abs(a.strike - b.strike);
+}
+/** What the prices of a trade's legs are: "" (live quotes), "est" (one at least is worked out from the chain's volatility
+    curve) or "overnight" (the Overnight preview's). */
+const basisOf = (legs, chain) => chain?.overnight ? "overnight" : legs.some(l => l._c?.src === "est") ? "est" : "";
 
 function liquidityScore(legs, synthetic){
   if(synthetic) return 1;
@@ -226,7 +242,7 @@ export function optimizeStrategies(chainsByExpiry, opts = {}){
   const r = opts.r ?? DEFAULT_RATE;
   const q = opts.q ?? primary.divYield ?? 0;
   const commission = fin(opts.commission) ? Math.max(0, opts.commission) : 0;
-  const fillMode = opts.fillMode === "natural" || opts.fillMode === "last" ? opts.fillMode : "mid";
+  const fillMode = opts.fillMode === "natural" ? "natural" : "mid";      // never "last": trades of different moments
   const maxResults = opts.maxResults ?? 40;
   const synth = !!primary.synthetic;
 
@@ -386,8 +402,8 @@ export function optimizeStrategies(chainsByExpiry, opts = {}){
       divYield: q,
       showOnChart: false,
     };
-    const sum = strategySummary(strategy, { spot, nowTs, evalTs: nowTs, r, q, off });
-    if(!(sum.collateral > 0)) continue;
+    const sum = strategySummary(strategy, { spot, chanceIv: primary.atmIv, nowTs, evalTs: nowTs, r, q, off });
+    if(!(sum.collateral > 0) || !canBe(strategy, sum)) continue;
     if(budget != null && sum.collateral > budget) continue;
     const atTarget = evalStrategy(strategy, targetPrice, targetTs, { r, q, off, priceOnly: true }).pnl;
     if(goal !== "pop" && atTarget <= 0) continue;
@@ -462,7 +478,7 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
   const r = opts.r ?? DEFAULT_RATE;
   const q = opts.q ?? primary.divYield ?? 0;
   const commission = fin(opts.commission) ? Math.max(0, opts.commission) : 0;
-  const fillMode = opts.fillMode === "natural" || opts.fillMode === "last" ? opts.fillMode : "mid";
+  const fillMode = opts.fillMode === "natural" ? "natural" : "mid";      // never "last": trades of different moments
   const synth = !!primary.synthetic;
 
   const impliedMove = defT.move;
@@ -672,7 +688,8 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
         showOnChart: false,
         ...(b.margin ? { margin: true } : {}),
       };
-      const summary = strategySummary(strategy, { spot, nowTs, evalTs: nowTs, r, q, off });
+      const summary = strategySummary(strategy, { spot, chanceIv: primary.atmIv, nowTs, evalTs: nowTs, r, q, off });
+      if(!canBe(strategy, summary)) continue;
       const riskAmount = summary.collateral;
       if(budget != null && riskAmount > budget) continue;
       const pnlAtTarget = sentiment === "directional"
@@ -682,7 +699,7 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
       const returnPct = (pnlAtTarget / riskAmount) * 100;
       const chance = summary.pop ?? 0;
       const liq = liquidityScore(legs, synth);
-      evals.push({ key, strategy, summary, pnlAtTarget, returnPct, riskAmount, riskKind: b.riskKind, chance, ev: summary.ev, liq });
+      evals.push({ key, strategy, summary, pnlAtTarget, returnPct, riskAmount, riskKind: b.riskKind, chance, ev: summary.ev, liq, basis: basisOf(legs, primary) });
     }
     if(!evals.length) continue;
     const logR = e => Math.log1p(Math.max(0, e.returnPct));

@@ -68,6 +68,7 @@ import tvSymbols from "./tv-symbols.test.js";            // final audit TVSYM
 
 import research from "./research.test.js";
 import optlab from "./optlab.test.js";
+import optlabAccuracy from "./optlab-accuracy.test.js";
 import optlabFlow from "./optlab-flow.test.js";
 import submin from "./submin.test.js";
 import lan from "./lan.test.js";
@@ -138,7 +139,7 @@ export const SUITES = [
   ["watch-export.test.js", watchExport],               // final audit NEWS
   ["tv-symbols.test.js", tvSymbols],                   // final audit TVSYM
   ["research.test.js", research],                       // local
-  ["optlab.test.js", optlab],                           // local
+  ["optlab.test.js", optlab], ["optlab-accuracy.test.js", optlabAccuracy],                           // local
   ["optlab-flow.test.js", optlabFlow],                  // local
   ["submin.test.js", submin],                          // local
   ["lan.test.js", lan],                                // local
