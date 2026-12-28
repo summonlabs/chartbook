@@ -376,6 +376,8 @@ static class ChartbookLauncher
         bool zoomed, drawnZoomed;
         IntPtr drawnIcon = IntPtr.Zero;
         string shape = "";                  // the size its corners were cut for
+        int border;                         // the frame's thin line, which this window lies over at the sides and in part at the top
+        bool round;                         // its corners are
         readonly System.Windows.Forms.Timer pointer = new System.Windows.Forms.Timer { Interval = 30 };
         IntPtr pageHwnd = IntPtr.Zero;      // the browser's page inside the window: its top is the title bar's bottom
         string lastTitle = "", prefix = "", accent = "", suffix = "";
@@ -428,6 +430,17 @@ static class ChartbookLauncher
             return Color.FromArgb((a.R * pct + b.R * (100 - pct)) / 100, (a.G * pct + b.G * (100 - pct)) / 100, (a.B * pct + b.B * (100 - pct)) / 100);
         }
 
+        static Color ThemeBorder(string th) { return Mix(ThemeCaptionText(th), ThemeCaptionBg(th), 20); }
+
+        /// How thick the line is that Windows draws around `target`: none around a maximised one.
+        static int BorderOf(IntPtr target, double scale)
+        {
+            if (IsZoomed(target)) return 0;
+            int px = 0;
+            try { if (DwmGetWindowAttribute(target, 37 /*DWMWA_VISIBLE_FRAME_BORDER_THICKNESS*/, out px, 4) == 0 && px > 0 && px <= 4 * scale) return px; } catch { }
+            return Math.Max(1, (int)Math.Round(scale));
+        }
+
         /// The theme's colours for the title bar and frame Windows draws of `target` (Windows 11). Edge accepts them and
         /// still paints its own opaque black bar in its client area over them, which this window covers.
         static void ApplyCaptionTheme(IntPtr target, string th)
@@ -435,7 +448,7 @@ static class ChartbookLauncher
             try
             {
                 Color b = ThemeCaptionBg(th), t = ThemeCaptionText(th);
-                int dark = NormTheme(th) == "light" ? 0 : 1, bg = ToColorRef(b), text = ToColorRef(t), edge = ToColorRef(Mix(t, b, 20));
+                int dark = NormTheme(th) == "light" ? 0 : 1, bg = ToColorRef(b), text = ToColorRef(t), edge = ToColorRef(ThemeBorder(th));
                 DwmSetWindowAttribute(target, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, ref dark, 4);
                 DwmSetWindowAttribute(target, 34 /*DWMWA_BORDER_COLOR*/, ref edge, 4);
                 DwmSetWindowAttribute(target, 35 /*DWMWA_CAPTION_COLOR*/, ref bg, 4);
@@ -789,15 +802,16 @@ static class ChartbookLauncher
             Color baseCol = TextFor(theme, active);
             Color accCol = AccentFor(m.Groups[2].Value, theme, scheme, theme != "light");
 
+            int line = BorderOf(target, scale);
             bool repaint = title != lastTitle || bg != curBg || baseCol != curBase || accCol != curAccent || dpi != curDpi
-                        || small != drawnIcon || zoomed != drawnZoomed;
+                        || small != drawnIcon || zoomed != drawnZoomed || line != border;
             bool move = !visibleNow || x != lastX || y != lastY || w != lastW || h != lastH;
 
             lastTitle = title;
             prefix = m.Success ? m.Groups[1].Value : title;
             accent = m.Groups[2].Value;
             suffix = m.Groups[3].Value;
-            drawnIcon = small; drawnZoomed = zoomed;
+            drawnIcon = small; drawnZoomed = zoomed; border = line;
             curBg = bg; curBase = baseCol; curAccent = accCol; curDpi = dpi;
 
             if (!IsHandleCreated) CreateHandle();
@@ -838,6 +852,8 @@ static class ChartbookLauncher
             string s = w + "|" + h + "|" + curDpi + "|" + square;
             if (s == shape) return;
             shape = s;
+            round = !square;
+            Invalidate();
             int d = (int)Math.Round(16 * curDpi / 96.0);
             SetWindowRgn(Handle, square ? IntPtr.Zero : CreateRoundRectRgn(0, 0, w + 1, h + d, d, d), true);     // Windows owns the region then
         }
@@ -865,6 +881,40 @@ static class ChartbookLauncher
         protected override void OnPaint(PaintEventArgs e) { Draw(e.Graphics, ClientSize.Width, ClientSize.Height); }
 
         void Draw(Graphics g, int Width, int Height)
+        {
+            DrawBar(g, Width, Height);
+            DrawBorder(g, Width, Height);
+        }
+
+        /// The frame's line again where this window covers it: down both sides, along the top (its first pixel is the frame's
+        /// own, above this window) and around the corners.
+        void DrawBorder(Graphics g, int width, int height)
+        {
+            if (border <= 0) return;
+            float top = border - 1, d = round ? 2 * (float)(8 * curDpi / 96.0 - border) : 0;
+            var inside = new RectangleF(border, top, width - 2 * border, height + 100);
+            var was = g.SmoothingMode; var offset = g.PixelOffsetMode;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;      // whole pixels at whole numbers
+            using (var br = new SolidBrush(ThemeBorder(theme)))
+            using (var p = new System.Drawing.Drawing2D.GraphicsPath(System.Drawing.Drawing2D.FillMode.Alternate))
+            {
+                p.AddRectangle(new RectangleF(-10, -10, width + 20, height + 200));
+                p.StartFigure();
+                if (d > 0)
+                {
+                    p.AddArc(inside.Left, inside.Top, d, d, 180, 90);
+                    p.AddArc(inside.Right - d, inside.Top, d, d, 270, 90);
+                    p.AddLine(inside.Right, inside.Bottom, inside.Left, inside.Bottom);
+                    p.CloseFigure();
+                }
+                else p.AddRectangle(inside);
+                g.FillPath(br, p);
+            }
+            g.SmoothingMode = was; g.PixelOffsetMode = offset;
+        }
+
+        void DrawBar(Graphics g, int Width, int Height)
         {
             double scale = curDpi / 96.0;
             using (var br = new SolidBrush(curBg)) g.FillRectangle(br, 0, 0, Width, Height);
@@ -1126,6 +1176,7 @@ static class ChartbookLauncher
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int sz);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int val, int sz);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int sz);
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);

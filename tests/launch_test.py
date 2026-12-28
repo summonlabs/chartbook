@@ -1396,6 +1396,7 @@ static class Check
             set("curBg", overlay.GetMethod("ThemeCaptionBg", All).Invoke(null, new object[] { a[1] }));
             set("curBase", overlay.GetMethod("ThemeCaptionText", All).Invoke(null, new object[] { a[1] }));
             set("curDpi", 144u); set("hover", int.Parse(a[4])); set("prefix", "85.34 "); set("suffix", " SNDK");
+            if (a.Length > 6) { set("theme", a[1]); set("border", int.Parse(a[6])); set("round", a[7] == "round"); }
             int w = int.Parse(a[2]), h = int.Parse(a[3]);
             using (var bmp = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
             {
@@ -1504,6 +1505,24 @@ class ChartbookExe(unittest.TestCase):
                 self.assertTrue(any(abs(x - (w - mid)) < 9 for x in drawn), f"{th}: a button {mid} px from the right")
             self.assertTrue(any(at(x, y) != rgb for x in range(40, 90) for y in range(h)), th + ": the title")
         self.assertEqual(bar("ember-gold", 0)(w - 3, 5), (0xc4, 0x2b, 0x1c), "close is red under the pointer")
+
+    def test_title_bar_keeps_the_frames_line(self):
+        """The bar lies over the line Windows draws around the window (2 px at 150 %; the first one at the top stays above it)."""
+        w, h, f = 900, 45, os.path.join(scratch_dir(), "line.raw")
+        for th, line, bg in (("ember-gold", (0x3e, 0x36, 0x2e), (0x14, 0x0d, 0x05)), ("light", (0xcb, 0xcb, 0xca), (0xf8, 0xf8, 0xf6))):
+            for corners in ("round", "square"):
+                self.check("bar", th, str(w), str(h), "0", f, "2", corners)
+                with open(f, "rb") as fh:
+                    px = fh.read()
+                at = lambda x, y: tuple(px[(y * w + x) * 4:(y * w + x) * 4 + 3][::-1])
+                r = 13 if corners == "round" else 2
+                self.assertEqual({at(x, 0) for x in range(r, w - r)}, {line}, "along the top, over a button under the pointer too")
+                self.assertEqual({at(x, y) for x in (0, 1, w - 2, w - 1) for y in range(r, h)}, {line}, "down both sides")
+                self.assertEqual({at(x, 1) for x in range(r, 300)} | {at(2, y) for y in range(r, h)}, {bg}, "and no thicker")
+                self.assertEqual(at(4, 3), line if corners == "round" else bg, "around a round corner")
+            self.check("bar", th, str(w), str(h), "-1", f, "0", "square")
+            with open(f, "rb") as fh:
+                self.assertEqual(tuple(fh.read(3)[::-1]), bg, "none on a maximised window")
 
     def test_icon_of_every_theme(self):
         d = scratch_dir()
