@@ -458,6 +458,17 @@ function normLabels(x, out, k){
   }
   return Object.keys(L).length ? L : null;
 }
+/** Local: is a pane line's value written beside the pane's name? It is, unless `values` says {key: false} (the same keys
+    as `labels`). */
+export const valueKeyOn = (inst, key) => !(isObj(inst?.values) && Object.hasOwn(inst.values, key) && inst.values[key] === false);
+/** The `values` of `inst` with every line's value beside the name or none (undefined: every one, the default). */
+export const valuesAll = (inst, on) => on ? undefined : Object.fromEntries(labelEntries(inst).map(e => [e.key, false]));
+function normValues(x, out, k){
+  if(k.place !== "pane" || !isObj(x.values)) return null;
+  const keys = new Set([...k.slots.map(s => s.id), ...(k.plots || []).map(labelKey), ...plotsOf(out).map(labelKey)]);
+  const off = [...keys].filter(key => !valueKeyOn(x, key));
+  return off.length ? Object.fromEntries(off.map(key => [key, false])) : null;
+}
 
 /* ---------------- instances ---------------- */
 /** A clean instance from anything (null for an unknown kind or a toggle's id). */
@@ -482,6 +493,8 @@ export function normInstance(x){
   }
   const labels = normLabels(x, out, k);
   if(labels) out.labels = labels;
+  const values = normValues(x, out, k);
+  if(values) out.values = values;
   if(x.hidden === true) out.hidden = true;
   return out;
 }
@@ -556,6 +569,7 @@ export function docEntry(inst){
   if(inst.width != null) e.width = inst.width;
   if(inst.style) e.style = inst.style;
   if(isObj(inst.labels)) e.labels = { ...inst.labels };
+  if(isObj(inst.values)) e.values = { ...inst.values };
   if(inst.tf) e.tf = [...inst.tf];
   if(inst.hidden) e.hidden = true;
   return e;

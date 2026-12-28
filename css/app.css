@@ -2151,6 +2151,7 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 /* fix round 1: flex:none keeps a value at least as wide as its text (min-width alone replaced the
    flex item's own minimum, so on a phone "-4761.803" shrank under the next value's dot); the name
    is what gives way, on one line: its parameters go on a phone, then it is cut with an ellipsis */
+.pane-label .off{display:none}
 .pane-label .pl-name{flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 
 /* ---- the watchlist where nothing can hover (a finger): the chosen row shows its handle and ✕ ---- */
@@ -2238,6 +2239,7 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
   .pane-label:not(.acts-open, .folded, .max, .hid, :focus-within){min-height:22px; max-width:calc(100% - 88px)}      /* clear of the price axis */
   .pane-label:not(.acts-open, .folded, .max, .hid, :focus-within) .lg-acts{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
   .pane-label:not(.acts-open, .folded, .max, .hid, :focus-within)::after{content:""; position:absolute; inset:-9px 0}      /* 40 px to tap */
+  .pane-label.acts-open > :is(.dot, b){display:none}      /* its buttons stand where the values were: clear of the axis */
   :is(#legendTop,[data-h="legendTop"]) .lg-chev{margin:-9px 0}      /* its 40 px reach over the lines beside it, which take no pointer */
   /* the market strip shows whole chips only, two to five of them, and a swipe stops at a chip's edge */
   #msChips{container-type:inline-size; scroll-snap-type:x mandatory}
@@ -2769,7 +2771,7 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 .pl-worth{display:flex; flex-wrap:wrap; gap:0 32px; align-items:flex-start}
 .pl-sum{flex:1 1 320px; min-width:0} .pl-items{flex:1 1 470px; min-width:0; overflow-x:auto}
 .rs-table :is(td,th).pl-left{text-align:left} .rs-add select.scr-field{width:auto}
-.pl-name,.rs-add .pl-name{width:160px} .pl-val,.rs-add .pl-val{width:110px; text-align:right}
+.scr-field.pl-name{width:160px} .scr-field.pl-val{width:110px; text-align:right}      /* Planning's boxes (a pane label's name is .pl-name too) */
 .pl-line{display:block; width:100%; max-width:560px; height:120px; margin:4px 0}
 .pl-line path{fill:none; stroke:var(--accent); stroke-width:1.5; vector-effect:non-scaling-stroke}
 @media (pointer:coarse){ .pl-pick{min-height:40px} }

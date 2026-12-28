@@ -130,7 +130,7 @@ import { libAligned, ticksUnder, layoutLabels, countdownAt, axisText, LABEL_H } 
 import { libLabelText, parseColor, formatColor } from "./color.js";
 import { barsToExpiry, daySession } from "./options-model.js";       // item 24
 import { panRange, endRange, zoomRange, MIN_SPACING } from "./chart-keys.js";      // item 40; item 18: MIN_SPACING
-import { instancesOf, kindOf, plotColor, plotStyle, plotWidth, labelOn, shownOn, dataSig, lookSig, instName, argsText, fredWhy,
+import { instancesOf, kindOf, plotColor, plotStyle, plotWidth, labelOn, labelKey, shownOn, dataSig, lookSig, instName, argsText, fredWhy,
          slotTone, pickedColor, isNone, plotsOf, calcOf, fillsOf, plotSig, calcParamsOf, legendPlots,
          marksOf, segsOf, tintsBars } from "./indicator-model.js";   // item 36
 import { projectAnchor, tradeDateRule, isUsMarketHoliday } from "./time.js";  // item 36 part 2: anchored VWAP's bar; fix round 1: trade dates
@@ -4316,7 +4316,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
         const s0 = k.slots.some(s => s.id === "main") ? "main" : vals[0]?.slot || k.slots[0]?.id;
         return { kind: inst.kind, name: instName(inst), short: k.short, args: argsText(inst), band: !!k.band, pane: k.place === "pane", canvas: k.place === "canvas",
                  tone: slotTone(inst, s0), color: pickedColor(inst, s0),
-                 values: vals.map(p => ({ part: p.part, tone: slotTone(inst, p.slot), color: pickedColor(inst, p.slot), dec: p.dec ?? null,
+                 values: vals.map(p => ({ part: p.part, key: labelKey(p), tone: slotTone(inst, p.slot), color: pickedColor(inst, p.slot), dec: p.dec ?? null,
                                           ...(p.fmt ? { fmt: p.fmt } : {}), ...(p.label ? { label: p.label } : {}) })) }; };
       for(const key of overlayOrder) items[key] = fact(overlays[key].inst);
       for(const key of canvasOrder) items[key] = fact(canvasInsts[key]);

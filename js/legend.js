@@ -24,8 +24,8 @@
    (legendTop, ohlc, indLegend, legendMore, legendPos, rsiLabel, macdLabel, rsLabel inside its column), what it
    built and last rendered is the instance's record, its values come from that chart's view and model, and a
    press on one of its controls acts on that chart. */
-import { persist, persistView, setIndicatorOn, removeInstance, viewOnScreen, ivLabel } from "./state.js";
-import { instancesOf } from "./indicator-model.js";                  // item 36
+import { persist, persistView, setIndicatorOn, removeInstance, replaceInstance, viewOnScreen, ivLabel } from "./state.js";
+import { instancesOf, labelEntries, valueKeyOn, valuesAll } from "./indicator-model.js";                  // item 36
 import { chartPalette, resolvePageTheme } from "./theme.js";
 import { readableOn } from "./color.js";
 import { charts, forEachChart } from "./chart-instance.js";
@@ -204,11 +204,11 @@ function buildLabels(inst, layout, sig){
   for(const p of layout.panes){
     const host = inst.paneLabel?.(p.key); if(!host) continue;
     host.textContent = "";
-    const acts = actions(p.key, p.name, true), vals = [];
+    const acts = actions(p.key, p.name, true), vals = [], dots = [];
     host.append(name(p.short, p.args));
-    p.values.forEach((v, i) => { const [d, b] = value(v.tone, v.color); if(i) host.append(" "); host.append(d, b); vals.push(slot(b)); });   // the spaces keep the text readable as text
+    p.values.forEach((v, i) => { const [d, b] = value(v.tone, v.color); if(i) host.append(" "); host.append(d, b); vals.push(slot(b)); dots.push(slot(d)); });   // the spaces keep the text readable as text
     host.append(acts.box);
-    panes.set(p.key, { key: p.key, name: p.name, box: slot(host), vals, eye: acts.eye, max: acts.max, fold: acts.fold, el: host });
+    panes.set(p.key, { key: p.key, name: p.name, box: slot(host), vals, dots, keys: p.values.map(v => v.key), eye: acts.eye, max: acts.max, fold: acts.fold, el: host });
   }
   // item 20: relative strength (rebased to 100 at the first bar in view) and its 50-bar average;
   // its parameters name the benchmark ("vs SPY · 50"), written by renderAt when it changes
@@ -332,6 +332,8 @@ function renderAt(inst, i, bar){
     for(const p of labels.panes.values()){
       putClass(p.box, "pane-label" + (hidden[p.key] ? " hid" : "") + (mx === p.key ? " max" : "") + (fo[p.key] ? " folded" : ""));
       paintEye(p.eye, p.name, !!hidden[p.key]);
+      const x = instancesOf(m).find(n => n.id === p.key);       // the values the user left beside the name
+      p.keys.forEach((k, i) => { const off = valueKeyOn(x, k) ? "" : " off"; putClass(p.vals[i], "num" + off); putClass(p.dots[i], "dot" + off); });
       maxes.push([p.max, p.key, p.name]); folds.push([p.fold, p.key, p.name]);
     }
     if(labels.rs){                                      // item 20
@@ -469,6 +471,16 @@ function act(inst, btn){
   else if(a === "collapse") toggleLegendCollapsed(inst);
   else if(a === "more"){ const L = my(inst); L.expanded = !L.expanded; renderLast(inst); }
 }
+/** Write the values of pane `key` beside its name, or its name alone (saved with the indicator; its settings have a box
+    per line). */
+export function showPaneValues(inst, key, on){
+  const x = instancesOf(inst.model).find(n => n.id === key); if(!x) return;
+  const next = { ...x }, values = valuesAll(x, on);
+  if(values) next.values = values; else delete next.values;
+  if(!replaceInstance(inst.model, key, next)) return;
+  persistView();
+  renderLast(inst);
+}
 /** Final audit A5: a pane label's "more" (a phone's): its settings, and fold / unfold (not while it is maximised, as its
     fold button), in the chart's menu under the button; a second press closes it. */
 function paneMore(inst, btn, key){
@@ -477,6 +489,11 @@ function paneMore(inst, btn, key){
   const list = [{ label: `${name} settings`, run: () => { if(settingsHandler) settingsHandler(key, btn, inst); } }];
   if(inst.view.maximised() !== key)
     list.push({ label: folded ? `Unfold the ${name} pane` : `Fold the ${name} pane`, run: () => { togglePaneFolded(inst, key); renderLast(inst); } });
+  const x = instancesOf(inst.model).find(n => n.id === key), lines = x ? labelEntries(x) : [];
+  if(lines.length){
+    const on = lines.some(e => valueKeyOn(x, e.key));
+    list.push({ label: `${on ? "Hide" : "Show"} the values beside its name`, run: () => { showPaneValues(inst, key, !on); openPaneActs(inst.host("col"), null); } });
+  }
   openListMenu(list, btn);
 }
 /** On a phone a pane's label is its name and values (app.css): a tap on `label` shows its buttons, a tap on it again or

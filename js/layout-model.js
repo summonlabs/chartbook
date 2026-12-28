@@ -13,7 +13,7 @@
 export const SIDEBAR = Object.freeze({ min: 220, max: 520, def: 272 });
 /** Item 46 fix round 1: `foldedTouch` is a folded pane's height under a finger (pointer: coarse),
     where its label's buttons are 40 px tall (app.css): 24 px would clip them to 24 px of target. */
-export const PANE = Object.freeze({ mainMin: 160, paneMin: 60, def: 118, folded: 24, foldedTouch: 40, split: 4 });
+export const PANE = Object.freeze({ mainMin: 160, paneMin: 60, paneMinPhone: 84, def: 118, folded: 24, foldedTouch: 40, split: 4 });
 export const DRAWER = Object.freeze({ min: 120, top: 48, defFrac: 0.45 });
 /** Keyboard steps of a separator (px): an arrow key, Shift + an arrow key. */
 export const KEY_STEP = 8, KEY_STEP_BIG = 40;

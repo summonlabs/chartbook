@@ -219,6 +219,13 @@ function axisPlan(inst, keys){
     axis: 4.2.0's 160 px and the 3 px a separator that the library's 1 px separators leave over 4.2.0's 4 px splitters. Item
     44's fit and drag rule hold the main pane at it, so every sub-pane is as tall as on 4.2.0 in every layout (also where
     the price pane is at its least, a 4-chart layout's cells) and the main pane is 3 px a separator taller. */
+/** The least height of an open sub-pane: on a phone room for its plot under its label's 40 px buttons, as far as `n` of
+    them leave the main pane its own in `room` px. */
+function paneLeast(n, room){
+  let phone = false;
+  try{ phone = typeof matchMedia === "function" && matchMedia("(max-width: 699.98px)").matches === true; }catch{}
+  return phone && n > 0 ? Math.max(PANE.paneMin, Math.min(PANE.paneMinPhone, Math.floor((room - mainLeast(n)) / n))) : PANE.paneMin;
+}
 export const mainLeast = n => PANE.mainMin + Math.max(0, n) * (PANE.split - LIB_SEP);
 /** The separators above the open panes over the time axis (`plan`, axisPlan): the panes not in its tail. */
 const headCount = (plan, keys) => keys.length - plan.tail.length;
@@ -319,7 +326,7 @@ export function layoutPanes(inst, { sync = false, given = null } = {}){
       fit = { main: given.main };
       for(const k of head) fit[k] = given[k];
     } else {
-      const f = fitPaneHeights(room, head.map(k => ({ key: k, want: want(inst, k), folded: folded(inst, k) })), { folded: fh, mainMin: mainLeast(head.length) });
+      const f = fitPaneHeights(room, head.map(k => ({ key: k, want: want(inst, k), folded: folded(inst, k) })), { folded: fh, mainMin: mainLeast(head.length), paneMin: paneLeast(head.length, room) });
       fit = { main: f.main, ...f.heights };
     }
     for(const k of plan.tail) fit[k] = fh;
@@ -384,7 +391,8 @@ function keepHeights(inst, out){
 function applyDrag(inst, start, idx, dy){
   // #41 fix round 1: the main pane held at mainLeast, as the fit holds it (a sub-pane grows as far as on 4.2.0)
   const keys = start.panes.map(p => p.key), plan = my(inst).want?.plan || axisPlan(inst, keys);
-  const out = dragSplit(start, idx, dy, { mainMin: mainLeast(headCount(plan, keys)) });
+  const out = dragSplit(start, idx, dy, { mainMin: mainLeast(headCount(plan, keys)),
+    paneMin: paneLeast(headCount(plan, keys), start.main + start.panes.reduce((s, p) => s + p.h, 0)) });
   if(!Object.keys(out).length) return false;
   keepHeights(inst, out);
   const heights = { main: start.main };

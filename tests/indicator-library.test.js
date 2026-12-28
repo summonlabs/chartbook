@@ -10,7 +10,7 @@
    - the colour tokens every kind can be drawn in exist (with their text twins, checked for contrast). */
 import { registerKind, unregisterKindForTests, kindOf, kindIds, normParams, clampParam, paramError, normInstance, normInstances, instName, argsText, plotColor, slotTone,
          pickedColor, plotWidth, plotStyle, docEntry, fromDocEntry, instancesOf, legacyInstance, defaultInstances, newInstance, nextId,
-         pickTone, tfOf, shownOn, fredWhy, dataSig, lookSig, labelOn, labelEntries, labelKeyOn, BUILT_IN_TEMPLATES, normTemplates, saveTemplate, removeTemplate,
+         pickTone, tfOf, shownOn, fredWhy, dataSig, lookSig, labelOn, valueKeyOn, valuesAll, labelEntries, labelKeyOn, BUILT_IN_TEMPLATES, normTemplates, saveTemplate, removeTemplate,
          templateOf, templateInstances, allTemplates, normFavs, toggleFav, dialogGroups, kindMatches, TOGGLE_IDS, TONES, LEGACY_IDS,
          SWATCHES } from "../js/indicator-model.js";
 import { normalizeDoc, defaultDoc, stateFromDoc, writeStateToDoc } from "../js/userdata.js";
@@ -260,6 +260,12 @@ export default function(t){
     const on = normInstance({ id: "s", kind: "sma", labels: { main: true } });
     a.eq(JSON.stringify(fromDocEntry(docEntry(noAvg)).labels), '{"ma":false}', "kept in the document"); a.eq(fromDocEntry(docEntry(on)).labels.main, true);
     a.eq(docEntry(rsi).labels, undefined);
+    // the values beside a pane's name: every one, but those turned off
+    const noVal = normInstance({ id: "r", kind: "rsitv", values: { ma: false, main: true, zz: false } });
+    a.eq(JSON.stringify(noVal.values), '{"ma":false}', "only what is off, for its own lines"); a.eq([valueKeyOn(noVal, "ma"), valueKeyOn(noVal, "main"), valueKeyOn(rsi, "ma")].join(), "false,true,true");
+    a.eq(JSON.stringify(fromDocEntry(docEntry(noVal)).values), '{"ma":false}', "kept in the document");
+    a.eq(JSON.stringify(valuesAll(rsi, false)), '{"main":false,"ma":false}'); a.eq(valuesAll(rsi, true), undefined);
+    a.eq(normInstance({ id: "s", kind: "sma", values: { main: false } }).values, undefined, "an overlay has none");
     a.ok(lookSig(noAvg) !== lookSig(rsi), "a look change: restyled in place, no new data");
     a.ok(lookSig(noAvg) !== lookSig(normInstance({ id: "r", kind: "rsitv", labels: { main: false } })), "which line, too");
     // a box per colour (a band's two lines, a pivot's levels); a plot with no colour of its own by its part

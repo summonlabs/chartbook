@@ -1173,7 +1173,7 @@ export default function(t){
           const labels = () => menu.querySelectorAll(".mi").map(b => b.querySelector(".lbl").textContent);
           clickCol(more);
           a.ok(menu.classList.contains("open"), "a press opens the menu"); a.eq(more.getAttribute("aria-expanded"), "true");
-          a.eq(labels().join(" | "), "MACD 12 26 9 settings | Fold the MACD 12 26 9 pane");
+          a.eq(labels().join(" | "), "MACD 12 26 9 settings | Fold the MACD 12 26 9 pane | Hide the values beside its name");
           a.ok(env.dom.active === menu.querySelectorAll(".mi")[0], "focus on its first item");
           click(menu.querySelectorAll(".mi")[1]);
           a.ok(pc().model.paneFolded?.i6, "Fold: the pane folded"); a.ok(!menu.classList.contains("open")); a.ok(env.dom.active === more, "focus back on the button");
@@ -1183,6 +1183,14 @@ export default function(t){
           a.ok(!menu.classList.contains("open"), "a second press closes it");
           clickCol(more); click(menu.querySelectorAll(".mi")[1]);
           a.ok(!pc().model.paneFolded?.i6, "Unfold");
+          // the values beside the name put away and back, all of them, saved with the indicator
+          const nums = () => env.$("#i6Label").querySelectorAll("b").map(b => !b.classList.contains("off")).join();
+          const all = nums(); a.ok(all && !all.includes("false"), "each value beside the name at first");
+          clickCol(more); click(menu.querySelectorAll(".mi")[2]);
+          a.ok(!nums().includes("true"), "hidden: the name alone"); a.eq(JSON.stringify(S.getDoc().indicators.find(x => x.id === "i6").values), '{"main":false,"signal":false,"hist":false}', "saved");
+          clickCol(more); a.eq(labels()[2], "Show the values beside its name");
+          click(menu.querySelectorAll(".mi")[2]);
+          a.eq(nums(), all, "back"); a.eq(state.indicators.find(x => x.id === "i6").values, undefined, "the default, not stored");
           clickCol(more); click(menu.querySelectorAll(".mi")[0]);
           a.ok(IS.isIndSettingsOpen(), "settings: the settings dialog"); a.eq(env.$("#isTitle").textContent, "MACD 12 26 9 settings");
           keydown(env, env.$("#is-p-fast") || env.$("#isDlg"), "Escape"); a.ok(!IS.isIndSettingsOpen());
