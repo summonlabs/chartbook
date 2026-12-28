@@ -10,7 +10,8 @@ What Chartbook includes
 Options Lab (Builder, Optimizer, Flow and Saved strategies, with Bjerksund-Stensland 2002
 American pricing), Hyperliquid perpetuals, 1s and tick charts, SEC EDGAR statements and filings,
 encrypted remote access for your phone or another browser (paired once with a six-digit code),
-and the Walnut theme as the default alongside Dark, Light, Midnight and Gold.
+and six themes: Ember Gold (the default), Bone & Ink, Midnight Blue, Amethyst Night,
+Lantern Green and Light.
 See README.md for the full overview and CHANGELOG.md for history.
 
 Quick start
@@ -122,11 +123,11 @@ Chartbook installs nothing else and changes no system settings.
 
 More
 ----
-README.md           overview, Options Lab, Walnut theme, remote access and test commands
+README.md           overview, Options Lab, themes, remote access and test commands
 CHANGELOG.md        complete history of changes
 launch\README.txt   the launchers' options (another port, another data folder, starting with
                     Windows); the Mac starter and start.sh take the same options
 LICENSE.txt         Chartbook's licence: the GNU Affero General Public License, version 3
                     (free software; no warranty)
 THIRD-PARTY.txt     the chart library Chartbook uses (TradingView Lightweight Charts, Apache
-                    License 2.0) and the data sources
+                    License 2.0), the authors of the ported indicators and the data sources

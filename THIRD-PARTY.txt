@@ -1,7 +1,8 @@
 Third-party software in Chartbook
 =================================
 
-Chartbook contains one piece of software written by someone else:
+Chartbook contains one library written by someone else, and indicators ported from other
+people's TradingView scripts:
 
 TradingView Lightweight Charts™ 5.3.0 (the chart drawing library)
   File:        vendor/lightweight-charts-5.3.0.standalone.production.js, as published, unchanged
@@ -16,6 +17,19 @@ TradingView Lightweight Charts™ 5.3.0 (the chart drawing library)
                https://www.tradingview.com/. Each chart's corner shows Chartbook's own mark
                instead of the library's logo (the library's attributionLogo option is off);
                the written attribution in About stays.
+
+Indicators ported to JavaScript from Pine scripts published on TradingView
+  File:        js/custom-indicators.js
+  Supertrend                (c) KivancOzbilgic
+  Cumulative Volume Delta   (c) Ankit_1618
+  MACD Crossover            Copyright by HPotter v1.0 18/06/2014
+  CM_Williams_Vix_Fix       by ChrisMoody
+  Licence:     Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/
+               Ankit_1618's script names it in its header. The other three name no licence; it is
+               TradingView's default for scripts published open-source
+               (https://www.tradingview.com/support/solutions/43000590599).
+  Changes:     rewritten in JavaScript for Chartbook's chart; the calculations follow the scripts.
+  The Relative Strength Index in the same file follows TradingView's own built-in script.
 
 Chartbook is a modified version of ChartDesk 2.1.0 (https://github.com/0xh0ll0w/ChartDesk),
 Copyright (C) 2026 0xh0ll0w, changed by Summon Labs since December 2026. Both are free software under the GNU

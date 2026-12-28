@@ -12,13 +12,19 @@
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 ![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-blue)
 
+<img src="images/chart.png" alt="ChartBook in the Ember Gold theme: NVDA with Supertrend, RSI, MACD Crossover and the watchlist">
+
 </div>
 
-ChartBook is a fork of [ChartDesk](https://github.com/0xh0ll0w/ChartDesk) 2.1.0 by 0xh0ll0w. It keeps that app's base and adds an options lab, live perpetuals, second and tick charts, SEC research and encrypted access from your phone. There is no account, no telemetry and no paid tier. Your data stays in a folder on your disk.
+Look at a chart, find an options trade that fits your view, and check the company's filings, all in one window. ChartBook has no account, no telemetry and no paid tier, and everything you save stays in a folder on your disk.
+
+It is a fork of [ChartDesk](https://github.com/0xh0ll0w/ChartDesk) 2.1.0 by 0xh0ll0w, with an options lab, live perpetuals, 1-second and tick charts, SEC research and encrypted access from your phone added.
+
+[Start](#start) · [Options Lab](#options-lab) · [Overnight preview](#overnight-preview) · [Charts](#charts) · [Phone](#phone) · [Research](#research-and-planning) · [Themes](#themes) · [Data sources](#data-sources)
 
 ## Start
 
-You need Python 3.9 or newer. Nothing else is installed.
+You need [Python](https://www.python.org/downloads/) 3.9 or newer. There is nothing else to install.
 
 ```
 git clone https://github.com/summonlabs/chartbook
@@ -31,51 +37,65 @@ git clone https://github.com/summonlabs/chartbook
 | Linux | `sh start.sh` |
 | Any | `python start-server.py`, then open the address it prints |
 
-On Windows you can also build a small native launcher, `ChartBook.exe`. It adds a tray icon and shows the day's change in colour in the title bar:
+On Windows you can also build `ChartBook.exe`, a small launcher with a tray icon and a title bar in your theme's colours:
 
 ```
 powershell -NoProfile -File tools\build-exe.ps1
 ```
 
-## What ChartBook adds
+## Options Lab
 
-### Options Lab
+<img src="images/options-lab.png" alt="The Optimizer: bullish strategies for SNDK, each with its return, chance of profit, risk and payoff chart">
 
-Opens in the sidebar or full screen.
+**Optimizer.** Pick one of six outlooks, a target price and an expiration. Slide between the highest return and the highest chance of profit, and each card shows the return, chance, risk and breakeven of one strategy.
 
-- **Build:** multi-leg strategies from 37 templates, with a profit and loss table by price and date, a payoff chart, and sliders for range, volatility and date.
-- **Optimizer:** pick a view from very bearish to very bullish and a target price. It ranks strategies between highest return and highest chance of profit. Default targets are one or two implied moves, `spot × IV × √(days / 365)`.
-- **Flow:** contracts with unusual volume against open interest, premium by side, dealer gamma by strike, call and put walls, max pain, and a scan of your watchlist.
-- **Chance of profit and expected value** are shown for every strategy.
-- American options are priced with Bjerksund-Stensland (2002), including the Greeks and implied volatility.
+- While the market is open, a trade of several options is priced at what you would pay or receive: bought at the ask, sold at the bid.
+- Prices that cannot exist, and trades with nothing to gain at those prices, are left out.
+- Yahoo's option quotes are 15 minutes old, and the header says so.
 
-Flow is estimated from Yahoo's option chains, not from a trade-by-trade feed. The side of a trade is inferred from the last price against the bid and ask.
+<img src="images/options-builder.png" alt="The Builder: profit and loss of a cash-secured put by stock price and date">
 
-### Charts
+**Builder.** Start from 37 strategies or add your own legs. See profit and loss by price and date as a table or a graph, and move the strikes, volatility and range.
 
-- Hyperliquid perpetuals (`SNDKUSDC.P`, `BTCUSDC.P`) beside stocks, ETFs, indices, futures, currencies and crypto.
-- `1s` and tick charts. They build up from the moment you open them. Perpetuals and Coinbase pairs get live trades; other symbols follow Yahoo's quotes.
-- After-hours, pre-market and overnight moves in the watchlist and under the price.
-- Indicator values on the price scale, line by line, and custom indicators such as CVD, MACD Crossover and Williams Vix Fix.
-- The app opens on your last chart and prices at once, then updates them.
+**Flow.** Contracts with unusual volume against open interest, premium by side, dealer gamma by strike, call and put walls, max pain, and a scan of your watchlist. It is estimated from Yahoo's option chains; the side of a trade is inferred from its last price against the bid and ask.
 
-### Phone and other browsers
+American options are priced with Bjerksund-Stensland (2002), including the Greeks and implied volatility.
 
-Turn on **Remote access** in Settings and open the address on your phone on the same Wi-Fi. Type the six-digit number your phone shows in ChartBook on the PC to link it. Traffic is encrypted end to end with X25519 and ChaCha20-Poly1305. The server listens on your private network address only while this is on.
+## Overnight preview
 
-### Research and planning
+<img src="images/overnight-preview.png" alt="Overnight preview: SNDK options estimated at the price of SNDK's perpetual while the stock market is closed">
+
+Some stocks have a perpetual on Hyperliquid that trades around the clock. While the stock market is closed, open one (`SNDKUSDC.P`, for example) and switch the Options Lab to **Overnight preview**. Every option is estimated again at the perpetual's price, and each card shows its value at the last close beside its estimated value at the next open.
+
+## Charts
+
+<img src="images/one-second.png" alt="A 1-second chart of SNDK with VWAP, Supertrend, RSI and Williams Vix Fix">
+
+- **1-second and tick charts** open full, with every indicator ready. Their history is made from 1-minute prices, and live prices carry on from there.
+- **Perpetuals from Hyperliquid** sit beside stocks, ETFs, indices, futures, currencies and crypto.
+- **After-hours, pre-market and overnight moves** show in the watchlist and under the price.
+- **Your timeframe bar:** choose its buttons and their order in Settings > Chart.
+- **More indicators:** Supertrend with signals, Cumulative Volume Delta, MACD Crossover and Williams Vix Fix.
+
+From ChartDesk come 29 indicators, 18 drawing tools, 11 chart types, four synced charts, up to 200 alerts, a portfolio with lot accounting, a macro dashboard, financials, news, a calendar, notes, a screener and a data explorer.
+
+## Phone
+
+<img src="images/phone.png" alt="ChartBook on a phone: a chart, the watchlist and the Optimizer">
+
+Turn on **Remote access** in Settings and open the address on your phone, on the same Wi-Fi. Your phone shows a six-digit number; type it into ChartBook on the PC once to link the two. Traffic is encrypted end to end with X25519 and ChaCha20-Poly1305, and the server listens on your private network only while this is on.
+
+## Research and planning
 
 - Ten years and more of statements from SEC EDGAR, company comparisons, fair value, filings and insider trades.
 - Alerts for new filings of the companies you follow.
 - Target weights, stress tests and net worth beside the portfolio.
 
-### Themes
+## Themes
 
-Six built-in themes: Ember Gold (default), Bone & Ink, Midnight Blue, Amethyst Night, Lantern Green and Light. Turn on **Use per-view themes** in Settings > Appearance to pick a separate theme for Chart, Settings and every right-rail tab (including Research, now on the right rail). Every theme meets WCAG AA contrast across all three up/down colour schemes.
+<img src="images/themes.png" alt="The six themes: Ember Gold, Bone & Ink, Midnight Blue, Amethyst Night, Lantern Green and Light">
 
-## What it already had
-
-29 indicators, 18 drawing tools, four synced charts, 11 chart types, up to 200 alerts, a portfolio with lot accounting, a macro dashboard, financials, news, a calendar, notes, a screener and a data explorer. [CHANGELOG.md](CHANGELOG.md) has the history.
+Ember Gold (the default), Bone & Ink, Midnight Blue, Amethyst Night, Lantern Green and Light. Every theme meets WCAG AA contrast in all three up/down colour schemes, and **Use per-view themes** in Settings > Appearance gives the chart, Settings and each side tab a theme of its own.
 
 ## Data sources
 
@@ -112,5 +132,8 @@ python tests/sec_test.py
 
 - **[ChartDesk](https://github.com/0xh0ll0w/ChartDesk) 2.1.0**, Copyright (C) 2026 0xh0ll0w, is the base of this app. ChartBook is a modified version of it, changed by Summon Labs since December 2026.
 - **[TradingView Lightweight Charts™](https://github.com/tradingview/lightweight-charts) 5.3.0**, Copyright (c) TradingView, Inc., draws the charts, under the Apache License 2.0.
+- **Supertrend** (KivancOzbilgic), **Cumulative Volume Delta** (Ankit_1618), **MACD Crossover** (HPotter) and **CM_Williams_Vix_Fix** (ChrisMoody) are ported from their authors' TradingView scripts, under the Mozilla Public License 2.0.
 
 ChartBook is free software under the [GNU Affero General Public License, version 3](LICENSE.txt), as ChartDesk is. It comes with no warranty. See [THIRD-PARTY.txt](THIRD-PARTY.txt).
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in 2.2.0.

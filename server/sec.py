@@ -15,7 +15,7 @@ from .cache import error_body
 from .upstream import CrumbUnavailable, UpstreamError
 
 SEC_DATA = "https://data.sec.gov/"
-SEC_UA = "Chartbook/2.1 (local desktop app)"
+SEC_UA = "Chartbook/2.2 (local desktop app)"
 SEC_TIMEOUT = 30            # a large bank's facts are 8 MB
 TTL_CIK = 24 * 3600
 TTL_FACTS = 12 * 3600
