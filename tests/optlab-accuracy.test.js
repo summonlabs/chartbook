@@ -108,4 +108,38 @@ export default t => {
     a.ok(cards.length >= 6 && cards.every(c => c.basis === "overnight"), "every card says so");
     a.eq(cards.find(c => c.key === "covered-call").strategy.legs[0].price, 84.58, "its shares at the perp's price too");
   });
+
+  t.test("optlab live market: a trade of several options is priced at what it can be opened for (bought at the ask, sold at the bid), and one with a leg nobody quotes is not shown", a => {
+    const raw = F.liveAnswer(), o = raw.optionChain.result[0].options[0], quoteOf = l => o[l.kind === "call" ? "calls" : "puts"].find(c => c.strike === l.strike);
+    const ch = M.parseLabChain(raw, { r: 0.0433, nowMs: F.LIVE_AT * 1000 }), wrong = []; let several = 0, one = 0;
+    for(const s of O.SENTIMENTS) for(const balance of [0, 0.5, 1]) for(const c of cardsOf(ch, { sentiment: s.id, balance })){
+      const legs = c.strategy.legs, opts = legs.filter(l => l.kind !== "stock"), at = `${s.id} ${balance} ${c.strategy.name} ${opts.map(l => l.side * l.qty + "x" + l.strike).join(" ")}`;
+      if(opts.length > 1){
+        several++;
+        for(const l of opts){ const k = quoteOf(l), want = l.side > 0 ? k.ask : k.bid; if(!(want > 0) || Math.abs(l.price - want) > 1e-9) wrong.push(`${at}: ${l.strike} at ${l.price}, quoted ${k.bid}/${k.ask}`); }
+        if(c.strategy.fillMode !== "natural") wrong.push(`${at}: the Builder would price it otherwise`);
+      } else { one++; if(!(opts[0].price > quoteOf(opts[0]).bid && opts[0].price < quoteOf(opts[0]).ask)) wrong.push(`${at}: outside its quote`); }
+      if(s.id !== "directional" && !(payoff(legs, O.defaultSentimentTarget(s.id, ch.spot, ch, { expiry: ch.expiry, nowTs: ch.refTs }).targetPrice) > 0)) wrong.push(`${at}: nothing to gain at the target`);
+    }
+    a.eq(wrong.slice(0, 4).join(" | "), ""); a.ok(several >= 30 && one >= 20, `${several} of several options, ${one} of one`);
+    a.ok(cardsOf(chainOf()).some(c => c.strategy.legs.length > 1), "a closed market has no quotes: its estimates stay");
+  });
+
+  t.test("optlab live market: option quotes are 15 minutes older than the stock's price: after a move good quotes stay, at the money and away from it, up and down", a => {
+    const then = 740, year = 31536000;
+    for(const now of [then * 0.993, then * 1.006]){
+      const raw = F.liveAnswer(), res = raw.optionChain.result[0]; Object.assign(res.quote, { symbol: "SPY", regularMarketPrice: now }); res.underlyingSymbol = "SPY";
+      const years = (M.expiryClose(F.EXPIRY, -18000) - F.LIVE_AT) / year, side = kind => Array.from({ length: 61 }, (_, i) => 680 + 2 * i).map(strike => {
+        const p = M.bsPrice(then, strike, years, 0.0433, 0, 0.13 + 0.5 * Math.max(0, Math.log(then / strike)), kind), h = Math.max(0.01, p * 0.004);
+        return { strike, bid: +Math.max(0.01, p - h).toFixed(2), ask: +(p + h).toFixed(2), lastPrice: +p.toFixed(2), lastTradeDate: F.LIVE_AT - 900, volume: 50, openInterest: 500, impliedVolatility: 0.13, contractSize: "REGULAR" };
+      });
+      res.options[0].calls = side("call"); res.options[0].puts = side("put");
+      const ch = M.parseLabChain(raw, { r: 0.0433, nowMs: F.LIVE_AT * 1000 }), all = ch.rows.flatMap(r => [r.call, r.put]);
+      a.eq(all.filter(c => c.src !== "mid").length, 0, `the stock at ${now.toFixed(2)}: quotes thrown out, of ${all.length}`);
+      a.near(ch.atmIv, 0.13, 0.006, "the volatility at the money");
+      for(const s of O.SENTIMENTS) a.ok(O.recommendStrategies(new Map([[F.EXPIRY, ch]]), { primaryExpiry: F.EXPIRY, nowTs: ch.refTs, r: 0.0433, sentiment: s.id, balance: 0.5 }).length > 0, `${now.toFixed(2)} ${s.id}: cards`);
+      const under = all.filter(c => c.ok && c.price < Math.max(0, c.kind === "call" ? now - c.strike : c.strike - now) - 1e-6);
+      a.eq(under.length, 0, "none the Optimizer may use is under what exercising pays now");
+    }
+  });
 };

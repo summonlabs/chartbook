@@ -509,10 +509,19 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
     if(d < atmDist){ atmDist = d; atmI = i; }
   }
 
+  // While there are quotes, a trade of several options costs what it can be opened for: each bought at the ask, sold at the bid.
+  // At the middles of wide quotes a spread shows a return nobody gets. A leg without a quote cannot be opened at all.
+  const quoted = !synth && !primary.overnight && !!primary.quoted;
+
   const buckets = new Map(); // templateKey -> { name, templateId, riskKind, margin, cands: [legs] }
   const addCand = (key, name, templateId, legs, riskKind = "Risk", margin = false) => {
     if(!legs.length || legs.some(l => l.kind !== "stock" && !okC(l._c))) return;
-    if(!buckets.has(key)) buckets.set(key, { name, templateId, riskKind, margin, cands: [] });
+    const atQuotes = quoted && legs.filter(l => l.kind !== "stock").length > 1;
+    if(atQuotes){
+      if(legs.some(l => l._c && l._c.src !== "mid")) return;
+      for(const l of legs) if(l._c) l.price = legEntryPrice(l._c, l.side, "natural");
+    }
+    if(!buckets.has(key)) buckets.set(key, { name, templateId, riskKind, margin, fill: atQuotes ? "natural" : fillMode, cands: [] });
     buckets.get(key).cands.push(legs);
   };
 
@@ -681,7 +690,7 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
         name: b.name,
         templateId: b.templateId,
         legs: cleanLegs,
-        fillMode,
+        fillMode: b.fill,
         commission,
         rate: r,
         divYield: q,

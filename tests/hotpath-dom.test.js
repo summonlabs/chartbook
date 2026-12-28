@@ -19335,7 +19335,7 @@ function optLabPage(t){
       a.eq(tag(), "Not loaded"); a.ok(/did not load/.test(all(".olab-chain-note")[0].textContent) && button("Retry"));
       a.eq(lab.count("SPY"), 1, "asked once");
       lab.fail.clear(); press("Retry"); await drain();
-      a.eq(tag(), "Live", "the real chain (was: simulated for the rest of the session)"); a.ok(button("Positions (1)"));
+      a.eq(tag(), "Delayed 15 min", "the real chain (was: simulated for the rest of the session)"); a.ok(button("Positions (1)"));
       lab.none.add("NOPX"); await open("build", "NOPX");
       a.eq(tag(), "Simulated");
     });

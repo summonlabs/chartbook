@@ -364,9 +364,30 @@ function extractDivYield(q){
 }
 
 const QUOTED_SHARE = 0.6;              // a chain is quoted when this part of the contracts that traded in its session have a bid and an ask
+const QUOTE_MOVE = 0.04;              // the most a stock moves between its option quotes and its price, as a share of it
 const TRADE_DAYS = 7;                  // a last trade older than this many days says nothing about the volatility now
 const NEAR_CLOSE_S = 1800;             // without the stock's own bars, only a trade this near its price's time can be placed
 const Z_REACH = 0.15;                  // how far past the outermost trade (as a part of the span) the curve is still believed
+
+/** The stock's price that a chain's quotes were made at. Yahoo's option quotes are 15 minutes older than its stock price, and a
+    call and a put of one strike have one volatility at one price only: the middle one of the seven strikes nearest `spot`.
+    `solve`(price, S, strike, kind) gives a volatility or null. `spot` itself when the quotes do not say. */
+function quoteSpot(rows, spot, solve){
+  const found = [], both = c => c && c.mid != null && c.ask - c.bid <= 0.35 * c.mid;
+  const near = rows.filter(x => both(x.call) && both(x.put) && Math.abs(x.strike / spot - 1) < QUOTE_MOVE)
+    .sort((a, b) => Math.abs(a.strike - spot) - Math.abs(b.strike - spot)).slice(0, 7);
+  for(const { strike, call, put } of near){
+    let lo = spot * (1 - QUOTE_MOVE), hi = spot * (1 + QUOTE_MOVE);
+    // a call too cheap for S to have a volatility: S is too high; a put too cheap: too low
+    const high = S => { const c = solve(call.mid, S, strike, "call"), p = solve(put.mid, S, strike, "put"); return c == null ? true : p == null ? false : p > c; };
+    if(high(lo) || !high(hi)) continue;
+    for(let n = 0; n < 12; n++){ const S = (lo + hi) / 2; if(high(S)) hi = S; else lo = S; }
+    found.push((lo + hi) / 2);
+  }
+  if(found.length < 3) return spot;
+  found.sort((a, b) => a - b);
+  return found[found.length >> 1];
+}
 
 /** Parse a Yahoo /api/options JSON response into a full Options Lab chain: a price for every contract that can stand beside
     the others (js/optlab-prices.js), its volatility and Greeks. A contract's `src`: "mid" (its live quote), "est" (from the
@@ -428,11 +449,13 @@ export function parseLabChain(raw, { r = DEFAULT_RATE, defaultIv = DEFAULT_IV, n
   // Pass 2: the chain's volatility curve, from its quotes and, where there are none, from its last trades
   const solveAt = (price, S, k, years, kind) => { const v = years > 1e-6 ? impliedVol(price, S, k, years, r, divYield, kind) : null; return v != null && v >= 0.03 && v <= 4.0 ? v : null; };
   const zAt = (k, S, years) => Math.log(k / S) / Math.sqrt(years);
-  const zOf = k => zAt(k, spot, T);
-  const priceAt = (k, iv, kind) => bsPrice(spot, k, T, r, divYield, iv, kind);
+  // Quotes are held against each other and against the curve at the price they were made at, not at the newer one
+  const at = quoted && T > 1e-6 ? quoteSpot(rows, spot, (px, S, k, kind) => solveAt(px, S, k, T, kind)) : spot;
+  const zOf = k => zAt(k, at, T);
+  const priceAt = (k, iv, kind) => bsPrice(at, k, T, r, divYield, iv, kind);
   const obs = [];
   if(T > 1e-6) for(const c of all){
-    let S = spot, years = T, px = c.mid, err, aged = 0;
+    let S = at, years = T, px = c.mid, err, aged = 0;
     if(px != null) err = Math.max(0.005, (c.ask - c.bid) / 2);
     else {
       const age = c.last != null && c.lastAt != null && spotAt != null ? spotAt - c.lastAt : null;
@@ -453,7 +476,7 @@ export function parseLabChain(raw, { r = DEFAULT_RATE, defaultIv = DEFAULT_IV, n
   const curveIv = k => clamp(curve.at(zOf(k)), 0.03, 4.0);
   if(curve) for(const kind of ["call", "put"]){
     const mine = rows.map(x => x[kind]).filter(Boolean);
-    putInOrder(mine.map(c => ({ strike: c.strike, price: priceAt(c.strike, curveIv(c.strike), kind) })), kind, spot).forEach((px, i) => { mine[i].curvePx = px; });
+    putInOrder(mine.map(c => ({ strike: c.strike, price: priceAt(c.strike, curveIv(c.strike), kind) })), kind, at).forEach((px, i) => { mine[i].curvePx = px; });
   }
 
   let atmIv = curve ? clamp(curve.atm, 0.03, 4.0) : null;
@@ -469,19 +492,29 @@ export function parseLabChain(raw, { r = DEFAULT_RATE, defaultIv = DEFAULT_IV, n
     atmIv = clamp(atmIv ?? defaultIv, 0.03, 4.0);
   }
 
-  // Pass 3: quotes whose middle cannot stand beside the other prices, the one farthest from the curve first. The curve's
-  // price takes its place: within the quote when it lies there, else the quote is refused
+  // Pass 3: quotes whose middle cannot stand beside the other quotes, the one farthest from the curve first. The curve's
+  // price takes its place: within the quote when it lies there, else the quote is refused. Then the curve's prices that
+  // cannot stand beside the quotes: the quotes stay, those are not used
   const half = c => Math.max(0.005, (c.ask - c.bid) / 2);
   const quote = c => c.mid != null && !c.refused, offCurve = c => curve ? Math.abs(c.mid - c.curvePx) / half(c) : half(c);
   for(const kind of ["call", "put"]){
     const mine = rows.map(x => x[kind]).filter(Boolean);
+    const faulty = (use, may) => {
+      const list = mine.filter(use).map(c => ({ strike: c.strike, price: quote(c) ? c.mid : c.curvePx, c }));
+      const bad = new Set(chainFaults(list, kind, at, x => quote(x.c) ? half(x.c) : 0));
+      return mine.filter(c => may(c) && bad.has(c.strike));
+    };
     for(;;){
-      const list = mine.filter(c => quote(c) || curve).map(c => ({ strike: c.strike, price: quote(c) ? c.mid : c.curvePx, c }));
-      const bad = new Set(chainFaults(list, kind, spot, x => quote(x.c) ? half(x.c) : 0)), left = mine.filter(c => quote(c) && bad.has(c.strike));
+      const left = faulty(quote, quote);
       if(!left.length) break;
       const worst = left.reduce((b, c) => offCurve(c) > offCurve(b) ? c : b), px = worst.curvePx ?? null;
       if(px != null && !worst.moved && px >= worst.bid && px <= worst.ask){ worst.mid = px; worst.moved = true; }
       else worst.refused = true;
+    }
+    if(curve && mine.some(quote)) for(;;){
+      const left = faulty(c => !c.unfit, c => !quote(c) && !c.unfit);
+      if(!left.length) break;
+      for(const c of left) c.unfit = true;
     }
   }
 
@@ -496,7 +529,8 @@ export function parseLabChain(raw, { r = DEFAULT_RATE, defaultIv = DEFAULT_IV, n
     if(iv == null) iv = curve ? curveIv(c.strike) : c.yahooIv ?? atmIv;
     if(c.refused){ c.bid = c.ask = c.mid = null; }
     const z = curve ? zOf(c.strike) : 0;
-    c.ok = c.src === "mid" || (c.src === "est" && z >= curve.lo - reach && z <= curve.hi + reach);
+    const own = Math.max(0, c.kind === "call" ? spot - c.strike : c.strike - spot);        // (what exercising it pays now)
+    c.ok = !c.unfit && c.price >= own - spot * 1e-6 && (c.src === "mid" || (c.src === "est" && z >= curve.lo - reach && z <= curve.hi + reach));
     const g = bsGreeks(spot, c.strike, T, r, divYield, iv, c.kind);
     Object.assign(c, { iv, curveIv: curve ? curveIv(c.strike) : iv, delta: g.delta, gamma: g.gamma, theta: g.theta, vega: g.vega, rho: g.rho });
   }

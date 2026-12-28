@@ -672,6 +672,7 @@ function previewMove(legId, strike, all){
   paintVisSoon();
 }
 const ESTIMATED = "There are no live quotes, so each price is an estimate: one volatility curve through the last trades, each matched with where the stock was at that moment, at the stock's closing price.";
+const DELAYED = "Yahoo's option quotes are 15 minutes old, the stock's price is not. The Optimizer prices a trade of several options at these quotes: bought at the ask, sold at the bid.";
 function statusMeta(sym){
   const se = symExpiries.get(sym);
   if(se?.synthetic) return { label: "Simulated", cls: "sim", tip: `Theoretical BSM chain (no Yahoo options for ${sym}). Adjust Sim IV in More ▾.` };
@@ -682,10 +683,10 @@ function statusMeta(sym){
   }
   if(se?.optionSymbol && se.optionSymbol !== sym){
     if(ch.overnight && page !== "flow") return { label: "Overnight estimate", cls: "", tip: `Every ${se.optionSymbol} option worked out again at the perp's price, for the stock's next open, at the volatility it had at the last close. No quote is shown: these are estimates.` };
-    return { label: `${se.optionSymbol} options`, cls: "", tip: `The real options of ${se.optionSymbol}, at ${se.optionSymbol}'s own price${ch.closed ? ` at the last close (${ch.sessionDay || ""})` : ""}, not the perp's. ${ch.closed && !ch.quoted ? ESTIMATED : ""}`.trim() };
+    return { label: `${se.optionSymbol} options${ch.closed ? "" : " · delayed 15 min"}`, cls: "", tip: `The real options of ${se.optionSymbol}, at ${se.optionSymbol}'s own price${ch.closed ? ` at the last close (${ch.sessionDay || ""})` : ""}, not the perp's. ${!ch.closed ? DELAYED : !ch.quoted ? ESTIMATED : ""}`.trim() };
   }
   if(ch?.closed) return { label: "Closed", cls: "", tip: `Market closed: prices of the last session (${ch.sessionDay || "prior close"}). ${ch.quoted ? "" : ESTIMATED}`.trim() };
-  return { label: "Live", cls: "", tip: "Live Yahoo option chain with T=0 calibrated implied volatility." };
+  return { label: "Delayed 15 min", cls: "", tip: DELAYED };
 }
 
 /* ---------------- Chart levels integration (via js/insights.js) ---------------- */
@@ -1983,7 +1984,6 @@ function paintOptimizerPage(spot, prec){
         liquidOnly: !se?.synthetic,
         r: rateNow,
         q: se?.divYield ?? 0,
-        fillMode: strategy?.fillMode || "mid",
       });
       paintOptCards(resHost, prec, spot, isDir ? { targetLo, targetHi } : { targetPrice: optState.targetPrice });
     };
