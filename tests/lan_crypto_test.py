@@ -199,6 +199,45 @@ class LanEndToEndTests(unittest.TestCase):
         self.assertEqual(st, 401)
         self.assertEqual(json.loads(body.decode("utf-8"))["error"], "unlinked")
 
+    def test_code_only_admit_and_reject_all(self):
+        st = lan.LanState(self._tmp.name)
+        code, left = st.knock("dev_a", 1, "Mozilla/5.0 (iPhone)")
+        self.assertEqual(left, lan.GOOD_FOR_S)
+        ok, err = st.admit("", "000000" if code.replace(" ", "") != "000000" else "999999")
+        self.assertFalse(ok)
+        self.assertEqual(err, "That is not the number on the device.")
+        ok, err = st.admit("", code.replace(" ", ""))
+        self.assertTrue(ok, err)
+        self.assertTrue(st.is_admitted("dev_a"))
+
+        c2, _ = st.knock("dev_b", 2, "Mozilla/5.0 (Android)")
+        c3, _ = st.knock("dev_c", 3, "Mozilla/5.0 (Windows)")
+        self.assertEqual(len(st.public_knocks()), 2)
+        st.reject("")
+        self.assertEqual(st.public_knocks(), [])
+        self.assertIn(("dev_b", c2.replace(" ", "")), st._refused)
+        self.assertIn(("dev_c", c3.replace(" ", "")), st._refused)
+        ok, _ = st.admit("", c2)
+        self.assertFalse(ok)
+        ok, _ = st.admit("", c3)
+        self.assertFalse(ok)
+
+    def test_firewall_scripts_match_tephra_contract(self):
+        exe = r"C:\Python315\python.exe"
+        look = lan._fw_look_ps(exe, "192.168.4.23")
+        self.assertIn("Get-NetFirewallApplicationFilter -Program 'C:\\Python315\\python.exe'", look)
+        self.assertIn("Action -eq 'Allow'", look)
+        self.assertIn("Action -eq 'Block'", look)
+        self.assertIn("NetworkCategory", look)
+
+        open_ps = lan._fw_open_ps(exe, 8086)
+        self.assertIn("Disable-NetFirewallRule", open_ps)
+        self.assertIn("Chartbook phone page", open_ps)
+        self.assertIn("-Profile Private", open_ps)
+        self.assertIn("-RemoteAddress LocalSubnet", open_ps)
+        self.assertIn(f"-Program '{exe}'", open_ps)
+        self.assertNotIn('"', open_ps)
+
 
 if __name__ == "__main__":
     unittest.main()

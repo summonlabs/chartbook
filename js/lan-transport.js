@@ -39,6 +39,11 @@ let activeLinePromise = null;
 let rawFetch = typeof globalThis.fetch === "function" ? globalThis.fetch.bind(globalThis) : null;
 let linkListeners = new Set();
 let pairWrapEl = null;
+let pairCodeEl = null;
+let pairLeftEl = null;
+let pairBarFill = null;
+let pairTimeEl = null;
+let pairMode = "";
 let pairTimer = null;
 let pairPoll = null;
 let pairUntil = 0;
@@ -120,6 +125,15 @@ async function extractBodyBytes(body){
   return te.encode(String(body));
 }
 
+function tickPairLeft(){
+  if(!pairLeftEl) return;
+  const ms = Math.max(0, pairUntil - Date.now());
+  const secs = Math.ceil(ms / 1000);
+  pairLeftEl.classList.toggle("soon", secs <= 20);
+  pairBarFill.style.width = `${Math.min(100, (ms / 120000) * 100)}%`;
+  pairTimeEl.textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+}
+
 function showPairOverlay(info){
   if(typeof document === "undefined" || !document.body) return;
   if(!pairWrapEl){
@@ -131,49 +145,61 @@ function showPairOverlay(info){
     document.body.append(pairWrapEl);
   }
   pairWrapEl.hidden = false;
-  pairWrapEl.textContent = "";
-
-  const card = document.createElement("div");
-  card.className = "lan-pair-card";
-  const h = document.createElement("h2");
-  h.textContent = info.rejected ? "Pairing declined" : "Link this device";
-  card.append(h);
 
   if(info.rejected){
-    const p = document.createElement("p");
-    p.textContent = "This pairing request was declined on the PC. Reload this page to request a new code.";
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "olab-btn";
-    btn.textContent = "Reload";
-    btn.addEventListener("click", () => globalThis.location.reload());
-    card.append(p, btn);
-    pairWrapEl.append(card);
+    pairMode = "rejected";
+    pairCodeEl = pairLeftEl = pairBarFill = pairTimeEl = null;
     clearInterval(pairPoll); pairPoll = null;
     clearInterval(pairTimer); pairTimer = null;
+    pairWrapEl.textContent = "";
+    const box = document.createElement("div");
+    box.className = "lan-linking";
+    const p = document.createElement("p");
+    p.textContent = "This device was not linked.";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn";
+    btn.textContent = "Try again";
+    btn.addEventListener("click", () => globalThis.location.reload());
+    box.append(p, btn);
+    pairWrapEl.append(box);
     return;
   }
 
-  const code = document.createElement("div");
-  code.className = "lan-otp-code num";
-  code.textContent = info.number || "—";
-  const leftEl = document.createElement("div");
-  leftEl.className = "lan-otp-left num";
   pairUntil = Date.now() + Math.max(0, Number(info.left) || 120) * 1000;
-  const tickLeft = () => {
-    const s = Math.max(0, Math.round((pairUntil - Date.now()) / 1000));
-    leftEl.textContent = s > 0 ? `Expires in ${s}s` : "Refreshing code…";
-  };
-  tickLeft();
-  const p = document.createElement("p");
-  p.textContent = "Open Chartbook on your PC and enter this 6-digit code in Remote access to allow this browser.";
-  const note = document.createElement("p");
-  note.className = "lan-otp-note";
-  note.textContent = "End-to-end encrypted with X25519 + ChaCha20-Poly1305.";
-  card.append(code, leftEl, p, note);
-  pairWrapEl.append(card);
+  if(pairMode === "number" && pairCodeEl && pairCodeEl.isConnected){
+    pairCodeEl.textContent = info.number || "—";
+    tickPairLeft();
+    return;
+  }
 
-  if(!pairTimer) pairTimer = setInterval(tickLeft, 1000);
+  pairMode = "number";
+  pairWrapEl.textContent = "";
+  const box = document.createElement("div");
+  box.className = "lan-linking";
+
+  pairCodeEl = document.createElement("strong");
+  pairCodeEl.className = "lan-otp-code num";
+  pairCodeEl.textContent = info.number || "—";
+
+  pairLeftEl = document.createElement("div");
+  pairLeftEl.className = "lan-left";
+  const track = document.createElement("div");
+  track.className = "lan-track";
+  track.setAttribute("aria-hidden", "true");
+  pairBarFill = document.createElement("div");
+  track.append(pairBarFill);
+  pairTimeEl = document.createElement("span");
+  pairTimeEl.setAttribute("role", "timer");
+  pairLeftEl.append(track, pairTimeEl);
+
+  const p = document.createElement("p");
+  p.textContent = "Type this number in Chartbook on the PC to link this device.";
+  box.append(pairCodeEl, pairLeftEl, p);
+  pairWrapEl.append(box);
+  tickPairLeft();
+
+  if(!pairTimer) pairTimer = setInterval(tickPairLeft, 250);
   if(!pairPoll){
     pairPoll = setInterval(async () => {
       try{
@@ -278,5 +304,6 @@ export function resetLanForTests(){
   activeLinePromise = null;
   clearInterval(pairTimer); pairTimer = null;
   clearInterval(pairPoll); pairPoll = null;
+  pairMode = ""; pairCodeEl = pairLeftEl = pairBarFill = pairTimeEl = null;
   if(pairWrapEl){ pairWrapEl.remove?.(); pairWrapEl = null; }
 }

@@ -1,4 +1,4 @@
-/* Local: Encrypted LAN crypto (RFC 7748 + RFC 8439 + Python<->JS match) & QR encoder tests. */
+/* Local: Encrypted LAN crypto tests (RFC 7748 + RFC 8439 + Python<->JS match). */
 import {
   x25519,
   x25519Public,
@@ -12,7 +12,6 @@ import {
   bytesToHex,
   hexToBytes,
 } from "../js/lan-crypto.js";
-import { qrMatrix, qrSvg } from "../js/qr.js";
 
 export default t => {
   t.test("lan-crypto: RFC 7748 X25519 & RFC 8439 ChaCha20-Poly1305 vectors", a => {
@@ -53,17 +52,5 @@ export default t => {
     // Open with mirrored keys
     const mirrored = { id: line.id, up: line.down, down: line.up, n: 0 };
     a.eq(new TextDecoder().decode(openLine(mirrored, 42, ct)), "chartdesk test");
-  });
-
-  t.test("qr: valid ISO 18004 matrix dimensions, finder patterns, and SVG output", a => {
-    const url = "http://192.168.1.42:8086";
-    const mat = qrMatrix(url);
-    a.ok([21, 25, 29, 33].includes(mat.length), `valid QR size ${mat.length}`);
-    a.ok(mat.every(row => row.length === mat.length), "square matrix");
-    // Top-left 7x7 finder corners
-    a.ok(mat[0][0] && mat[0][6] && mat[6][0] && mat[6][6] && mat[3][3], "top-left finder");
-    a.ok(!mat[1][1] && !mat[1][5] && !mat[5][1], "top-left finder ring");
-    const svg = qrSvg(url, { size: 128 });
-    a.ok(svg.startsWith("<svg") && svg.includes('width="128"') && svg.includes("<path d="), "SVG rendered");
   });
 };

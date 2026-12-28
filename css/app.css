@@ -1652,6 +1652,7 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
 .set-text{width:150px}
 .set-sel:disabled, .set-num:disabled, .set-text:disabled{opacity:.45}
 .set-row[data-row="pageThemes"] .set-ctl{flex-basis:100%}
+.set-row[data-row="pageThemes"].dis{display:none}
 .set-pt-wrap{display:flex; flex-direction:column; gap:8px; width:100%; margin-top:2px}
 .set-pt-head{font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--text-2); margin-top:2px}
 .set-pt-grid{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px 18px; width:100%}
@@ -3251,46 +3252,32 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 .olab-flow-open:hover{text-decoration:underline}
 @media (pointer:coarse){ .olab-flow-print,.olab-flow-open{min-height:36px} }
 
-/* ---------------- local: Encrypted LAN & Phone Pairing UI (Tephra-style OTP) ---------------- */
-#lanPairWrap{position:fixed; inset:0; z-index:300; display:grid; place-items:center; padding:16px; background:color-mix(in srgb, var(--bg) 96%, transparent); color:var(--text)}
+/* ---------------- local: Encrypted LAN & Phone Pairing UI (ported from Tephra) ---------------- */
+#lanPairWrap{position:fixed; inset:0; z-index:300; display:grid; place-items:center; padding:24px; background:var(--bg); color:var(--text-2); text-align:center}
 #lanPairWrap[hidden]{display:none}
-.lan-pair-card{width:min(100%, 380px); padding:24px 22px; border:1px solid var(--border-strong); border-radius:var(--radius-2); background:var(--surface-1); text-align:center; display:flex; flex-direction:column; align-items:center; gap:10px; box-shadow:var(--shadow-1)}
-.lan-pair-card h2{margin:0; font-size:17px; font-weight:700; color:var(--text)}
-.lan-pair-card p{margin:0; font-size:12.5px; color:var(--text-2); line-height:1.45}
-.lan-otp-code{font-size:34px; font-weight:700; letter-spacing:3px; padding:10px 18px; border:1px solid var(--border-strong); border-radius:var(--radius-2); background:var(--bg); color:var(--text)}
-.lan-otp-left{font-size:12px; font-weight:600; color:var(--text-2)}
-.lan-otp-note{font-size:11px !important; color:var(--text-3) !important}
+.lan-linking{display:grid; justify-items:center; gap:10px; max-width:360px}
+.lan-linking p{margin:0; font-size:13.5px; color:var(--text-2); line-height:1.45}
+.lan-otp-code{color:var(--accent-text); font-size:44px; font-weight:600; letter-spacing:4px; font-variant-numeric:tabular-nums; line-height:1.1}
+.lan-left{display:grid; justify-items:center; gap:6px; margin:4px auto; width:min(260px, 100%); color:var(--text-2); font-size:14px; font-variant-numeric:tabular-nums}
+.lan-track{width:100%; height:4px; background:var(--border-strong); border-radius:4px; overflow:hidden}
+.lan-track div{height:100%; background:var(--accent); transition:width .16s linear}
+.lan-left.soon{color:var(--warn)}
+.lan-left.soon .lan-track div{background:var(--warn)}
 
-.lan-knock-toast{position:fixed; right:16px; bottom:28px; z-index:210; width:min(calc(100% - 32px), 320px); padding:12px 14px; border:1px solid var(--border-strong); border-radius:var(--radius-2); background:var(--surface-1); color:var(--text); box-shadow:var(--shadow-1); display:flex; flex-direction:column; gap:6px; font-size:12px}
-.lan-knock-toast strong{font-size:13px; color:var(--text)}
-.lan-knock-sub{font-size:11.5px; color:var(--text-2)}
-.lan-knock-row{display:flex; align-items:center; gap:6px}
-.lan-code-in{width:96px; text-align:center; font-weight:700; letter-spacing:1.5px; min-height:28px; border-radius:3px}
+.lan-knock{position:fixed; top:56px; left:50%; transform:translateX(-50%); z-index:210; width:min(360px, 90vw); padding:16px; text-align:center; background:var(--surface-1); border:1px solid var(--accent); border-radius:var(--radius-3); box-shadow:var(--shadow-2); color:var(--text); font-size:13px}
+.lan-digits{display:block; width:100%; margin:12px 0 8px; padding:8px; text-align:center; font-size:28px; font-weight:600; letter-spacing:2px; font-variant-numeric:tabular-nums; color:var(--text); background:var(--bg); border:1px solid var(--border-strong); border-radius:var(--radius-2)}
+.lan-digits:focus{border-color:var(--accent); outline:none}
+.lan-digits::placeholder{color:var(--text-3)}
+.lan-knock small{display:block; font-size:12px; color:var(--text-2)}
+.lan-knock small.minus{color:var(--down-text)}
+.lan-knock-acts{display:flex; justify-content:center; gap:8px; margin-top:12px}
 
-.lan-sec{display:flex; flex-direction:column; gap:14px; font-size:12.5px; color:var(--text)}
-.lan-toggle-row{display:flex; align-items:flex-start; gap:10px; cursor:pointer; padding-bottom:10px; border-bottom:1px solid var(--border)}
-.lan-toggle-row input{margin-top:3px}
-.lan-toggle-txt{display:flex; flex-direction:column; gap:2px}
-.lan-toggle-txt small{color:var(--text-2); font-size:11.5px; line-height:1.4}
-.lan-addr-box{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:12px; border:1px solid var(--border); border-radius:var(--radius-2); background:var(--surface-1)}
-.lan-url-col{flex:1 1 200px; display:flex; flex-direction:column; gap:6px}
-.lan-lbl{font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--text-2)}
-.lan-url-row{display:flex; align-items:center; gap:8px; flex-wrap:wrap}
-.lan-url{padding:4px 8px; border:1px solid var(--border); border-radius:3px; background:var(--bg); font-size:13px; font-weight:600; color:var(--text); user-select:all}
-.lan-qr-box{flex:none; padding:6px; border:1px solid var(--border); border-radius:var(--radius-2); background:#fff; line-height:0}
-.lan-qr-box svg{display:block; width:128px; height:128px}
-.lan-fw-box{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius-2); background:var(--surface-1)}
-.lan-fw-txt{display:flex; flex-direction:column; gap:2px; flex:1 1 200px}
-.lan-fw-txt strong.up{color:var(--up-text)}
-.lan-fw-txt small{color:var(--text-2); font-size:11.5px}
-.lan-subsec{display:flex; flex-direction:column; gap:6px}
-.lan-subsec h4{margin:0; font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:.4px; color:var(--text-2)}
-.lan-dev-row{display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--border); border-radius:var(--radius-2); background:var(--bg)}
-.lan-dev-info{flex:1 1 130px; display:flex; flex-direction:column; gap:1px}
-.lan-dev-info small{font-size:11px; color:var(--text-2)}
-.lan-muted{margin:0; color:var(--text-2); font-size:11.5px; line-height:1.4}
-.lan-err{color:var(--down-text); font-size:11.5px; width:100%}
-.lan-err:empty{display:none}
+.lan-sec{display:flex; flex-direction:column; gap:6px; font-size:12.5px; color:var(--text)}
+.lan-link{display:flex; align-items:center; gap:8px; padding:4px 0 2px}
+.lan-url{flex:1; min-width:0; overflow-wrap:anywhere; padding:5px 9px; border:1px solid var(--border); border-radius:var(--radius-2); background:var(--bg); font-size:13px; font-weight:600; color:var(--text); user-select:all}
+.lan-note{margin:0 0 6px; color:var(--text-2); font-size:12px; line-height:1.4}
+.lan-err{margin:0; color:var(--down-text); font-size:12px; line-height:1.4}
+.lan-dev-row{padding:8px 0}
 .olab-mini-btn.danger{color:var(--down-text)}
 
 /* ---------------- local: Mobile polish for Options Lab, Research & Plan drawers ---------------- */

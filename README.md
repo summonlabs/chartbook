@@ -61,7 +61,7 @@ Flow is estimated from Yahoo's option chains, not from a trade-by-trade feed. Th
 
 ### Phone and other browsers
 
-Turn on **Remote access** in Settings and scan the QR code on the same Wi-Fi. Each device is linked once with a six-digit code. Traffic is encrypted end to end with X25519 and ChaCha20-Poly1305. The server listens on your private network address only while this is on.
+Turn on **Remote access** in Settings and open the address on your phone on the same Wi-Fi. Type the six-digit number your phone shows in Chartbook on the PC to link it. Traffic is encrypted end to end with X25519 and ChaCha20-Poly1305. The server listens on your private network address only while this is on.
 
 ### Research and planning
 

@@ -311,7 +311,7 @@ function syncSymbol(sym, { forceBuild = false } = {}){
   loadChain(next);
 }
 function ensureDefaultStrategy(sym){
-  if(strategy && strategy.symbol === sym && strategy.legs.length) return;
+  if(strategy && strategy.symbol === sym) return;
   const map = getChainsMap(sym);
   if(!map.size) return;
   const exps = [...map.keys()].sort((a, b) => a - b);
@@ -502,8 +502,8 @@ function paintAllSoon(){
   if(paintFrame) return;
   paintFrame = (typeof requestAnimationFrame === "function" ? requestAnimationFrame : cb => setTimeout(cb, 16))(() => {
     paintFrame = 0;
-    if(sideEl && sideTab?.isShown()) paintSidebar();
     if(viewCtx) paintView();
+    if(sideEl && sideTab?.isShown()) paintSidebar();
   });
 }
 function paintVisSoon(){
@@ -573,6 +573,8 @@ function paintSidebar(){
       chkRow.append(box, el("span", null, "Show breakevens & strikes on chart"));
       card.append(chkRow);
     }
+  } else if(strategy){
+    card.append(el("p", "olab-muted", "No positions. Pick a quick strategy below or click Add + in Builder."));
   } else {
     card.append(el("p", "olab-muted", "Loading option chain…"));
   }
@@ -659,6 +661,7 @@ function mountView(host, { isFs }){
   const chartChkLbl = el("label", "olab-chk");
   const chartChk = el("input"); chartChk.type = "checkbox";
   chartChk.addEventListener("change", () => { if(strategy){ strategy.showOnChart = chartChk.checked; levelsChanged(); paintSidebar(); } });
+  chartChkLbl.title = "Show strategy breakevens and strikes on the price chart";
   chartChkLbl.append(chartChk, el("span", null, "Chart lines"));
   const saveBtn = btn("olab-mini-btn outlined", "Save", () => { savePopOpen = !savePopOpen; addPopOpen = false; morePopOpen = false; paintView(); });
   const modeBtn = isFs
@@ -706,6 +709,9 @@ function paintView(){
   viewCtx.followBtn.hidden = labSym === cSym;
   viewCtx.followBtn.textContent = `Follow ${cSym}`;
   viewCtx.chartChk.checked = !!strategy?.showOnChart;
+  const hasLegs = !!strategy?.legs?.length;
+  viewCtx.saveBtn.disabled = !hasLegs;
+  if(!hasLegs) savePopOpen = false;
 
   // Inline Save popover
   viewCtx.pop.textContent = "";
@@ -870,12 +876,7 @@ function paintBuildPage(spot, prec){
       levelsChanged();
       paintAllSoon();
     },
-    onRemoveLeg: legId => {
-      strategy.legs = strategy.legs.filter(x => x.id !== legId);
-      markCustom();
-      levelsChanged();
-      paintAllSoon();
-    },
+    onRemoveLeg: legId => removeLeg(legId),
     onShiftAll: step => shiftAllLegs(step),
     onPickContract: (kind, side, strike, exp, contract) => {
       if(strategy.legs.length >= MAX_LEGS){ toast(`Maximum ${MAX_LEGS} legs reached`, 2400); return; }
@@ -1013,8 +1014,22 @@ function addLeg(kind){
   paintAllSoon();
 }
 
+function removeLeg(legId){
+  if(!strategy) return;
+  closeLegPopover();
+  strategy.legs = strategy.legs.filter(x => x.id !== legId);
+  if(!strategy.legs.length){ rangePct = null; savePopOpen = false; }
+  markCustom();
+  levelsChanged();
+  paintAllSoon();
+}
+
 function buildLegsTable(se, prec){
   const wrap = el("div", "olab-legs-wrap");
+  if(!strategy.legs.length){
+    wrap.append(el("div", "olab-empty", "No positions. Click Add + above, choose a strategy template, or pick a strike from the option chain."));
+    return wrap;
+  }
   const t = el("table", "olab-legs");
   const thead = el("thead"), hr = el("tr");
   for(const h of ["On", "Side", "Qty", "Type", "Expiry", "Strike", "Entry price", "IV / ±offset", "Δ", ""]){
@@ -1119,7 +1134,7 @@ function buildLegsTable(se, prec){
     const actsTd = el("td", "olab-leg-acts");
     actsTd.append(
       btn("rs-x", "⧉", () => { if(strategy.legs.length < MAX_LEGS){ strategy.legs.push({ ...l, id: newLegId() }); markCustom(); levelsChanged(); paintAllSoon(); } }, "Duplicate leg"),
-      btn("rs-x", "✕", () => { strategy.legs = strategy.legs.filter(x => x.id !== l.id); markCustom(); levelsChanged(); paintAllSoon(); }, "Remove leg")
+      btn("rs-x", "✕", () => removeLeg(l.id), "Remove leg")
     );
 
     tr.append(td(chk), td(sideB), td(qtyIn), td(typeSel), expTd, kTd, td(pxWrap), ivTd, el("td", "num", l.kind === "stock" ? String(legDelta) : legDelta.toFixed(1)), actsTd);
@@ -1268,7 +1283,11 @@ function paintSliders(){
     const nar = btn("olab-mini-btn outlined", "Narrow", () => widenSpread(-1)); nar.disabled = strategy.legs.filter(l => l.kind !== "stock").length < 2;
     const wid = btn("olab-mini-btn outlined", "Widen", () => widenSpread(1)); wid.disabled = nar.disabled;
     const flp = btn("olab-mini-btn outlined", "Flip", () => { for(const l of strategy.legs){ l.side = -l.side; repriceLegFromChain(l); } markCustom(); levelsChanged(); paintAllSoon(); }); flp.disabled = !strategy.legs.length;
-    legTools.append(sL, sR, nar, wid, flp);
+    const clr = btn("olab-mini-btn outlined", "Clear", () => {
+      closeLegPopover(); strategy.legs = []; rangePct = null; savePopOpen = false;
+      markCustom(); levelsChanged(); paintAllSoon();
+    }); clr.disabled = !strategy.legs.length;
+    legTools.append(sL, sR, nar, wid, flp, clr);
 
     const numField = (label, val, step, min, max, onSet, suffix = "") => {
       const w = el("label", "olab-af");
@@ -1344,7 +1363,10 @@ function paintVisuals(){
   cleanupChartRO();
   host.textContent = "";
   const cur = currentSummary();
-  if(!cur) return;
+  if(!cur){
+    host.append(el("div", "olab-empty", "No active positions. Click Add + or pick a strategy template above."));
+    return;
+  }
   const { sum, spot, off, nowTs, evalTs } = cur;
   const prec = chartPrec(strategy.symbol);
 

@@ -3178,6 +3178,67 @@ export default function(t){
     });
   });
 
+  t.test("options lab: deleting the last leg stays empty instead of respawning a Long Call, sidebar distinguishes empty vs loading", async a => {
+    await withPage({}, async env => {
+      const S = await startSync();
+      const { doc } = env.dom;
+      const addEl = (tag, id, cls = "", parent = doc.body) => {
+        const e = doc.createElement(tag); if(id) e.id = id; if(cls) e.className = cls; parent.appendChild(e); return e;
+      };
+      const chartArea = addEl("div", "chartArea");
+      const sidePanel = addEl("div", "sidePanel");
+      const sideTabs = addEl("div", "sideTabs", "", sidePanel);
+      const sideRail = addEl("nav", "sideRail");
+      addEl("div", "sideTablist", "", sideRail);
+      const watchTab = env.$("#watch"); watchTab.className = "side-tab"; sideTabs.appendChild(watchTab);
+      const SB = await import("../js/sidebar.js");
+      const DR = await import("../js/drawer.js");
+      const OL = await import("../js/optlab.js");
+      SB.resetSidebarForTests();
+      OL.resetOptLabForTests();
+      SB.registerSidebarTab({ id: "watch", label: "Watchlist", icon: "<svg></svg>", order: 0, panel: watchTab });
+      OL.initOptLab();
+      SB.initSidebar();
+      state.symbol = "SPY";
+      try{
+        SB.selectTab("optlab");
+        OL.openOptLab("build", { symbol: "SPY" });
+        // Let the synthetic-chain fallback settle (fetchOptions gets 404 -> useSynthetic)
+        for(let i = 0; i < 8; i++){ await new Promise(r => setImmediate(r)); RAF.flush(); }
+        const dr = env.$("#drawer");
+        a.ok(!!dr, "options lab drawer mounted");
+        const findBtn = text => [...dr.querySelectorAll("button")].find(b => b.textContent === text);
+        const posBtn = findBtn("Positions (1)");
+        a.ok(!!posBtn, "default Long Call mounted (1 leg)");
+        const saveBtn = findBtn("Save");
+        a.ok(!!saveBtn && !saveBtn.disabled, "Save enabled with 1 leg");
+
+        // Open Positions table and delete the sole leg
+        click(posBtn);
+        RAF.flush();
+        const delBtn = [...dr.querySelectorAll(".olab-leg-acts button")].find(b => b.title === "Remove leg");
+        a.ok(!!delBtn, "Remove leg button present");
+        click(delBtn);
+        RAF.flush();
+
+        a.ok(!!findBtn("Positions (0)"), "positions count stays 0 after deleting last leg");
+        a.eq(dr.querySelectorAll(".olab-legs tbody tr").length, 0, "no leg rows respawn");
+        a.ok(/No positions\./.test(dr.querySelector(".olab-legs-wrap")?.textContent || ""), "legs table shows empty state");
+        a.ok(/No active positions\./.test(dr.querySelector(".olab-vis")?.textContent || ""), "viewport shows empty state");
+        a.eq(findBtn("Save").disabled, true, "Save disabled when 0 legs");
+
+        const sideCard = env.$("#sidePanel-optlab")?.querySelector(".olab-side-card");
+        a.ok(/No positions\./.test(sideCard?.textContent || ""), "sidebar distinguishes empty strategy from loading");
+      }finally{
+        DR.closeDrawer();
+        env.timers?.runAll();
+        for(const d of chartArea.querySelectorAll("#drawer")) d.remove();
+        OL.resetOptLabForTests();
+        SB.resetSidebarForTests();
+      }
+    });
+  });
+
   /* ---------------- item 44 ---------------- */
   t.test("item 44: watchlist rows: skeletons until the first data, 'No data', the soft fill, density and change-style switches; an unchanged poll still draws and writes nothing", async a => {
     const S = await startSync();

@@ -68,7 +68,7 @@ import { initNews, newsMarkersChanged } from "./news.js";              // item 2
 import { initInsights, levelsChanged } from "./insights.js";          // item 23
 import { initOptions } from "./options.js";                           // item 24
 import { initOptLab, isOptLabFullscreen, handleOptLabEscape } from "./optlab.js";                             // local: OptionStrat / OPC visualizer & optimizer
-import { initLanUi } from "./lan-ui.js";                                                                      // local: PC-side Remote access (OTP + QR)
+import { initLanUi } from "./lan-ui.js";                                                                      // local: PC-side Remote access (6-digit OTP)
 import { initMarketStrip } from "./market-strip.js";                // item 22
 import { initMarkets } from "./markets.js";                          // item 22
 import { initPortfolio, portfolioRemote, isPortfolioDialogOpen } from "./portfolio.js";   // item 28

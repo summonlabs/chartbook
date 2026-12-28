@@ -8,6 +8,7 @@
 #   and issues a 6-digit OTP (120 s TTL) that the user enters on the PC to admit the device.
 # - Host-only dangerous routes (/api/shutdown, /api/desktop-shortcut, /api/open-link, /api/window,
 #   /api/lan/*) are strictly forbidden over LAN even for paired devices.
+import ctypes
 import functools
 import hashlib
 import hmac
@@ -84,25 +85,79 @@ def _is_private_ipv4(text):
         return False
 
 
+def _ps(script, timeout=8):
+    res = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        capture_output=True, text=True, timeout=timeout,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    return (res.stdout or "").strip()
+
+
+def _is_windows_admin():
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError, OSError):
+        return False
+
+
+def _run_as_admin(program, args):
+    try:
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(program), str(args), None, 0)
+        return int(rc) > 32
+    except (AttributeError, OSError):
+        return False
+
+
+def _fw_exe():
+    return os.path.abspath(sys.executable).lstrip("\\\\?\\").replace("'", "''")
+
+
+def _fw_rules_ps(exe):
+    return (
+        f"Get-NetFirewallApplicationFilter -Program '{exe}' -ErrorAction SilentlyContinue | "
+        "Get-NetFirewallRule | Where-Object { $_.Direction -eq 'Inbound' -and $_.Enabled -eq 'True' }"
+    )
+
+
+def _fw_look_ps(exe, ip):
+    return (
+        f"$r = @({_fw_rules_ps(exe)}); "
+        "$open = @($r | Where-Object Action -eq 'Allow').Count; "
+        "$shut = @($r | Where-Object Action -eq 'Block').Count; "
+        f"$net = (Get-NetIPAddress -IPAddress '{ip}' -ErrorAction SilentlyContinue | "
+        "Get-NetConnectionProfile -ErrorAction SilentlyContinue | Select-Object -First 1).NetworkCategory; "
+        "Write-Output ([string]($open -gt 0 -and $shut -eq 0) + ' ' + [string]$net)"
+    )
+
+
+def _fw_open_ps(exe, port):
+    lo, hi = int(port), int(port) + PORT_TRIES - 1
+    return (
+        f"{_fw_rules_ps(exe)} | Where-Object Action -eq 'Block' | Disable-NetFirewallRule; "
+        "Remove-NetFirewallRule -DisplayName 'Chartbook phone page','Chartbook LAN','ChartDesk LAN' -ErrorAction SilentlyContinue; "
+        "New-NetFirewallRule -DisplayName 'Chartbook phone page' -Direction Inbound -Action Allow "
+        f"-Protocol TCP -LocalPort {lo}-{hi} -RemoteAddress LocalSubnet -Profile Private -Program '{exe}'"
+    )
+
+
 def home_address():
     """Active private LAN IPv4 address for phones/browsers on the same network, or None."""
     if os.name == "nt":
-        try:
-            script = (
-                "$c = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null -and "
-                "$_.NetAdapter.Status -eq 'Up' } | Select-Object -First 1; "
-                "if ($c -and $c.IPv4Address) { $c.IPv4Address[0].IPAddress }"
-            )
-            res = subprocess.run(
-                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-                capture_output=True, text=True, timeout=4,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            ip = (res.stdout or "").strip()
-            if _is_private_ipv4(ip):
-                return ip
-        except (OSError, subprocess.SubprocessError):
-            pass
+        for cond in (
+            "$_.IPv4DefaultGateway -ne $null -and $_.NetAdapter.Status -eq 'Up' -and $_.NetAdapter.HardwareInterface -eq $true",
+            "$_.IPv4DefaultGateway -ne $null -and $_.NetAdapter.Status -eq 'Up'",
+        ):
+            try:
+                script = (
+                    f"$c = Get-NetIPConfiguration | Where-Object {{ {cond} }} | Select-Object -First 1; "
+                    "if ($c -and $c.IPv4Address) { $c.IPv4Address[0].IPAddress }"
+                )
+                ip = _ps(script, timeout=5)
+                if _is_private_ipv4(ip):
+                    return ip
+            except (OSError, subprocess.SubprocessError):
+                pass
     # Fallback: OS route table selection (sends zero packets)
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -116,64 +171,70 @@ def home_address():
 
 
 def check_windows_firewall(ip, port):
-    """Inspect Windows NetworkCategory and whether an inbound TCP allow rule covers `port`."""
+    """Inspect Windows NetworkCategory and whether this Python binary has inbound Allow with no Block rules."""
     if os.name != "nt" or not ip:
         return {"supported": False, "allowed": True, "network": "unknown", "detail": ""}
     try:
-        script = (
-            f"$net = (Get-NetIPAddress -IPAddress '{ip}' -ErrorAction SilentlyContinue | "
-            f"Get-NetConnectionProfile -ErrorAction SilentlyContinue | Select-Object -First 1).NetworkCategory; "
-            f"$r = Get-NetFirewallRule -DisplayName 'Chartbook LAN','ChartDesk LAN' -ErrorAction SilentlyContinue | "
-            f"Where-Object {{ $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' }}; "
-            f"Write-Output ([string]([bool]$r) + ' ' + [string]$net)"
-        )
-        res = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-            capture_output=True, text=True, timeout=5,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        parts = (res.stdout or "").strip().split()
+        found = _ps(_fw_look_ps(_fw_exe(), ip), timeout=6)
+        parts = found.split()
         allowed = parts[0].lower() == "true" if parts else False
         net = parts[1] if len(parts) > 1 else "Unknown"
         detail = ""
         if net == "Public":
-            detail = "Windows marks this network as Public. Switch it to Private in Windows Network settings for phones to connect."
+            detail = "Windows treats this network as public, so it keeps phones out. If it is your home network, set it to Private in Windows Settings, Network & internet, then the network's properties."
         elif not allowed:
-            detail = f"No inbound firewall rule for port {port} yet."
+            detail = f"Windows Firewall has not allowed phones on port {port} yet."
         return {"supported": True, "allowed": allowed, "network": net, "detail": detail}
     except (OSError, subprocess.SubprocessError) as e:
         return {"supported": True, "allowed": False, "network": "Unknown", "detail": str(e)}
 
 
 def allow_windows_firewall(ip, port):
-    """Request a Private-profile LocalSubnet inbound TCP rule for `port` (prompts UAC if needed)."""
+    """Tephra-style automatic Windows Firewall exemption for the running Python binary on Private LocalSubnet."""
     if os.name != "nt":
-        return {"ok": True, "firewall": check_windows_firewall(ip, port)}
-    lo, hi = int(port), int(port) + PORT_TRIES - 1
-    cmd = (
-        f"Remove-NetFirewallRule -DisplayName 'Chartbook LAN','ChartDesk LAN' -ErrorAction SilentlyContinue; "
-        f"New-NetFirewallRule -DisplayName 'Chartbook LAN' -Direction Inbound -Action Allow "
-        f"-Protocol TCP -LocalPort {lo}-{hi} -RemoteAddress LocalSubnet -Profile Private"
-    )
+        return {"ok": True, "error": "", "firewall": {"supported": False, "allowed": True, "network": "unknown", "detail": ""}}
+    if not ip:
+        return {
+            "ok": False,
+            "error": "This PC is not on a home network now, so a phone cannot reach it.",
+            "firewall": {"supported": True, "allowed": False, "network": "Unknown", "detail": ""},
+        }
+    exe = _fw_exe()
+    look_cmd = _fw_look_ps(exe, ip)
     try:
-        # Try directly first (works if already elevated); otherwise trigger UAC prompt.
-        direct = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd],
-            capture_output=True, text=True, timeout=6,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        if direct.returncode != 0:
-            esc = cmd.replace("'", "''")
-            elev = f"Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile -Command \"{esc}\"'"
-            subprocess.run(
-                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", elev],
-                capture_output=True, text=True, timeout=30,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
+        found = _ps(look_cmd, timeout=6)
+        if not found.startswith("True"):
+            open_cmd = _fw_open_ps(exe, port)
+            if _is_windows_admin():
+                _ps(open_cmd, timeout=10)
+            elif not _run_as_admin("powershell.exe", f'-NoProfile -WindowStyle Hidden -Command "{open_cmd}"'):
+                return {
+                    "ok": False,
+                    "error": "Windows was told not to let phones in. Turn this off and on to be asked again.",
+                    "firewall": check_windows_firewall(ip, port),
+                }
+            for _ in range(8):
+                found = _ps(look_cmd, timeout=6)
+                if found.startswith("True"):
+                    break
+                time.sleep(0.5)
+            if not found.startswith("True"):
+                return {
+                    "ok": False,
+                    "error": "Windows Firewall still keeps phones out. If your company or another security program manages it, allow Chartbook there.",
+                    "firewall": check_windows_firewall(ip, port),
+                }
     except (OSError, subprocess.SubprocessError) as e:
-        return {"ok": False, "error": str(e), "firewall": check_windows_firewall(ip, port)}
-    fw = check_windows_firewall(ip, port)
-    return {"ok": bool(fw.get("allowed")), "firewall": fw}
+        return {"ok": False, "error": f"Could not ask Windows about its firewall: {e}", "firewall": check_windows_firewall(ip, port)}
+    parts = found.split()
+    net = parts[1] if len(parts) > 1 else "Unknown"
+    if found.endswith("Public"):
+        return {
+            "ok": False,
+            "error": "Windows treats this network as public, so it keeps phones out. If it is your home network, set it to Private in Windows Settings, Network & internet, then the network's properties.",
+            "firewall": {"supported": True, "allowed": True, "network": "Public", "detail": ""},
+        }
+    return {"ok": True, "error": "", "firewall": {"supported": True, "allowed": True, "network": net, "detail": ""}}
 
 
 class LanState:
@@ -264,30 +325,33 @@ class LanState:
         """Verify 6-digit OTP code (spaces ignored) and admit the matching device."""
         digits = re.sub(r"\s+", "", str(code_text or ""))
         if not re.fullmatch(r"\d{6}", digits):
-            return False, "Enter the 6-digit code shown on the device."
+            return False, "That is not the number on the device."
+        target = str(dev_id or "")
         now = self._clock()
         with self._lock:
             self._prune_knocks(now)
             matched = None
-            for k, v in self._knocks.items():
-                if v["id"] == dev_id and hmac.compare_digest(v["digits"], digits):
+            for v in self._knocks.values():
+                if (not target or v["id"] == target) and hmac.compare_digest(v["digits"], digits):
                     matched = v
                     break
             if matched is None:
-                return False, "Code does not match an active pairing request."
-            self.devices = [d for d in self.devices if d["id"] != dev_id]
-            self.devices.append({"id": dev_id, "name": matched["name"], "since": int(time.time() * 1000)})
-            # Remove all knocks for this device
-            for k in [k for k, v in self._knocks.items() if v["id"] == dev_id]:
+                return False, "That is not the number on the device."
+            mid = matched["id"]
+            self.devices = [d for d in self.devices if d["id"] != mid]
+            self.devices.append({"id": mid, "name": matched["name"], "since": int(time.time() * 1000)})
+            for k in [k for k, v in self._knocks.items() if v["id"] == mid]:
                 del self._knocks[k]
             self._save()
             return True, None
 
     def reject(self, dev_id):
+        target = str(dev_id or "")
         with self._lock:
-            for k in [k for k, v in self._knocks.items() if v["id"] == dev_id]:
-                self._refused.add((dev_id, self._knocks[k]["digits"]))
-                del self._knocks[k]
+            keys = [k for k, v in self._knocks.items() if not target or v["id"] == target]
+            for k in keys:
+                v = self._knocks.pop(k)
+                self._refused.add((v["id"], v["digits"]))
 
     def forget(self, dev_id):
         with self._lock:
