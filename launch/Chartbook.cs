@@ -79,7 +79,7 @@ static class ChartbookLauncher
                 opening = false; shown = true;
                 Tag(hwnd, exe);
                 SetIcons();
-                overlay.Seed(false);
+                overlay.Seed();
                 SyncOverlay();
             }
             else if (!OpenWindow()) return 1;
@@ -264,7 +264,7 @@ static class ChartbookLauncher
             Tag(h, exe);
             overlay.Attach(h, dataFile);            // still hidden: its title bar never shows another colour
             SetIcons();
-            overlay.Seed(true);
+            overlay.Seed();
             up |= IsWindowVisible(h);               // named after it was shown: no EVENT_SHOW is left to wait for
         }
         if (up && !shown)
@@ -291,7 +291,7 @@ static class ChartbookLauncher
             hwnd = ChartbookWindows().FirstOrDefault(h => !before.Contains(h));
             if (hwnd == IntPtr.Zero) { if (DateTime.UtcNow > deadline) { if (tray != null) EnterTray(); else Application.Exit(); } return; }
             Tag(hwnd, exe);
-            overlay.Seed(true);
+            overlay.Seed();
             shown = true; opening = false;
             LeaveTray();
             if (saved != null) { saved.Move(hwnd); saved.Finish(hwnd); }
@@ -320,7 +320,10 @@ static class ChartbookLauncher
         if (p != null && (last == null || p.ToString() != last.ToString())) { last = p; p.Write(placeFile); }
     }
 
-    // ---- owned, click-through caption overlay so ▲ +0.01% / ▼ -0.01% / ■ 0.00% render in real scheme colors ----
+    // ---- the title bar as it is seen: an owned, click-through window over all of the browser's own, which Edge paints
+    // black whatever colours Windows is given. Solid from end to end (nothing is blended with what is under it, so every
+    // monitor shows it alike): the icon, the title with ▲ +0.01% / ▼ -0.01% / ■ 0.00% in real scheme colors, the buttons.
+    // The clicks go through to the browser's ----
     sealed class TitleOverlay : Form
     {
         static readonly Regex TitleRe = new Regex(@"^(.*?)([▲▼■](?:\s*[+\-]?\d+(?:\.\d+)?%)?)(.*)$", RegexOptions.Compiled);
@@ -332,16 +335,17 @@ static class ChartbookLauncher
         int lastLeftPad, lastRightPad, lastTopInset;        // from the window's frame to the overlay, for MoveFast
         IntPtr captionHwnd = IntPtr.Zero;   // the window ApplyCaptionTheme coloured
         bool captionActive;
-        readonly BarCover cover = new BarCover();       // the rest of the title bar: its icon's and its buttons' ends
-        // what the browser paints under it, inactive [0] and active [1]: Edge's black until it was looked at
-        readonly Color[] barBase = { Color.Black, Color.Black };
-        DateTime sampleUntil = DateTime.MinValue;
+        const double ButtonDip = 46;
+        static readonly string GlyphFont = HasFont("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
+        int hover = -1;                     // the button under the pointer from the right: 0 close, 1 maximise, 2 minimise
+        bool zoomed, drawnZoomed;
+        IntPtr drawnIcon = IntPtr.Zero;
+        string shape = "";                  // the size its corners were cut for
+        readonly System.Windows.Forms.Timer pointer = new System.Windows.Forms.Timer { Interval = 30 };
         IntPtr pageHwnd = IntPtr.Zero;      // the browser's page inside the window: its top is the title bar's bottom
         string lastTitle = "", prefix = "", accent = "", suffix = "";
         string theme = "ember-gold", scheme = "green-red";
         DateTime lastSettingsStamp = DateTime.MinValue, lastPrefsCheck = DateTime.MinValue;
-        bool lastActive = false, hasActiveState = false;
-        DateTime lastSampleAt = DateTime.MinValue;
         Color curBg = Color.Black, curBase = Color.White, curAccent = Color.White;
         uint curDpi = 96;
         Font cachedFont;
@@ -390,7 +394,7 @@ static class ChartbookLauncher
         }
 
         /// The theme's colours for the title bar and frame Windows draws of `target` (Windows 11). Edge accepts them and
-        /// still paints its own opaque black bar in its client area over them, so `cover` colours what is seen.
+        /// still paints its own opaque black bar in its client area over them, which this window covers.
         static void ApplyCaptionTheme(IntPtr target, string th)
         {
             try
@@ -425,17 +429,16 @@ static class ChartbookLauncher
         /// Follow the window while it is dragged or resized: its frame and nothing else is looked at.
         public void MoveFast(IntPtr target)
         {
-            if (!visibleNow && !cover.Up) return;
+            if (!visibleNow || !IsHandleCreated) return;
             RECT ef;
             if (DwmGetWindowAttribute(target, 9 /*DWMWA_EXTENDED_FRAME_BOUNDS*/, out ef, 16 /*sizeof RECT*/) != 0
                 && !GetWindowRect(target, out ef)) return;
             int x = ef.L + lastLeftPad, y = ef.T + lastTopInset, w = (ef.R - lastRightPad) - x;
             if (w < 60) { HideOverlay(); return; }
-            cover.MoveFast(ef, IsZoomed(target));
-            if (!visibleNow) return;
             if (x == lastX && y == lastY && w == lastW) return;
             bool sameW = w == lastW;
             lastX = x; lastY = y; lastW = w;
+            if (!sameW) CutCorners(w, lastH, IsZoomed(target) || Arranged(target));
             SetWindowPos(Handle, IntPtr.Zero, x, y, w, lastH, 0x0004 /*SWP_NOZORDER*/ | 0x0010 /*SWP_NOACTIVATE*/ | (sameW ? 0x0001u /*SWP_NOSIZE*/ : 0u));
         }
 
@@ -469,13 +472,12 @@ static class ChartbookLauncher
 
         // the last quote title (title.txt), drawn while a new window's own title is still a placeholder
         static readonly Regex PendingRe = new Regex(@"^(?:127\.0\.0\.1_/.*|(?:\S+ · )?Chart[Bb]ook)$", RegexOptions.Compiled);
-        const int SeedSeconds = 6, UnpaintedMs = 250;
+        const int SeedSeconds = 6;
         string seedTitle, savedTitle;
-        DateTime seedUntil, sampleFrom;
+        DateTime seedUntil;
 
         /// A window was just found: its placeholder title shows the last quote title for at most SeedSeconds.
-        /// `fresh`: it has not painted its title bar yet, so the colour there is not sampled at first.
-        public void Seed(bool fresh)
+        public void Seed()
         {
             seedTitle = null;
             try
@@ -484,18 +486,7 @@ static class ChartbookLauncher
                 if (TitleRe.IsMatch(t) && IsAppTitle(t)) seedTitle = savedTitle = t;
             }
             catch { }
-            var now = DateTime.UtcNow;
-            seedUntil = now.AddSeconds(SeedSeconds);
-            barBase[0] = barBase[1] = Color.Black;
-            LookAgain(now, fresh ? UnpaintedMs : 0);
-        }
-        /// Look at the browser's own bar again, `wait` ms from now and for a moment: reading the screen is slow, so it is
-        /// done after a change only (a new window, a focus change, a theme), never while the window is moved.
-        void LookAgain(DateTime now, int wait)
-        {
-            sampleFrom = now.AddMilliseconds(wait);
-            sampleUntil = sampleFrom.AddMilliseconds(1200);
-            lastSampleAt = DateTime.MinValue;
+            seedUntil = DateTime.UtcNow.AddSeconds(SeedSeconds);
         }
 
         static void SaveTitle(string t)
@@ -512,6 +503,7 @@ static class ChartbookLauncher
             ResizeRedraw = true;            // the title's "..." moves with the width
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Color.Black;
+            pointer.Tick += (o, e) => FollowPointer();
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
@@ -553,14 +545,15 @@ static class ChartbookLauncher
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) cover.Dispose();
+            if (disposing) pointer.Dispose();
             if (disposing && cachedFont != null) { cachedFont.Dispose(); cachedFont = null; }
             base.Dispose(disposing);
         }
 
-        public void HideOverlay() { HideTitle(); cover.HideCover(); }
-        void HideTitle()
+        public void HideOverlay()
         {
+            pointer.Stop();
+            hover = -1;
             if (!visibleNow) return;
             visibleNow = false;
             if (IsHandleCreated) ShowWindow(Handle, 0 /*SW_HIDE*/);
@@ -602,7 +595,6 @@ static class ChartbookLauncher
                 {
                     theme = nextTheme;
                     changed = true;
-                    LookAgain(now, 200);
                 }
                 var sm = Regex.Match(json, "\"scheme\"\\s*:\\s*\"([a-z\\-]+)\"");
                 if (sm.Success) scheme = sm.Groups[1].Value;
@@ -679,14 +671,13 @@ static class ChartbookLauncher
             uint dpi = 96;
             try { uint d = GetDpiForWindow(target); if (d >= 72) dpi = d; } catch { }
             double scale = dpi / 96.0;
-            bool zoomed = IsZoomed(target);
-            int topInset = zoomed ? 0 : 2;
+            zoomed = IsZoomed(target);
+            int topInset = zoomed ? 0 : 1;           // under the frame's top line
             int titleTop = ef.T + topInset;
             int titleH = TitleHeight(PageTop(target), ef.T, titleTop, scale);
             if (titleH < 18) { HideOverlay(); return; }
 
-            int leftPad = (int)Math.Round(25 * scale);
-            int rightPad = (int)Math.Round(215 * scale);
+            int leftPad = 0, rightPad = 0;
             int x = ef.L + leftPad;
             int y = titleTop;
             int w = (ef.R - rightPad) - x;
@@ -694,44 +685,20 @@ static class ChartbookLauncher
             if (w < 60) { HideOverlay(); return; }
             lastLeftPad = leftPad; lastRightPad = rightPad; lastTopInset = topInset;
 
-            var now = DateTime.UtcNow;
             bool active = GetForegroundWindow() == target;
-            if (!hasActiveState || active != lastActive)
-            {
-                hasActiveState = true;
-                lastActive = active;
-                LookAgain(now, 150);
-            }
-            if (!cover.Drawn && now >= sampleFrom && now < sampleUntil && (now - lastSampleAt).TotalMilliseconds >= 250.0
-                && (now - cover.ChangedAt).TotalMilliseconds >= 120.0)
-            {
-                lastSampleAt = now;
-                int sy = titleTop + titleH / 2;
-                foreach (double dip in new[] { 203.0, 191.0 })          // between the title and the buttons
-                {
-                    Color? seen = ScreenColor(target, ef.R - (int)Math.Round(dip * scale), sy);
-                    if (seen == null) continue;
-                    Color under = Under(seen.Value, cover.Added), known = barBase[active ? 1 : 0];
-                    if (Math.Abs(under.R - known.R) > 2 || Math.Abs(under.G - known.G) > 2 || Math.Abs(under.B - known.B) > 2)
-                        barBase[active ? 1 : 0] = under;
-                    break;
-                }
-            }
-
             Color bg = ThemeCaptionBg(theme);
             Color baseCol = TextFor(theme, active);
             Color accCol = AccentFor(m.Groups[2].Value, theme, scheme, theme != "light");
-            cover.Sync(target, ef, zoomed, titleTop + titleH, scale, theme, barBase[active ? 1 : 0], bg, baseCol);
-            // without a price in it the browser's own title is right, unless it is covered
-            if (!m.Success && !cover.Drawn) { HideTitle(); return; }
 
-            bool repaint = title != lastTitle || bg != curBg || baseCol != curBase || accCol != curAccent || dpi != curDpi;
+            bool repaint = title != lastTitle || bg != curBg || baseCol != curBase || accCol != curAccent || dpi != curDpi
+                        || small != drawnIcon || zoomed != drawnZoomed;
             bool move = !visibleNow || x != lastX || y != lastY || w != lastW || h != lastH;
 
             lastTitle = title;
             prefix = m.Success ? m.Groups[1].Value : title;
             accent = m.Groups[2].Value;
             suffix = m.Groups[3].Value;
+            drawnIcon = small; drawnZoomed = zoomed;
             curBg = bg; curBase = baseCol; curAccent = accCol; curDpi = dpi;
 
             if (!IsHandleCreated) CreateHandle();
@@ -740,7 +707,9 @@ static class ChartbookLauncher
                 ownerHwnd = target;
                 SetOwnerWindow(Handle, target);
             }
-            IntPtr prev = cover.Over(target);
+            CutCorners(w, h, zoomed || Arranged(target));
+            if (!pointer.Enabled) pointer.Start();
+            IntPtr prev = GetWindow(target, 3 /*GW_HWNDPREV*/);
             bool needZ = prev != Handle;
             if (move || needZ)
             {
@@ -761,30 +730,50 @@ static class ChartbookLauncher
             }
         }
 
-        static Color? ScreenColor(IntPtr target, int x, int y)
+        static bool HasFont(string name) { using (var f = new Font(name, 10)) return f.Name == name; }
+        static bool Arranged(IntPtr h) { try { return IsWindowArranged(h); } catch { return false; } }
+
+        /// Windows 11 rounds the frame's top corners, unless the window is maximised or snapped: so is this one, a pixel in.
+        void CutCorners(int w, int h, bool square)
         {
-            IntPtr wp = WindowFromPoint(new POINT { X = x, Y = y });
-            if (wp == IntPtr.Zero || GetAncestor(wp, 2 /*GA_ROOT*/) != target) return null;
-            IntPtr hdc = GetDC(IntPtr.Zero);
-            if (hdc == IntPtr.Zero) return null;
-            try
-            {
-                uint c = GetPixel(hdc, x, y);
-                if (c == 0xFFFFFFFFu) return null;
-                return Color.FromArgb((int)(c & 0xFF), (int)((c >> 8) & 0xFF), (int)((c >> 16) & 0xFF));
-            }
-            finally { ReleaseDC(IntPtr.Zero, hdc); }
-        }
-        /// The browser's own colour where `seen` is on the screen and the cover adds `added` to it.
-        static Color Under(Color seen, Color added)
-        {
-            return Color.FromArgb(Math.Max(0, seen.R - added.R), Math.Max(0, seen.G - added.G), Math.Max(0, seen.B - added.B));
+            string s = w + "|" + h + "|" + curDpi + "|" + square;
+            if (s == shape) return;
+            shape = s;
+            int d = (int)Math.Round(16 * curDpi / 96.0);
+            SetWindowRgn(Handle, square ? IntPtr.Zero : CreateRoundRectRgn(0, 0, w + 1, h + d, d, d), true);     // Windows owns the region then
         }
 
-        protected override void OnPaint(PaintEventArgs e)
+        static int ButtonAt(int x, int y, int w, int h, double scale)
         {
-            var g = e.Graphics;
-            using (var br = new SolidBrush(curBg)) g.FillRectangle(br, ClientRectangle);
+            if (y < 0 || y >= h || x >= w) return -1;
+            int i = (int)((w - 1 - x) / (ButtonDip * scale));
+            return i < 3 ? i : -1;
+        }
+        void FollowPointer()
+        {
+            POINT p;
+            int now = -1;
+            if (visibleNow && GetCursorPos(out p))
+            {
+                now = ButtonAt(p.X - lastX, p.Y - lastY, lastW, lastH, curDpi / 96.0);
+                if (now >= 0 && GetAncestor(WindowFromPoint(p), 2 /*GA_ROOT*/) != ownerHwnd) now = -1;      // something lies over it
+            }
+            if (now == hover) return;
+            hover = now;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e) { Draw(e.Graphics, ClientSize.Width, ClientSize.Height); }
+
+        void Draw(Graphics g, int Width, int Height)
+        {
+            double scale = curDpi / 96.0;
+            using (var br = new SolidBrush(curBg)) g.FillRectangle(br, 0, 0, Width, Height);
+            int icon = (int)Math.Round(16 * scale);
+            if (small != IntPtr.Zero)
+                using (var ic = Icon.FromHandle(small)) g.DrawIcon(ic, new Rectangle((int)Math.Round(5 * scale), (Height - icon) / 2, icon, icon));
+            DrawButtons(g, Width, Height, scale);
+            Width -= (int)Math.Round((3 * ButtonDip + 12) * scale);         // the title ends before them
             if (cachedFont == null || fontDpi != curDpi)
             {
                 if (cachedFont != null) cachedFont.Dispose();
@@ -792,7 +781,7 @@ static class ChartbookLauncher
                 fontDpi = curDpi;
             }
             var flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
-            int cx = (int)Math.Round(2.0 * curDpi / 96.0);
+            int cx = (int)Math.Round(27 * scale);
             if (prefix.Length > 0)
             {
                 int pw = TextRenderer.MeasureText(g, prefix, cachedFont, new Size(int.MaxValue, Height), flags).Width;
@@ -810,206 +799,21 @@ static class ChartbookLauncher
                 TextRenderer.DrawText(g, suffix, cachedFont, new Rectangle(cx, 0, Math.Max(0, Width - cx - 4), Height), curBase, flags | TextFormatFlags.EndEllipsis);
             }
         }
-    }
 
-    // ---- the whole title bar in the theme's colour, over the one the browser paints ----
-    /// A click-through layered window over the title bar, under TitleOverlay. On a dark theme it only adds the difference
-    /// between the browser's bar and the theme's colour (alpha 0: Windows adds such a pixel to what is under it), so the
-    /// browser's icon, buttons and their hover stay as they are, live. Where adding cannot do it (the light theme over a
-    /// black bar) it is opaque, with the icon and the buttons drawn here; the clicks still reach the browser's.
-    sealed class BarCover : Form
-    {
-        const double ButtonDip = 46;
-        static readonly string GlyphFont = HasFont("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
-        IntPtr owner = IntPtr.Zero;
-        RECT at;
-        double scale = 1;
-        bool zoomed, square;
-        int hover = -1;                 // the button under the pointer from the right: 0 close, 1 maximise, 2 minimise
-        Color bg, text;
-        string sig = "";
-        readonly System.Windows.Forms.Timer pointer = new System.Windows.Forms.Timer { Interval = 40 };
-
-        public bool Up { get; private set; }
-        public bool Drawn { get; private set; }         // opaque: icon, title and buttons are ours
-        public Color Added { get; private set; }        // what is added to the browser's bar (black: nothing)
-        public DateTime ChangedAt { get; private set; }
-
-        public BarCover()
+        void DrawButtons(Graphics g, int width, int height, double scale)
         {
-            FormBorderStyle = FormBorderStyle.None;
-            ShowInTaskbar = false;
-            StartPosition = FormStartPosition.Manual;
-            AutoScaleMode = AutoScaleMode.None;
-            Added = Color.Black;
-            pointer.Tick += (o, e) => FollowPointer();
-        }
-        static bool HasFont(string name) { using (var f = new Font(name, 10)) return f.Name == name; }
-        protected override bool ShowWithoutActivation { get { return true; } }
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                var cp = base.CreateParams;
-                cp.Style |= unchecked((int)0x80000000) /*WS_POPUP*/;
-                cp.ExStyle |= 0x08000000 /*WS_EX_NOACTIVATE*/ | 0x00000080 /*WS_EX_TOOLWINDOW*/
-                            | 0x00000020 /*WS_EX_TRANSPARENT*/ | 0x00080000 /*WS_EX_LAYERED*/;
-                return cp;
-            }
-        }
-        protected override void WndProc(ref Message m)
-        {
-            if (m.Msg == 0x0084 /*WM_NCHITTEST*/) { m.Result = (IntPtr)(-1) /*HTTRANSPARENT*/; return; }
-            if (m.Msg == 0x0021 /*WM_MOUSEACTIVATE*/) { m.Result = (IntPtr)3 /*MA_NOACTIVATE*/; return; }
-            base.WndProc(ref m);
-        }
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing) pointer.Dispose();
-            base.Dispose(disposing);
-        }
-
-        /// Whether the browser's bar `under` becomes `want` by adding light alone, its white icons still seen.
-        static bool CanAdd(string th, Color under, Color want)
-        {
-            return th != "light" && under.R <= want.R && under.G <= want.G && under.B <= want.B;
-        }
-
-        public void HideCover()
-        {
-            pointer.Stop();
-            hover = -1;
-            if (!Up) return;
-            Up = false;
-            if (IsHandleCreated) ShowWindow(Handle, 0 /*SW_HIDE*/);
-        }
-
-        /// The window right above `target`, not counting this one: where the title goes.
-        public IntPtr Over(IntPtr target)
-        {
-            IntPtr p = GetWindow(target, 3 /*GW_HWNDPREV*/);
-            return IsHandleCreated && p == Handle ? GetWindow(Handle, 3) : p;
-        }
-
-        static RECT Bar(RECT ef, bool zoomed, int bottom)
-        {
-            return new RECT { L = ef.L, T = ef.T + (zoomed ? 0 : 1), R = ef.R, B = bottom };       // under the frame's top line
-        }
-
-        public void Sync(IntPtr target, RECT ef, bool isZoomed, int bottom, double sc, string th, Color under, Color want, Color ink)
-        {
-            bool add = CanAdd(th, under, want);
-            Color plus = add ? Color.FromArgb(want.R - under.R, want.G - under.G, want.B - under.B) : Color.Black;
-            if (add && plus.R + plus.G + plus.B == 0) { Drawn = false; Added = Color.Black; HideCover(); return; }     // it is right already
-            if (Drawn != !add || Added != plus) ChangedAt = DateTime.UtcNow;
-            Drawn = !add; Added = plus; bg = want; text = ink; scale = sc; zoomed = isZoomed;
-            square = zoomed || Arranged(target);
-            RECT r = Bar(ef, zoomed, bottom);
-            if (!IsHandleCreated) CreateHandle();
-            if (owner != target) { owner = target; SetOwnerWindow(Handle, target); }
-            Put(r);
-            IntPtr p = GetWindow(target, 3 /*GW_HWNDPREV*/);
-            if (p != Handle) SetWindowPos(Handle, p, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /*NOSIZE, NOMOVE, NOACTIVATE*/);
-            if (!Up) { Up = true; ShowWindow(Handle, 8 /*SW_SHOWNA*/); }
-            if (Drawn != pointer.Enabled) pointer.Enabled = Drawn;
-        }
-
-        /// The window was moved or resized: a move paints nothing.
-        public void MoveFast(RECT ef, bool isZoomed)
-        {
-            if (!Up) return;
-            int h = at.B - at.T;
-            zoomed = isZoomed;
-            RECT r = Bar(ef, zoomed, 0);
-            r.B = r.T + h;
-            Put(r);
-        }
-
-        void Put(RECT r)
-        {
-            string s = (r.R - r.L) + "|" + (r.B - r.T) + "|" + scale + "|" + zoomed + "|" + square + "|" + Drawn + "|" + Added.ToArgb()
-                     + "|" + bg.ToArgb() + "|" + text.ToArgb() + "|" + hover + "|" + small;
-            bool moved = r.L != at.L || r.T != at.T;
-            at = r;
-            if (s != sig)
-            {
-                int w = r.R - r.L, h = r.B - r.T;
-                if (w < 1 || h < 1) return;
-                sig = s;
-                IntPtr screen = GetDC(IntPtr.Zero), dc = CreateCompatibleDC(screen), bits;
-                var bi = new BITMAPINFO { Size = 40, Width = w, Height = -h, Planes = 1, BitCount = 32 };
-                IntPtr dib = CreateDIBSection(dc, ref bi, 0, out bits, IntPtr.Zero, 0), was = SelectObject(dc, dib);
-                try
-                {
-                    Fill(bits, w, h);
-                    var pos = new POINT { X = r.L, Y = r.T };
-                    var size = new POINT { X = w, Y = h };
-                    var from = new POINT();
-                    int blend = 0x01FF0000;     // AC_SRC_OVER, 255, AC_SRC_ALPHA
-                    UpdateLayeredWindow(Handle, screen, ref pos, ref size, dc, ref from, 0, ref blend, 2 /*ULW_ALPHA*/);
-                }
-                finally { SelectObject(dc, was); DeleteObject(dib); DeleteDC(dc); ReleaseDC(IntPtr.Zero, screen); }
-            }
-            else if (moved)
-                SetWindowPos(Handle, IntPtr.Zero, r.L, r.T, 0, 0, 0x0001 | 0x0004 | 0x0010 /*NOSIZE, NOZORDER, NOACTIVATE*/);
-        }
-
-        /// The bar's `w` x `h` pixels, premultiplied BGRA from `bits` on.
-        void Fill(IntPtr bits, int w, int h)
-        {
-            var row = new int[w];
-            int px = Drawn ? bg.ToArgb() : (Added.R << 16 | Added.G << 8 | Added.B);
-            double rad = square ? 0 : 8 * scale;                 // Windows 11's rounded corners
-            for (int y = 0; y < h; y++)
-            {
-                for (int x = 0; x < w; x++) row[x] = px;
-                double dy = rad - 1 - y;                         // the bar starts one pixel under the frame's top
-                int gap = dy > 0 ? (int)Math.Ceiling(rad - Math.Sqrt(Math.Max(0, rad * rad - dy * dy))) : 0;
-                for (int x = 0; x < gap && x < w; x++) row[x] = row[w - 1 - x] = 0;
-                Marshal.Copy(row, 0, IntPtr.Add(bits, y * w * 4), w);
-            }
-            if (!Drawn) return;
-            using (var bmp = new Bitmap(w, h, w * 4, System.Drawing.Imaging.PixelFormat.Format32bppPArgb, bits))
-            using (var g = Graphics.FromImage(bmp))
+            string[] glyphs = { "\uE8BB", zoomed ? "\uE923" : "\uE922", "\uE921" };
+            var flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter;
             using (var font = new Font(GlyphFont, (float)(10 * scale), FontStyle.Regular, GraphicsUnit.Pixel))
-            using (var center = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-            {
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                int icon = (int)Math.Round(16 * scale);
-                if (small != IntPtr.Zero)
-                    using (var ic = Icon.FromHandle(small))
-                        g.DrawIcon(ic, new Rectangle((int)Math.Round(4 * scale), (h - icon) / 2, icon, icon));
-                string[] glyphs = { "\uE8BB", zoomed ? "\uE923" : "\uE922", "\uE921" };
                 for (int i = 0; i < 3; i++)
                 {
-                    var box = new RectangleF((float)(w - (i + 1) * ButtonDip * scale), 0, (float)(ButtonDip * scale), h);
-                    Color ink = text;
-                    if (i == hover)
-                    {
-                        using (var b = new SolidBrush(i == 0 ? Color.FromArgb(0xC4, 0x2B, 0x1C) : Color.FromArgb(28, text))) g.FillRectangle(b, box);
-                        if (i == 0) ink = Color.White;
-                    }
-                    using (var b = new SolidBrush(ink)) g.DrawString(glyphs[i], font, b, box, center);
+                    int left = width - (int)Math.Round((i + 1) * ButtonDip * scale), right = width - (int)Math.Round(i * ButtonDip * scale);
+                    var box = new Rectangle(left, 0, right - left, height);
+                    Color back = i != hover ? curBg : i == 0 ? Color.FromArgb(0xC4, 0x2B, 0x1C) : Mix(curBase, curBg, 12);
+                    if (i == hover) using (var b = new SolidBrush(back)) g.FillRectangle(b, box);
+                    TextRenderer.DrawText(g, glyphs[i], font, box, i == hover && i == 0 ? Color.White : curBase, flags);
                 }
-            }
         }
-
-        static int ButtonAt(int x, int y, int w, int h, double sc)
-        {
-            if (y < 0 || y >= h || x >= w) return -1;
-            int i = (int)((w - 1 - x) / (ButtonDip * sc));
-            return i < 3 ? i : -1;
-        }
-        void FollowPointer()
-        {
-            POINT p;
-            int now = Up && GetCursorPos(out p) ? ButtonAt(p.X - at.L, p.Y - at.T, at.R - at.L, at.B - at.T, scale) : -1;
-            if (now >= 0 && GetCursorPos(out p) && GetAncestor(WindowFromPoint(p), 2 /*GA_ROOT*/) != owner) now = -1;
-            if (now == hover) return;
-            hover = now;
-            Put(at);
-        }
-        static bool Arranged(IntPtr h) { try { return IsWindowArranged(h); } catch { return false; } }
     }
 
     static void SetIcons()
@@ -1206,8 +1010,6 @@ static class ChartbookLauncher
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
-    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
-    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr hdc);
     [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint crKey, byte alpha, uint flags);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern IntPtr SetWindowLong32(IntPtr h, int idx, IntPtr val);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLong64(IntPtr h, int idx, IntPtr val);
@@ -1216,14 +1018,8 @@ static class ChartbookLauncher
         if (IntPtr.Size == 8) SetWindowLong64(child, -8 /*GWLP_HWNDPARENT*/, owner);
         else SetWindowLong32(child, -8 /*GWLP_HWNDPARENT*/, owner);
     }
-    [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr hdc, int x, int y);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr hdc);
-    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr hdc);
-    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr hdc, IntPtr o);
-    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFO bi, uint usage, out IntPtr bits, IntPtr section, uint offset);
-    [StructLayout(LayoutKind.Sequential)] struct BITMAPINFO { public int Size, Width, Height; public short Planes, BitCount; public int Compression, ImageSize, XPels, YPels, Used, Important, Color; }
-    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr screen, ref POINT pos, ref POINT size, IntPtr dc, ref POINT from, int key, ref int blend, int flags);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
+    [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
     [DllImport("user32.dll")] static extern bool IsWindowArranged(IntPtr h);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
