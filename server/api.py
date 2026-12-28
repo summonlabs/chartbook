@@ -827,11 +827,14 @@ class App:
 
     def _yahoo_splits(self, ticker):
         """Local addition: Yahoo's split list for a ticker -> [(ts, ratio)] (server/hyperliquid.py). Raises UpstreamError
-        when Yahoo gave no list: "no answer" kept as "no split" would leave the prices unadjusted for TTL_SPLITS."""
+        when Yahoo gave no list: "no answer" kept as "no split" would leave the prices unadjusted for TTL_SPLITS. A 404
+        is an answer: Yahoo has no such ticker (a crypto perp's), so no split either."""
         if not SYMBOL_RE.match(ticker or ""):
             return []
         st, body, _ = self.handle("chart", urllib.parse.urlencode([("symbol", ticker), ("interval", "1mo"),
                                                                    ("range", "5y")]), perps=False)
+        if st == 404:
+            return []
         if not 200 <= st < 300:
             raise UpstreamError(f"Yahoo's split list of {ticker}: HTTP {st}")
         res = (json.loads(body).get("chart") or {}).get("result") or []

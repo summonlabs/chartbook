@@ -297,13 +297,16 @@ function model(){
   const splitsHint = missingSplits(txsOf(acc), s => dailyHistory(s)?.splits || []);
   // item 29: dividend income, from the held quotes / summaries and the same histories
   const div = divModelFor(acc);
-  return { acc, book, view, slices, curve: curveCache.val, syms, have, pending, failed, retry, noRate, bench, benchState, splitsHint, div };
+  // a dividend's currency without a rate too (a symbol with dividends only): armRetry asks for it again
+  const lacking = [...new Set([...noRate, ...div.unconverted.map(x => x.sym)])];
+  return { acc, book, view, slices, curve: curveCache.val, syms, have, pending, failed, retry, noRate: lacking, bench, benchState, splitsHint, div };
 }
 const txsOf = acc => txs().filter(t => acc === "all" || t.account === acc);
 function divModelFor(acc){
   const list = txsOf(acc), today = todayStr();
   return dividendModel({ book: bookOf(acc), txs: list, accountIds: [...new Set(list.map(t => t.account || ""))], infoOf: divInfo,
-                         priceOf: s => { const f = figuresOf(s); return f && fin(f.price) ? f.price : null; }, today, year: today.slice(0, 4) });
+                         priceOf: s => { const f = figuresOf(s); return f && fin(f.price) ? f.price : null; }, today, year: today.slice(0, 4),
+                         rateOf, currencyOf });
 }
 /** Item 29: what the dividend section knows of `sym`: the history's dividends (null while it is
     not in; [] when Yahoo has no data for it) and splits, the held quote and summary (no request). */
@@ -524,7 +527,7 @@ function paint(m){
   }
   // item 29: dividend income
   paintDividends(dom.div, m.div, { setText, setCls, setAttr, setShown, fmtMoney, fmtMoneyShort, openSymbol, add: addDividends, remove: removeDividends, edit: editDividend,
-                                   accountName, many: accounts().length > 1, hasTxs: txs().length > 0, year: todayStr().slice(0, 4),
+                                   accountName, many: accounts().length > 1, hasTxs: txs().length > 0, year: todayStr().slice(0, 4), baseCurrency: BASE,
                                    repaint: () => renderPortfolio(), sigExtra: pref("thousands"), fallback: dom.add });
   // value
   paintValue(m);

@@ -2620,12 +2620,23 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     indStale = false; indToggles = toggleSig();          // fix round 1: what syncIndicators' look-only path checks
   }
   /** The trackers' context for bars `cs` (calcParams' ctx): the interval, the meta, the trade-date rule, the anchor
-      projection (item 36 part 2) and (final audit A6) ref(per), the lookup of the higher-timeframe bars handed in. */
+      projection (item 36 part 2) and (final audit A6) ref(per), the lookup of the higher-timeframe bars handed in.
+      Local: a tick chart's bar times are its trades' numbers, so an anchor is put on them by their exchange-local moments
+      (as drawings.js tickStamps), in whole seconds as an anchor is kept (indicator-model.js clampParam): the first trade at
+      or after it, none when it is outside the trades loaded. */
   function indCtx(cs){
-    let times = null;
+    let times = null, stamps = null;
     const trade = tradeDateRule(baseMeta);
+    const onTicks = at => {
+      if(!Number.isFinite(at) || !cs.length) return null;
+      if(!stamps){ const off = offsetFnFor(baseMeta, [cs[0].ts, cs[cs.length - 1].ts]); stamps = cs.map(b => Math.round(b.ts + off(b.ts))); }
+      let lo = 0, hi = stamps.length - 1;
+      if(!(at >= stamps[lo] && at <= stamps[hi])) return null;
+      while(lo < hi){ const m = (lo + hi) >> 1; if(stamps[m] < at) lo = m + 1; else hi = m; }
+      return cs[lo].time;
+    };
     return { interval: shownInterval, intraday: shownIntraday, meta: baseMeta, trade, ref: per => refLookup(per, trade),
-             project: at => projectAnchor(at, times || (times = cs.map(b => b.time)), shownInterval, { rollWeekend: rollsWeekend(baseMeta) }) };
+             project: at => shownInterval === "tick" ? onTicks(at) : projectAnchor(at, times || (times = cs.map(b => b.time)), shownInterval, { rollWeekend: rollsWeekend(baseMeta) }) };
   }
   function runInd(key, inst, cs, ctx){ const tr = trackers[key] = track(calcOf(inst), cs, calcParamsOf(inst, ctx)); return indCache[key] = tr.out; }
   /* --- final audit A6: the prior-period levels from the daily / monthly bars --- */

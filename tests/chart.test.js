@@ -40,6 +40,7 @@ import { THEME_IDS, SCHEME_IDS } from "../js/theme.js";
 import { mergeLive } from "../js/candles.js";
 import { MAX_SUBMIN_BARS, SUBMIN_TRIM, subminExcess, rangeAfterTrim } from "../js/stream-model.js";
 import { smaOf, emaOf, bbOf, vwapOf, rsiOf, macdOf } from "../js/indicators.js";
+import { newInstance } from "../js/indicator-model.js";
 
 const clone = o => JSON.parse(JSON.stringify(o));
 function merge(dst, src){
@@ -1054,6 +1055,36 @@ export default function(t){
     assert.eq(sets, 1, "one setData for the batch"); assert.eq(m.candles[m.candles.length - 1].time, T + n + SUBMIN_TRIM + 1);
     const want = smaOf(m.candles, 20), got = v.indCache().sma20;
     assert.eq(got.length, want.length); assert.near(got[got.length - 1].value, want[want.length - 1].value, 1e-9);
+  });
+
+  t.test("local: an anchored VWAP on a tick chart starts at the trade of its anchor (exchange-local seconds, the bars being numbered 1, 2, 3 ...): the first one at or after it, none outside the trades loaded", assert => {
+    // 15:00:00 UTC = 10:00:00 New York (-5 h) on 2026-12-14; the trades' moments carry fractions of a second
+    const T = Date.UTC(2026, 11, 14, 15) / 1000, L = T - 5 * 3600;
+    const B = (i, s, p, v) => ({ time: i, ts: T + s, open: p, high: p, low: p, close: p, volume: v });
+    const candles = [B(1, 0.4, 100, 1), B(2, 2, 110, 2), B(3, 5, 120, 3), B(4, 5, 130, 4), B(5, 9.6, 140, 5)];
+    const at = t => {
+      const av = newInstance("avwap", [], { params: { t } });
+      const { m, v, raf } = setup({ interval: "tick", candles: candles.slice(), indicators: [av], meta: { exchangeTimezoneName: "America/New_York", gmtoffset: -18000 } });
+      v.setData({ prec: 2, range: "fit" }); raf.flush();
+      return { m, v, vals: () => v.values(av.id) };
+    };
+    const same = (got, want, label) => {
+      assert.eq(got.length, want.length, label);
+      want.forEach((w, i) => w == null ? assert.eq(got[i], null, `${label} [${i}]`) : assert.near(got[i], w, 1e-9, `${label} [${i}]`));
+    };
+    // from trade 2: 110; (110×2 + 120×3) / 5 = 116; (580 + 130×4) / 9; (1100 + 140×5) / 14
+    const two = at(L + 2);
+    same(two.vals(), [null, 110, 116, 1100 / 9, 1800 / 14], "a trade's own moment");
+    // from trade 3 (of two at :05 the first): 120; (360 + 520) / 7; (880 + 700) / 12
+    const three = [null, null, 120, 880 / 7, 1580 / 12];
+    same(at(L + 5).vals(), three, "two trades of one moment: the first"); same(at(L + 3).vals(), three, "between trades: the next one");
+    // an anchor is kept in whole seconds (rounded): a click on the first or the newest trade is still on it
+    same(at(L + 0.4).vals(), [100, 320 / 3, 680 / 6, 120, 1900 / 15], "the first trade, :00.4"); same(at(L + 9.6).vals(), [null, null, null, null, 140], "the newest, :09.6");
+    // outside the trades loaded: nothing (not a VWAP cut short); a bar's number and a UTC moment are no exchange-local ones
+    for(const t of [L - 1, L - 86400, L + 11, L + 86400, 2, T + 2]) same(at(t).vals(), [null, null, null, null, null], `anchor ${t - L} s from the first`);
+    // a new trade goes on from it: (1800 + 150×6) / 20
+    two.v.tickBars(mergeLive(two.m.candles, [B(6, 12, 150, 6)]));
+    assert.near(two.vals()[5], 135, 1e-9, "the live trade");
   });
 
   t.test("item 49 / 16: a new bar re-places the markers (an earnings date it now holds gets its E); a changed last bar, or a new bar that changes nothing, sets none", assert => {

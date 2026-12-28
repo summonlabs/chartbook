@@ -320,6 +320,39 @@ class Outages(unittest.TestCase):
         st, d = call(app, "chart", "symbol=SNDKUSDC.P&interval=1d&range=1mo")
         self.assertEqual((st, closes(d)[0]), (200, 100.0))
 
+    def test_a_ticker_yahoo_does_not_have_is_no_split_for_ttl_splits(self):
+        qs = "symbol=SNDKUSDC.P&interval=1d&range=1mo"
+        app, y, _, clock = make_at(NOW)
+        y.chart_status = 404
+
+        def asked():
+            return len([u for u in y.calls if "/chart/" in u])
+        self.assertEqual(app._yahoo_splits("SNDK"), [])
+        self.assertEqual(call(app, "chart", qs)[0], 200)
+        n = asked()
+        self.assertEqual(n, 1)
+        for wait in (6, 600, shl.TTL_SPLITS - 700):                           # past ERROR_TTL each time, all within TTL_SPLITS
+            clock[0] += wait
+            self.assertEqual(call(app, "chart", qs)[0], 200)
+            self.assertEqual(asked(), n, wait)
+        clock[0] += 200                                                       # TTL_SPLITS over: asked again
+        call(app, "chart", qs)
+        self.assertEqual(asked(), n + 1)
+
+    def test_any_other_failure_of_the_split_list_raises_and_recovers(self):
+        qs = "symbol=SNDKUSDC.P&interval=1d&range=1mo"
+        for status in (401, 403, 429, 500, 502, 503):
+            app, y, _, clock = make_at(NOW)
+            y.chart_status = status
+            with self.assertRaises(sup.UpstreamError, msg=status):
+                app._yahoo_splits("SNDK")
+            st, d = call(app, "chart", qs)
+            self.assertEqual((st, closes(d)[0]), (200, 800.0), status)        # as traded
+            y.chart_status = 200
+            clock[0] += 6                                                     # past ERROR_TTL
+            st, d = call(app, "chart", qs)
+            self.assertEqual((st, closes(d)[0]), (200, 100.0), status)
+
     def test_a_dex_that_does_not_answer_is_not_unknown_for_an_hour(self):
         qs = "symbol=SNDKUSDC.P&interval=1d&range=1mo"
         app, _, h, clock = make_at(NOW)

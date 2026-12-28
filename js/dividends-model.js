@@ -32,7 +32,9 @@
      matchDividends), offered as
      a transaction dated that dividend's own pay date when Yahoo gives it and it has passed
      (payPair's exact pair), else its ex-date (an estimated pay date is never written).
-   Amounts are in the instrument's currency (the tab adds them as dollars, as item 28 does). */
+   Amounts a share, yields and past ex-dates (what a transaction records) are in the instrument's own
+   currency; income, the months, the totals and what is received are converted at today's rate
+   (`rateOf`), and a symbol without a rate is left out of them (`unconverted`). */
 import { dayNum, dayStr, addMonths } from "./metrics.js";
 import { payFrequency, SPECIAL_DIV } from "./events.js";
 import { createLedger, sortTxs, tradedFactor, isDay } from "./portfolio-model.js";
@@ -458,11 +460,14 @@ export function dividendTx(c){
     book: portfolio-model.js buildBook (one account or all); txs: the transactions of the same
     filter; accountIds: the account ids of the filter; infoOf(sym) -> {divs ([{day, amount}] or
     null while the history is not in), splits, quote, summary} | null; priceOf(sym) -> number | null;
-    today "YYYY-MM-DD"; year "2026".
+    today "YYYY-MM-DD"; year "2026"; rateOf(sym) -> what one unit of its currency is worth in the
+    totals' one (null: no rate: the symbol is in no total), currencyOf(sym) -> its currency | null.
     Returns {rows (payers by income, largest first: {sym, shares, rate, source, freq, perPayment,
     income, price, yield, yoc, avgCost, lag (Yahoo's pay date's), lags ({slot: days}: each slot's
     own, fix round 1), lagsKnown (every slot has one), exact (payPair's), next: {ex, est, pay,
-    payKnown, payExact, perShare, amount} | null, received}), pending: [sym] (no rate yet: the quote and
+    payKnown, payExact, perShare, amount} | null, received, currency, unconverted (no rate: income,
+    next.amount and received are null; these rows are last)}), unconverted: [{sym, currency}] (every
+    symbol left out of the totals, a sold one's dividends too), pending: [sym] (no rate yet: the quote and
     the history still coming), nonPayers: [sym], noDates: [sym] (a rate but no payment dates yet),
     summary: {income, yield, yoc, value, cost, receivedYTD, receivedAll, next12, payers}, months:
     [{key, total, items: [{sym, ex, pay, shares, perShare, amount, est, payKnown, payExact}]}],
@@ -470,8 +475,14 @@ export function dividendTx(c){
     first), pastCount (all of them, recorded too), lagKnown (every dated payer's slots have a lag),
     doubles (fix round 2: doublesOf's entries, newest ex-date first)}. Rows also carry baseLag (the
     lag of a slot without its own: Yahoo's, else the median of the slots'). */
-export function dividendModel({ book, txs = [], accountIds = [], infoOf = () => null, priceOf = () => null, today, year = null }){
+export function dividendModel({ book, txs = [], accountIds = [], infoOf = () => null, priceOf = () => null, today, year = null,
+                                rateOf = () => 1, currencyOf = () => null }){
   const positions = book?.positions || [];
+  const rates = new Map(), unconverted = [];
+  const fxOf = s => {
+    if(!rates.has(s)){ const fx = pos(rateOf(s)); rates.set(s, fx); if(fx == null) unconverted.push({ sym: s, currency: currencyOf(s) || null }); }
+    return rates.get(s);
+  };
   const keys = monthKeys(today);
   const from = keys[0] + "-01";
   const months = keys.map(key => ({ key, total: 0, items: [] }));
@@ -492,10 +503,11 @@ export function dividendModel({ book, txs = [], accountIds = [], infoOf = () => 
     return d;
   };
   for(const p of positions){
-    cost += p.cost;
+    const fx = fxOf(p.sym);
+    if(fx != null) cost += p.cost * fx;
     const info = infoOf(p.sym) || {};
     const price = priceOf(p.sym);
-    if(fin(price)) value += p.shares * price;
+    if(fin(price) && fx != null) value += p.shares * price * fx;
     const r = annualRate({ quote: info.quote, summary: info.summary, divs: info.divs, price, today });
     if(!r){ (info.divs == null && !info.quote ? pending : nonPayers).push(p.sym); continue; }
     const reg = regularDivs(info.divs || []);
@@ -531,22 +543,22 @@ export function dividendModel({ book, txs = [], accountIds = [], infoOf = () => 
     const base = lag ?? (learned.length ? median(learned) : null);
     const lagOf = s => s != null && fin(lags[s]) ? lags[s] : base;
     const perPayment = freq ? r.rate / freq : null;
-    const inc = p.shares * r.rate;
-    income += inc;
-    if(fin(price)) incomePriced += inc;
+    const inc = fx == null ? null : p.shares * r.rate * fx;
+    if(fx != null){ income += inc; if(fin(price)) incomePriced += inc; }
     let next = null;
     if(nx0 && perPayment != null){
       // an announced ex-date pays its own lag after it; a projected one as the bars do (fix round 2)
       const nl = announced && lag != null ? lag : lagOf(nxSlot);
       let pay = nl == null ? null : announced || !nxSlot ? plusDays(nx0.ex, nl) : payOccurrence(nxSlot, onOrAfter(nxSlot, today).years, nl);
       if(pay && pay < nx0.ex) pay = nx0.ex;
-      next = { ex: nx0.ex, est: nx0.est, pay, payKnown: nl != null, payExact: !!exact && exact.ex === nx0.ex, perShare: perPayment, amount: p.shares * perPayment };
+      next = { ex: nx0.ex, est: nx0.est, pay, payKnown: nl != null, payExact: !!exact && exact.ex === nx0.ex, perShare: perPayment,
+               amount: fx == null ? null : p.shares * perPayment * fx };
     }
     if(slots.length && perPayment != null){
-      for(const x of projectPayments(slots, { perShare: perPayment, lag: base, lags, from, announced, announcedLag: lag })){
+      if(fx != null) for(const x of projectPayments(slots, { perShare: perPayment, lag: base, lags, from, announced, announcedLag: lag })){
         const m = months.find(mm => mm.key === x.pay.slice(0, 7));
         if(!m) continue;
-        const amount = p.shares * x.perShare;
+        const amount = p.shares * x.perShare * fx;
         m.items.push({ sym: p.sym, ex: x.ex, pay: x.pay, shares: p.shares, perShare: x.perShare, amount, est: x.est, payKnown: x.payKnown,
                        payExact: !!exact && exact.ex === x.ex });
         m.total += amount;
@@ -554,12 +566,13 @@ export function dividendModel({ book, txs = [], accountIds = [], infoOf = () => 
     } else noDates.push(p.sym);
     rows.push({ sym: p.sym, shares: p.shares, rate: r.rate, source: r.source, freq, perPayment, income: inc, price: fin(price) ? price : null,
                 yield: fin(price) && price > 0 ? r.rate / price : null, yoc: p.avgCost > 0 ? r.rate / p.avgCost : null, avgCost: p.avgCost,
-                lag, lags, baseLag: base, lagsKnown: slots.length > 0 && slots.every(s => lagOf(s) != null), exact, next, received: p.dividends || 0 });
+                lag, lags, baseLag: base, lagsKnown: slots.length > 0 && slots.every(s => lagOf(s) != null), exact, next,
+                received: fx == null ? null : (p.dividends || 0) * fx, currency: currencyOf(p.sym) || null, unconverted: fx == null });
   }
-  rows.sort((a, b) => b.income - a.income || (a.sym < b.sym ? -1 : 1));
+  rows.sort((a, b) => a.unconverted - b.unconverted || b.income - a.income || (a.sym < b.sym ? -1 : 1));
   for(const m of months) m.items.sort((a, b) => a.pay < b.pay ? -1 : a.pay > b.pay ? 1 : a.sym < b.sym ? -1 : 1);
   const upcoming = rows.filter(r => r.next && dayNum(r.next.ex) - dayNum(today) <= 366)
-    .map(r => ({ sym: r.sym, ...r.next, shares: r.shares }))
+    .map(r => ({ sym: r.sym, ...r.next, shares: r.shares, currency: r.currency, unconverted: r.unconverted }))
     .sort((a, b) => a.ex < b.ex ? -1 : a.ex > b.ex ? 1 : a.sym < b.sym ? -1 : 1);
   // past ex-dates not recorded: every symbol bought in the filter (closed positions too)
   const since = plusDays(today, -OFFER_DAYS);
@@ -568,9 +581,9 @@ export function dividendModel({ book, txs = [], accountIds = [], infoOf = () => 
   for(const [s, own] of groups){
     const info = infoOf(s);
     if(!info || !info.divs || !info.divs.length) continue;
-    const d = symData(s, info.divs);
+    const d = symData(s, info.divs), currency = currencyOf(s) || null;
     // fix round 2: a dividend recorded twice (the one-click Add, then the broker's row)
-    doubles.push(...doublesOf(s, d.match));
+    doubles.push(...doublesOf(s, d.match).map(x => ({ ...x, currency })));
     if(!own.some(t => t.type === "buy")) continue;              // every symbol bought in the filter (closed positions too)
     const reg = regularDivs(info.divs);
     const row = rows.find(r => r.sym === s);
@@ -579,16 +592,20 @@ export function dividendModel({ book, txs = [], accountIds = [], infoOf = () => 
                    : payPair(reg.map(x => x.day), utcDay(info.quote?.dividendDate ?? info.summary?.calendarEvents?.dividendDate), { gap: medianGap(reg) });
     for(const c of pastOf(own, s, info.divs, { splits: info.splits || [], accounts: d.accounts, since, today, lag: pp.lag, exact: pp.exact }, d.match.got)){
       pastCount++;
-      if(!c.recorded) unrecorded.push(c);
+      if(!c.recorded) unrecorded.push({ ...c, currency });         // (its amounts stay in that currency: dividendTx)
     }
   }
   unrecorded.sort((a, b) => a.ex > b.ex ? -1 : a.ex < b.ex ? 1 : a.sym < b.sym ? -1 : a.sym > b.sym ? 1 : a.account < b.account ? -1 : 1);
   doubles.sort((a, b) => a.ex > b.ex ? -1 : a.ex < b.ex ? 1 : a.sym < b.sym ? -1 : a.sym > b.sym ? 1 : a.tx.date < b.tx.date ? -1 : 1);
   let ytd = 0, all = 0;
-  for(const d of book?.dividends || []){ all += d.amount; if(year && d.date.slice(0, 4) === String(year)) ytd += d.amount; }
+  for(const d of book?.dividends || []){
+    const fx = fxOf(d.sym);
+    if(fx == null) continue;
+    all += d.amount * fx; if(year && d.date.slice(0, 4) === String(year)) ytd += d.amount * fx;
+  }
   const next12 = months.reduce((s, m) => s + m.total, 0);
   const dated = rows.filter(r => !noDates.includes(r.sym));
-  return { rows, pending, nonPayers, noDates, months, upcoming, unrecorded, pastCount, doubles,
+  return { rows, pending, nonPayers, noDates, months, upcoming, unrecorded, pastCount, doubles, unconverted,
            lagKnown: dated.length > 0 && dated.every(r => r.lagsKnown),
            summary: { income, yield: value > 0 ? incomePriced / value : null, yoc: cost > 0 ? income / cost : null, value, cost,
                       receivedYTD: ytd, receivedAll: all, next12, payers: rows.length } };

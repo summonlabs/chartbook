@@ -516,6 +516,55 @@ export default function(t){
     a.eq(rb([T("b1", "2026-11-14", "dividend", "O", 0, 27)], [T("", "2026-11-14", "dividend", "O", 0, 7)]), "-");
   });
 
+  // 100 7203.T bought at 2,000 JPY, now 3,000, 100 JPY a year (25 a quarter); 10 KOX bought at $60, now $80, $2.12 a year. A JPY
+  // dividend received (2026-09-15, 2,500 JPY) and one of SONY.T, sold since (2025-10-01, 1,500 JPY)
+  const jpy = rate => {
+    const divs = ["2025-12-10", "2026-03-10", "2026-06-10", "2026-09-10"].map(d => D(d, 25));
+    const txs = [T("t1", "2025-01-06", "buy", "7203.T", 100, 2000), T("t2", "2024-03-01", "buy", "KOX", 10, 60), T("t3", "2026-09-15", "dividend", "7203.T", 100, 25),
+                 T("t4", "2025-01-06", "buy", "SONY.T", 50, 1000), T("t5", "2025-10-01", "dividend", "SONY.T", 50, 30), T("t6", "2025-11-03", "sell", "SONY.T", 50, 1200)];
+    const info = { "7203.T": { divs, splits: [], quote: { dividendRate: 100 }, summary: null }, KOX: { divs: KO, splits: [], quote: { dividendRate: 2.12 }, summary: null } };
+    const price = { "7203.T": 3000, KOX: 80 }, yen = s => s.endsWith(".T");
+    return dividendModel({ book: buildBook(txs), txs, accountIds: ["a1"], infoOf: s => info[s] || null, priceOf: s => price[s] ?? null, today: TODAY, year: "2026",
+                           rateOf: s => yen(s) ? rate : 1, currencyOf: s => yen(s) ? "JPY" : "USD" });
+  };
+  const offersInYen = (m, a) => {
+    const o = m.unrecorded.filter(c => c.sym === "7203.T");
+    a.eq(o.map(c => `${c.ex} ${c.perShare} ${c.amount} ${c.currency}`).join(" | "), "2026-06-10 25 2500 JPY | 2026-03-10 25 2500 JPY | 2025-12-10 25 2500 JPY", "the offers in yen");
+    const tx = dividendTx(o[0]);
+    a.eq(`${tx.qty} ${tx.price}`, "100 25", "the transaction too"); a.eq(cashOf(normTx(tx)), 2500); a.ok(!("currency" in tx), "nothing new in a transaction");
+  };
+
+  t.test("a payer in another currency: income, the months, the next payment, the portfolio's yields and what was received are converted at its rate; its own yields, amounts a share and transactions stay in its currency", a => {
+    const m = jpy(1 / 150), S = m.summary, r = m.rows[0];
+    a.eq(m.unconverted.length, 0); a.eq(m.rows.map(x => x.sym).join(), "7203.T,KOX", "$66.67 before $21.20");
+    a.near(r.income, 10000 / 150, 1e-9); a.eq(r.unconverted, false); a.eq(r.currency, "JPY"); a.near(r.received, 2500 / 150, 1e-9);
+    a.near(r.yield, 100 / 3000, 1e-12, "yen over yen"); a.near(r.yoc, 100 / 2000, 1e-12); a.eq(r.rate, 100); a.eq(r.perPayment, 25);
+    a.near(S.income, 10000 / 150 + 21.2, 1e-9); a.near(S.next12, S.income, 1e-9, "the bars add up to it");
+    a.near(S.value, 300000 / 150 + 800, 1e-9); a.near(S.cost, 200000 / 150 + 600, 1e-9);
+    a.near(S.yield, (10000 / 150 + 21.2) / 2800, 1e-12); a.near(S.yoc, (10000 / 150 + 21.2) / (200000 / 150 + 600), 1e-12);
+    const items = m.months.flatMap(x => x.items).filter(x => x.sym === "7203.T");
+    a.eq(items.length, 4); a.ok(items.every(x => Math.abs(x.amount - 2500 / 150) < 1e-9 && x.perShare === 25), "$16.67 a quarter, 25 yen a share");
+    const u = m.upcoming.find(x => x.sym === "7203.T");
+    a.near(u.amount, 2500 / 150, 1e-9); a.eq(`${u.ex} ${u.perShare} ${u.currency}`, "2026-12-10 25 JPY");
+    a.near(S.receivedYTD, 2500 / 150, 1e-9); a.near(S.receivedAll, 4000 / 150, 1e-9, "the sold one's 1,500 yen too");
+    offersInYen(m, a);
+  });
+
+  t.test("a payer in another currency without a rate is in no total and no month (never one for one); its row and next ex-date stay, last, and it is named", a => {
+    for(const bad of [null, 0, -1, NaN, Infinity]){
+      const m = jpy(bad), S = m.summary, r = m.rows[1];
+      a.eq(JSON.stringify(m.unconverted), JSON.stringify([{ sym: "7203.T", currency: "JPY" }, { sym: "SONY.T", currency: "JPY" }]), `rate ${bad}: the holding, and the sold one's dividend`);
+      a.eq(m.rows.map(x => x.sym).join(), "KOX,7203.T", "after the converted ones");
+      a.eq(`${r.unconverted} ${r.income} ${r.received} ${r.currency}`, "true null null JPY"); a.near(r.yield, 100 / 3000, 1e-12); a.near(r.yoc, 0.05, 1e-12);
+      a.near(S.income, 21.2, 1e-9); a.near(S.next12, 21.2, 1e-9); a.eq(S.value, 800); a.eq(S.cost, 600);
+      a.near(S.yield, 21.2 / 800, 1e-12); a.near(S.yoc, 21.2 / 600, 1e-12); a.eq(S.receivedYTD, 0); a.eq(S.receivedAll, 0);
+      a.ok(m.months.every(x => x.items.every(i => i.sym === "KOX")), "no bar of it"); a.eq(m.noDates.length, 0);
+      const u = m.upcoming.find(x => x.sym === "7203.T");
+      a.eq(`${u.ex} ${u.amount} ${u.perShare} ${u.currency} ${u.unconverted}`, "2026-12-10 null 25 JPY true");
+      offersInYen(m, a);
+    }
+  });
+
   t.test("item 29 fix round 2: the model sorts the transactions once and matches each symbol's dividends once, however many symbols (was three sorts of every transaction per held symbol on every repaint)", a => {
     const txs = [], info = {};
     for(let s = 0; s < 30; s++){
