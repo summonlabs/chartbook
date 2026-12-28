@@ -165,7 +165,7 @@ export function paintRowNotes(){
 /* Sparkline colours: item 42's theme tokens (--up / --down of the theme and up/down scheme,
    --spark-base for the previous-close line). A theme repaint redraws a sparkline only when they
    differ (sparkNeedsDraw compares them). */
-const sparkColors = () => { const t = T(); return { up: t.up, down: t.down, base: t.sparkBase, fillUp: t.sparkFillUp, fillDown: t.sparkFillDown }; };
+const sparkColors = () => { const t = T("watch"); return { up: t.up, down: t.down, base: t.sparkBase, fillUp: t.sparkFillUp, fillDown: t.sparkFillDown }; };
 let rowDpr = null;                       // the pixel ratio the row canvases are sized for
 let rowDensity = null;                   // item 44: the density the row canvases are sized for (watch-model.js sparkSize)
 /* Item 49: when each symbol was last covered by a fresh watchlist answer (ms), for the

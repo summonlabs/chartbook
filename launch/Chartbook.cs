@@ -320,6 +320,8 @@ static class ChartbookLauncher
         DateTime lastSettingsStamp = DateTime.MinValue, lastPrefsCheck = DateTime.MinValue;
         Color activeBg = Color.Black, inactiveBg = Color.Black;
         bool hasActiveBg = false, hasInactiveBg = false;
+        bool lastActive = false, hasActiveState = false;
+        DateTime activeChangedAt = DateTime.MinValue, lastSampleAt = DateTime.MinValue;
         Color curBg = Color.Black, curBase = Color.White, curAccent = Color.White;
         uint curDpi = 96;
         Font cachedFont;
@@ -450,6 +452,8 @@ static class ChartbookLauncher
                     theme = nextTheme;
                     hasActiveBg = false;
                     hasInactiveBg = false;
+                    lastSampleAt = DateTime.MinValue;
+                    sampleFrom = now.AddMilliseconds(200);
                 }
                 var sm = Regex.Match(json, "\"scheme\"\\s*:\\s*\"([a-z\\-]+)\"");
                 if (sm.Success) scheme = sm.Groups[1].Value;
@@ -563,31 +567,51 @@ static class ChartbookLauncher
             if (w < 60) { HideOverlay(); return; }
 
             RefreshPrefs(settingsPath);
+            var now = DateTime.UtcNow;
             bool active = GetForegroundWindow() == target;
-            bool needSample = !(active ? hasActiveBg : hasInactiveBg) && DateTime.UtcNow >= sampleFrom;
+            if (!hasActiveState || active != lastActive)
+            {
+                hasActiveState = true;
+                lastActive = active;
+                activeChangedAt = now;
+                lastSampleAt = DateTime.MinValue;
+            }
+            bool settled = now >= sampleFrom && (now - activeChangedAt).TotalMilliseconds >= 120.0;
+            bool needSample = settled && (!(active ? hasActiveBg : hasInactiveBg) || (now - lastSampleAt).TotalMilliseconds >= 250.0);
             if (needSample)
             {
-                int sx = ef.L + (int)Math.Round(22 * scale);
-                int sy = titleTop + 3;
+                int sy = titleTop + titleH / 2;
+                int[] sampleXs = new[]
+                {
+                    ef.R - rightPad + (int)Math.Round(12 * scale),
+                    ef.R - rightPad + (int)Math.Round(24 * scale),
+                    ef.L + (int)Math.Round(4 * scale),
+                };
                 try
                 {
-                    IntPtr wp = WindowFromPoint(new POINT { X = sx, Y = sy });
-                    if (wp != IntPtr.Zero && GetAncestor(wp, 2 /*GA_ROOT*/) == target)
+                    foreach (int sx in sampleXs)
                     {
-                        IntPtr hdc = GetDC(IntPtr.Zero);
-                        if (hdc != IntPtr.Zero)
+                        if (sx < ef.L + 2 || sx > ef.R - 2) continue;
+                        IntPtr wp = WindowFromPoint(new POINT { X = sx, Y = sy });
+                        if (wp != IntPtr.Zero && wp != Handle && GetAncestor(wp, 2 /*GA_ROOT*/) == target)
                         {
-                            try
+                            IntPtr hdc = GetDC(IntPtr.Zero);
+                            if (hdc != IntPtr.Zero)
                             {
-                                uint c = GetPixel(hdc, sx, sy);
-                                if (c != 0xFFFFFFFFu)
+                                try
                                 {
-                                    var sampled = Color.FromArgb((int)(c & 0xFF), (int)((c >> 8) & 0xFF), (int)((c >> 16) & 0xFF));
-                                    if (active) { activeBg = sampled; hasActiveBg = true; }
-                                    else { inactiveBg = sampled; hasInactiveBg = true; }
+                                    uint c = GetPixel(hdc, sx, sy);
+                                    if (c != 0xFFFFFFFFu)
+                                    {
+                                        var sampled = Color.FromArgb((int)(c & 0xFF), (int)((c >> 8) & 0xFF), (int)((c >> 16) & 0xFF));
+                                        if (active) { activeBg = sampled; hasActiveBg = true; }
+                                        else { inactiveBg = sampled; hasInactiveBg = true; }
+                                        lastSampleAt = now;
+                                        break;
+                                    }
                                 }
+                                finally { ReleaseDC(IntPtr.Zero, hdc); }
                             }
-                            finally { ReleaseDC(IntPtr.Zero, hdc); }
                         }
                     }
                 }

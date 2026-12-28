@@ -11,7 +11,7 @@ import { toast } from "./dom.js";
 import { getDoc, commit, onRemoteChange } from "./sync.js";
 import { openDrawer, closeDrawer, drawerOpen } from "./drawer.js";
 import { showChartView } from "./layout.js";
-import { sidebarMode, setSidebarOpen } from "./sidebar.js";
+import { registerSidebarTab, sidebarMode, setSidebarOpen } from "./sidebar.js";
 import { fetchCompany, fetchFilings, fetchQuote, fetchSummary, isAbortError } from "./api.js";
 import { activeChart, forEachChart } from "./chart-instance.js";
 import { isQuoteless } from "./userdata.js";
@@ -28,6 +28,14 @@ import { setTip } from "./tooltip.js";
 const ID = "research", K = s => String(s || "").toUpperCase(), own = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null;
 const RETRY_MS = 60000, COMPARE_MAX = 6, FILINGS_SHOWN = 100;
 const PAGES = [["statements", "Statements"], ["compare", "Compare"], ["valuation", "Valuation"], ["filings", "Filings"], ["screener", "Screener"]];
+const RESEARCH_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H11v17H4.5A2.5 2.5 0 0 0 2 22V5.5Z"/><path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H13v17h6.5a2.5 2.5 0 0 1 2.5 2V5.5Z"/></svg>';
+const PAGE_META = {
+  statements: "SEC income statement, balance sheet & cash flow",
+  compare: "Side-by-side ratios vs peers",
+  valuation: "DCF, multiples & fair-value chart line",
+  filings: "10-K / 10-Q / 8-K, Form 4 insiders & owners",
+  screener: "Screen the US market by fundamentals",
+};
 const fin = v => typeof v === "number" && Number.isFinite(v);
 
 /* ---------------- what is saved ---------------- */
@@ -42,6 +50,7 @@ function save(patch){
   const d = getDoc(); if(!d) return;
   d.research = { ...prefs(), ...patch };
   commit();
+  if(sideTab?.isShown()) paintSidebar();
 }
 function saveValuation(sym, v){
   const d = getDoc(); if(!d) return;
@@ -50,6 +59,7 @@ function saveValuation(sym, v){
   d.valuations = all;
   commit();
   levelsChanged();
+  if(sideTab?.isShown()) paintSidebar();
 }
 
 /* ---------------- what is held ----------------
@@ -92,6 +102,7 @@ function figuresFor(sym){
 }
 
 /* ---------------- opening ---------------- */
+let started = false, sideTab = null, sideEl = null;
 let api = null, dom = null, page = null, frame = 0, retry = null, builtFor = "", seenSym = null;
 export const isResearchOpen = () => drawerOpen() === ID;
 export function toggleResearch(p){ if(isResearchOpen() && (!p || p === page)) closeDrawer(ID); else openResearch(p); }
@@ -101,8 +112,9 @@ export function openResearch(p = null){
   if(p && p !== prefs().page) save({ page: p });
   showChartView();
   if(sidebarMode() === "overlay") setSidebarOpen(false, { save: false });
-  api = openDrawer({ id: ID, title: "Research", mount, onClose: () => { api = null; dom = null; builtFor = ""; clearTimeout(retry); } });
+  api = openDrawer({ id: ID, title: "Research", mount, onClose: () => { api = null; dom = null; builtFor = ""; clearTimeout(retry); if(sideTab?.isShown()) paintSidebar(); } });
   paint();
+  if(sideTab?.isShown()) paintSidebar();
   dom?.tabs.get(page)?.focus?.();
 }
 function mount(body){
@@ -114,8 +126,57 @@ function mount(body){
   bar.append(seg, tools); body.append(bar, host);
   dom = { tabs, tools, host }; builtFor = "";
 }
-function selectPage(id){ page = id; builtFor = ""; save({ page: id }); paint(); }
-const chartSymbol = () => K(activeChart().model.symbol);
+function selectPage(id){ page = id; builtFor = ""; save({ page: id }); paint(); if(sideTab?.isShown()) paintSidebar(); }
+const chartSymbol = () => K(activeChart()?.model?.symbol || "SPY");
+function mountSidebar(panel){
+  sideEl = panel;
+  panel.classList.add("rs-side-panel");
+  paintSidebar();
+}
+function paintSidebar(){
+  if(!sideEl) return;
+  const sym = chartSymbol(), p = prefs(), open = isResearchOpen(), curPage = open ? page : null;
+  const fv = own(getDoc()?.valuations, sym)?.value;
+  sideEl.textContent = "";
+
+  const head = el("div", "dt-head");
+  head.append(el("span", "t", "Research"),
+    btn("rs-side-toggle", open ? "Close drawer" : "Open drawer", () => toggleResearch()));
+  sideEl.append(head);
+
+  const body = el("div", "dt-scroll rs-side-body");
+  const symBar = el("div", "rs-side-sym");
+  symBar.append(el("strong", "num", sym));
+  if(fin(fv)) symBar.append(el("span", "rs-side-tag num", `Fair value ${fmtPrice(fv)}`));
+  else if(isQuoteless(sym)) symBar.append(el("span", "rs-side-note", "Screener & Compare work on any symbol"));
+  body.append(symBar);
+
+  const nav = el("div", "rs-side-nav");
+  nav.setAttribute("role", "group"); nav.setAttribute("aria-label", "Research pages");
+  for(const [id, label] of PAGES){
+    const b = btn("rs-side-item", "", () => openResearch(id));
+    b.dataset.page = id;
+    b.setAttribute("aria-pressed", String(curPage === id));
+    const top = el("div", "rs-side-row");
+    top.append(el("span", "rs-side-title", label));
+    if(id === "compare" && p.compare.length) top.append(el("span", "rs-side-tag num", String(p.compare.length)));
+    else if(id === "valuation" && fin(fv)) top.append(el("span", "rs-side-tag num", fmtPrice(fv)));
+    b.append(top, el("span", "rs-side-desc", PAGE_META[id]));
+    nav.append(b);
+  }
+  body.append(nav);
+
+  if(p.compare.length){
+    const sec = el("div", "rs-side-sec");
+    const sh = el("div", "rs-side-sec-h");
+    sh.append(el("span", null, "Comparing"), btn("rs-side-link", "Open Compare", () => openResearch("compare")));
+    const chips = el("div", "rs-side-chips");
+    for(const s of p.compare) chips.append(btn("rs-side-chip num", s, () => setSymbol(s), `Show ${s} on the chart`));
+    sec.append(sh, chips);
+    body.append(sec);
+  }
+  sideEl.append(body);
+}
 function paintSoon(){
   if(!api || frame) return;
   frame = requestAnimationFrame(() => { frame = 0; paint(); });
@@ -123,9 +184,11 @@ function paintSoon(){
 /** The loader's repaints: the pages of one company follow the chart's symbol; each chart's insider markers. */
 export function researchTick(){
   syncChartInsiders();
-  if(!api || chartSymbol() === seenSym) return;
-  seenSym = chartSymbol();
-  if(page !== "screener" && page !== "compare") paintSoon();
+  const sym = chartSymbol();
+  if(sym === seenSym) return;
+  seenSym = sym;
+  if(sideTab?.isShown()) paintSidebar();
+  if(api && page !== "screener" && page !== "compare") paintSoon();
 }
 function paint(){
   if(!api || !dom) return;
@@ -334,8 +397,16 @@ function paintFilings(sym){
 }
 
 export function initResearch(){
+  if(started) return;
+  started = true;
+  sideTab = registerSidebarTab({ id: ID, label: "Research", icon: RESEARCH_ICON, order: 32, mount: mountSidebar, onShow: paintSidebar });
   onDailyHistory(sym => { if(page === "compare" ? prefs().compare.includes(sym) : page === "valuation" && sym === seenSym) paintSoon(); }, "research");
-  onRemoteChange(() => { levelsChanged(); if(page !== "valuation") paintSoon(); });
+  onRemoteChange(() => { levelsChanged(); if(sideTab?.isShown()) paintSidebar(); if(page !== "valuation") paintSoon(); });
 }
 /** Test hook: what is open and held. */
 export const researchInfo = () => ({ open: isResearchOpen(), page, held: [...held.keys()] });
+export function resetResearchForTests(){
+  clearTimeout(retry); retry = null; frame = 0;
+  started = false; sideTab = null; sideEl = null; api = null; dom = null; page = null; builtFor = ""; seenSym = null; val = null;
+  held.clear();
+}

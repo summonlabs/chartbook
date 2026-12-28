@@ -40,13 +40,27 @@ export const normTheme = (v, fallback = DEFAULT_THEME) => {
 export const normScheme = v => SCHEME_IDS.includes(v) ? v : DEFAULT_SCHEME;
 
 export const PAGE_THEME_SLOTS = [
-  { id: "chart",    label: "Chart / Rail / Watchlist", hint: "Chart panes, top bar, drawing rail, right icon rail and Watchlist" },
-  { id: "optlab",   label: "Options Lab",              hint: "Options Lab tab, drawer and Fullscreen Studio" },
-  { id: "research", label: "Research",                 hint: "Research drawer (Statements, Compare, Valuation, Filings, Screener)" },
-  { id: "sidebar",  label: "Other Sidebar Tabs",       hint: "Details, Performance, Financials, News, Markets, Portfolio, Alerts, Calendar, Notes, Macro and Drawings" },
-  { id: "settings", label: "Settings",                 hint: "The Settings dialog" },
+  { id: "chart",       group: "chrome", label: "Chart",       hint: "Main chart panes, top bar, drawing rail, right icon rail and Data explorer" },
+  { id: "settings",    group: "chrome", label: "Settings",    hint: "The Settings dialog" },
+  { id: "watch",       group: "rail",   label: "Watchlist",   hint: "Watchlist tab, sparklines and table / heatmap drawer" },
+  { id: "details",     group: "rail",   label: "Details",     hint: "Details tab (key stats, technical outlook, options summary)" },
+  { id: "performance", group: "rail",   label: "Performance", hint: "Performance tab and drawdown chart" },
+  { id: "financials",  group: "rail",   label: "Financials",  hint: "Financials tab" },
+  { id: "research",    group: "rail",   label: "Research",    hint: "Research tab and drawer (Statements, Compare, Valuation, Filings, Screener)" },
+  { id: "optlab",      group: "rail",   label: "Options Lab", hint: "Options Lab tab, drawer and Fullscreen Studio" },
+  { id: "news",        group: "rail",   label: "News",        hint: "News tab" },
+  { id: "markets",     group: "rail",   label: "Markets",     hint: "Markets tab" },
+  { id: "portfolio",   group: "rail",   label: "Portfolio",   hint: "Portfolio tab, equity chart, positions table and Plan drawer" },
+  { id: "alerts",      group: "rail",   label: "Alerts",      hint: "Alerts tab" },
+  { id: "calendar",    group: "rail",   label: "Calendar",    hint: "Calendar tab" },
+  { id: "notes",       group: "rail",   label: "Notes",       hint: "Notes tab" },
+  { id: "macro",       group: "rail",   label: "Macro",       hint: "Macro tab and yield-curve / FRED charts" },
+  { id: "drawings",    group: "rail",   label: "Drawings",    hint: "Drawings tab" },
 ];
 export const PAGE_THEME_IDS = PAGE_THEME_SLOTS.map(s => s.id);
+export const SIDEBAR_THEME_IDS = PAGE_THEME_SLOTS.filter(s => s.group === "rail").map(s => s.id);
+const SIDEBAR_SLOT_SET = new Set(SIDEBAR_THEME_IDS);
+const LEGACY_SIDEBAR_SLOTS = ["details", "performance", "financials", "news", "markets", "portfolio", "alerts", "calendar", "notes", "macro", "drawings"];
 export const INHERIT_THEME = "inherit";
 
 /** Normalise a per-view themes map ({slot: themeId}): only valid slots with valid (or migrated
@@ -60,6 +74,8 @@ export function normPageThemes(raw){
     const t = normTheme(v, null);
     if(t) out[id] = t;
   }
+  const legacySb = raw.sidebar != null && raw.sidebar !== "" && raw.sidebar !== INHERIT_THEME ? normTheme(raw.sidebar, null) : null;
+  if(legacySb) for(const id of LEGACY_SIDEBAR_SLOTS) if(!(id in out)) out[id] = legacySb;
   return out;
 }
 
@@ -72,9 +88,9 @@ export function resolvePageTheme(slot, { theme = DEFAULT_THEME, pageThemesOn = f
   return map[slot] || global;
 }
 
-export const sidebarTabSlot = id => id === "watch" ? "chart" : id === "optlab" ? "optlab" : "sidebar";
+export const sidebarTabSlot = id => SIDEBAR_SLOT_SET.has(id) ? id : "chart";
 export const drawerSlot = id => id === "optlab" ? "optlab" : id === "research" ? "research"
-  : (id === "planning" || id === "pftable") ? "sidebar" : "chart";
+  : id === "wltable" ? "watch" : (id === "planning" || id === "pftable") ? "portfolio" : "chart";
 
 /** Stamp data-theme + data-scheme on scoped view container `el`, or clear them when the slot
     resolves to the same theme as the document root ("chart") so it inherits cleanly. */

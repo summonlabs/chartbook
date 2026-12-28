@@ -3050,10 +3050,11 @@ export default function(t){
     });
   });
 
-  t.test("page themes: per-view switch, 5 slots, T() palette resolution, remote sync, and Appearance restore defaults", async a => {
+  t.test("page themes: 1:1 right-rail slots, Settings picker order/icons, Research rail tab, T() palettes, remote sync, and restore defaults", async a => {
     await withPage({}, async env => {
       const S = await startSync();
       const kept = JSON.parse(JSON.stringify(S.getDoc().settings));
+      const keptResearch = "research" in S.getDoc() ? JSON.parse(JSON.stringify(S.getDoc().research)) : undefined;
       const { doc } = env.dom;
       addThemeUi(env);
       const addEl = (tag, id, cls = "", parent = doc.body) => {
@@ -3061,10 +3062,15 @@ export default function(t){
       };
       const setWrap = addEl("div", "setWrap"); setWrap.hidden = true;
       const sidePanel = addEl("div", "sidePanel");
-      const watchTab = env.$("#watch"); watchTab.className = "side-tab"; sidePanel.appendChild(watchTab);
-      const optTab = addEl("section", "sidePanel-optlab", "side-tab", sidePanel); optTab.hidden = true;
-      const newsTab = addEl("section", "sidePanel-news", "side-tab", sidePanel); newsTab.hidden = true;
-      const drawer = addEl("section", "drawer", "drawer"); drawer.dataset.drawer = "research";
+      const sideTabs = addEl("div", "sideTabs", "", sidePanel);
+      const sideRail = addEl("nav", "sideRail");
+      addEl("div", "sideTablist", "", sideRail);
+      const watchTab = env.$("#watch"); watchTab.className = "side-tab"; sideTabs.appendChild(watchTab);
+      const optTab = addEl("section", "sidePanel-optlab", "side-tab", sideTabs); optTab.hidden = true;
+      const newsTab = addEl("section", "sidePanel-news", "side-tab", sideTabs); newsTab.hidden = true;
+      const macroTab = addEl("section", "sidePanel-macro", "side-tab", sideTabs); macroTab.hidden = true;
+      const chartArea = addEl("div", "chartArea");
+      const drawer = addEl("section", "drawer", "drawer", chartArea); drawer.dataset.drawer = "research";
       const optlabFs = addEl("section", "optlabFs"); optlabFs.hidden = true;
       Object.defineProperty(globalThis, "location", { configurable: true, writable: true, value: { ...LOCATION, protocol: "file:" } });
       const M = await fresh("main.js");
@@ -3072,6 +3078,17 @@ export default function(t){
       const TB = await fresh("toolbar.js");
       const CH = await fresh("chart.js");
       const ST = await fresh("settings.js");
+      const SB = await import("../js/sidebar.js");
+      const DR = await import("../js/drawer.js");
+      const RS = await fresh("research.js");
+      SB.resetSidebarForTests();
+      RS.resetResearchForTests();
+      SB.registerSidebarTab({ id: "watch", label: "Watchlist", icon: "<svg></svg>", order: 0, panel: watchTab });
+      SB.registerSidebarTab({ id: "macro", label: "Macro", icon: "<svg></svg>", order: 90, panel: macroTab });
+      SB.registerSidebarTab({ id: "news", label: "News", icon: "<svg></svg>", order: 40, panel: newsTab });
+      RS.initResearch();
+      state.symbol = "SNDKUSDC.P";
+      SB.initSidebar();
       ST.registerBuiltIns();
       try{
         Object.assign(state, { theme: "ember-gold", scheme: "mono", pageThemesOn: false, pageThemes: {}, sidebarTab: "watch" });
@@ -3079,13 +3096,38 @@ export default function(t){
         a.eq(doc.documentElement.dataset.theme, "ember-gold");
         a.eq(doc.documentElement.dataset.scheme, "mono");
         a.ok(!("theme" in setWrap.dataset) && !("theme" in drawer.dataset) && !("theme" in optlabFs.dataset), "off: scoped views inherit root");
-        a.ok(CH.T("chart") === pal("ember-gold", "mono") && CH.T("sidebar") === pal("ember-gold", "mono"));
+        a.ok(CH.T("chart") === pal("ember-gold", "mono") && CH.T("watch") === pal("ember-gold", "mono") && CH.T("macro") === pal("ember-gold", "mono"));
+
+        // Settings Page Themes renders all 16 slots (2 main + 14 right rail) in live rail order with icons
+        const ptRow = ST.settingsRegistry.rowsOf("appearance").find(r => r.id === "pageThemes");
+        const ctl = doc.createElement("div");
+        const ctx = ptRow.render(ctl);
+        ptRow.sync(ctx, true);
+        a.eq(ctx.items.length, 16, "all 16 slots rendered");
+        const railOrder = [...ctx.railGrid.children].map(x => x.dataset.slot);
+        a.eq(railOrder.slice(0, 4).join(","), "watch,research,news,macro", "live registered rail tabs lead in rail order");
+        a.ok(ctx.byId.get("research").ic.hidden === false && !!ctx.byId.get("research").ic.querySelector("svg") && ctx.byId.get("research").ic.dataset.hasIcon === "research", "research icon mirrored");
+
+        // Research right-rail tab is always visible (even on crypto/perps) and opens drawer to clicked page
+        a.ok(SB.listSidebarTabs().some(t => t.id === "research"), "research visible on right rail for perp");
+        SB.selectTab("research");
+        const rsPanel = env.$("#sidePanel-research");
+        const rsBtns = [...rsPanel.querySelectorAll(".rs-side-item")];
+        a.eq(rsBtns.map(b => b.dataset.page).join(","), "statements,compare,valuation,filings,screener");
+        click(rsBtns.find(b => b.dataset.page === "compare"));
+        a.eq(RS.researchInfo().open, true, "clicking research rail item opens drawer");
+        a.eq(RS.researchInfo().page, "compare", "opens directly to Compare");
+        SB.selectTab("watch");
 
         TB.setPageThemesOn(true);
         TB.setPageTheme("chart", "midnight-blue");
+        TB.setPageTheme("watch", "ember-gold");
         TB.setPageTheme("optlab", "lantern-green");
         TB.setPageTheme("research", "amethyst-night");
-        TB.setPageTheme("sidebar", "bone-ink");
+        TB.setPageTheme("news", "bone-ink");
+        TB.setPageTheme("macro", "lantern-green");
+        TB.setPageTheme("performance", "bone-ink");
+        TB.setPageTheme("portfolio", "light");
         TB.setPageTheme("settings", "light");
 
         a.eq(doc.documentElement.dataset.theme, "midnight-blue", "root follows chart slot");
@@ -3094,21 +3136,23 @@ export default function(t){
         a.eq(drawer.dataset.theme + "/" + drawer.dataset.scheme, "amethyst-night/mono", "research drawer slot");
         a.eq(optlabFs.dataset.theme + "/" + optlabFs.dataset.scheme, "lantern-green/mono", "optlab fullscreen slot");
         a.eq(optTab.dataset.theme + "/" + optTab.dataset.scheme, "lantern-green/mono", "optlab sidebar tab");
-        a.eq(newsTab.dataset.theme + "/" + newsTab.dataset.scheme, "bone-ink/mono", "other sidebar tab");
-        a.eq(watchTab.dataset.theme + "/" + watchTab.dataset.scheme, "midnight-blue/mono", "active watch tab uses chart theme");
-        a.eq(sidePanel.dataset.theme + "/" + sidePanel.dataset.scheme, "midnight-blue/mono", "side panel follows active watch tab");
+        a.eq(newsTab.dataset.theme + "/" + newsTab.dataset.scheme, "bone-ink/mono", "news sidebar tab");
+        a.eq(macroTab.dataset.theme + "/" + macroTab.dataset.scheme, "lantern-green/mono", "macro sidebar tab");
+        a.eq(watchTab.dataset.theme + "/" + watchTab.dataset.scheme, "ember-gold/mono", "watch tab uses its own slot");
+        a.eq(sidePanel.dataset.theme + "/" + sidePanel.dataset.scheme, "ember-gold/mono", "side panel follows active watch tab");
         a.ok(CH.T("chart") === pal("midnight-blue", "mono"), "chart palette uses chart slot");
-        a.ok(CH.T("sidebar") === pal("bone-ink", "mono"), "sidebar chart palette uses sidebar slot");
+        a.ok(CH.T("watch") === pal("ember-gold", "mono"), "watch sparkline palette uses watch slot");
+        a.ok(CH.T("performance") === pal("bone-ink", "mono"), "performance chart uses performance slot");
+        a.ok(CH.T("portfolio") === pal("light", "mono"), "portfolio chart uses portfolio slot");
+        a.ok(CH.T("macro") === pal("lantern-green", "mono"), "macro chart uses macro slot");
         a.eq(S.getDoc().settings.pageThemesOn, true, "saved switch");
-        a.eq(JSON.stringify(S.getDoc().settings.pageThemes),
-          '{"chart":"midnight-blue","optlab":"lantern-green","research":"amethyst-night","sidebar":"bone-ink","settings":"light"}', "saved map");
 
         // overriding only chart lets other views still inherit the true global theme
         TB.setPageThemes({ chart: "midnight-blue" });
         a.eq(doc.documentElement.dataset.theme, "midnight-blue");
         a.eq(setWrap.dataset.theme, "ember-gold", "settings inherits global ember-gold, not chart override");
-        a.eq(newsTab.dataset.theme, "ember-gold", "other sidebar inherits global ember-gold");
-        a.ok(CH.T("sidebar") === pal("ember-gold", "mono"));
+        a.eq(newsTab.dataset.theme, "ember-gold", "news inherits global ember-gold");
+        a.ok(CH.T("macro") === pal("ember-gold", "mono"));
 
         // remote sync applies pageThemes change live
         const prev = JSON.parse(JSON.stringify(S.getDoc()));
@@ -3123,7 +3167,13 @@ export default function(t){
         a.eq(JSON.stringify(state.pageThemes), "{}");
         a.ok(!("theme" in drawer.dataset) && !("theme" in setWrap.dataset), "restored views inherit root again");
       }finally{
+        DR.closeDrawer();
+        env.timers?.runAll();
+        for(const d of chartArea.querySelectorAll("#drawer")) d.remove();
+        RS.resetResearchForTests();
+        SB.resetSidebarForTests();
         S.getDoc().settings = kept;
+        if(keptResearch === undefined) delete S.getDoc().research; else S.getDoc().research = keptResearch;
       }
     });
   });

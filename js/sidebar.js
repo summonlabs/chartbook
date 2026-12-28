@@ -112,7 +112,7 @@ export function registerSidebarTab(spec){
 export const listSidebarTabs = () => railTabs([...tabs.values()], state.sidebarOrder).map(t => ({ id: t.id, label: t.label, icon: t.icon, badge: t.badge }));
 /** Item 40: every registered tab in rail order, the ones off the rail now too ([{id, label, hidden}]): a
     tab keeps its Alt+digit whichever symbol is shown. */
-export const allSidebarTabs = () => orderTabs([...tabs.values()], state.sidebarOrder).map(t => ({ id: t.id, label: t.label, hidden: t.hidden }));
+export const allSidebarTabs = () => orderTabs([...tabs.values()], state.sidebarOrder).map(t => ({ id: t.id, label: t.label, icon: t.icon, hidden: t.hidden }));
 /** The tab the user sees (selected, and the sidebar open), or null. */
 export const shownTab = () => started && openNow() && current ? current : null;
 export const isTabShown = id => shownTab() === id;

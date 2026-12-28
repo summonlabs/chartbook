@@ -67,7 +67,7 @@ export const state = {
   theme:    "ember-gold",  // item 42: "ember-gold" | "bone-ink" | "midnight-blue" | "amethyst-night" | "lantern-green" | "light" (theme.js THEMES)
   scheme:   "green-red",   // item 42: up/down colours "green-red" | "blue-orange" | "mono"; saved with the theme
   pageThemesOn: false,     // local: optional per-view theme overrides (settings.pageThemesOn)
-  pageThemes: {},          // local: {chart, optlab, research, sidebar, settings} -> themeId (absent = inherit global)
+  pageThemes: {},          // local: per-view overrides {slot: themeId} for chart, settings, and each right-rail tab (absent = inherit global)
   watch:    [...DEFAULT_WATCH],
   timezone: "exchange", // item 43: display zone of the time axis, crosshair, legend, "as of" and clock: "exchange" | "local" | "utc" (settings.timezone)
   watchOpen: true,     // the sidebar's panel shown (item 44: false leaves only its icon rail; saved in view.sidebarOpen)

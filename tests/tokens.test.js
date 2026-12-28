@@ -188,18 +188,28 @@ export default function(t){
     a.eq(systemTheme({ matchMedia: () => ({ matches: false }) }), "ember-gold");
     a.eq(systemTheme({}), "ember-gold", "no matchMedia: the default");
     a.eq(systemTheme({ matchMedia(){ throw new Error("x"); } }), "ember-gold");
-    // Page Themes pure helpers
-    a.eq(PAGE_THEME_IDS.join(), "chart,optlab,research,sidebar,settings");
-    a.eq(JSON.stringify(normPageThemes({ chart: "walnut", optlab: INHERIT_THEME, research: "dark", bad: "light", settings: "sepia", sidebar: "lantern-green" })),
-      '{"chart":"ember-gold","research":"midnight-blue","sidebar":"lantern-green"}');
+    // Page Themes pure helpers (1:1 with all 14 right-rail tabs + Chart + Settings)
+    a.eq(PAGE_THEME_IDS.join(), "chart,settings,watch,details,performance,financials,research,optlab,news,markets,portfolio,alerts,calendar,notes,macro,drawings");
+    const ptNorm = normPageThemes({ chart: "walnut", optlab: INHERIT_THEME, research: "dark", bad: "light", settings: "sepia", sidebar: "lantern-green", news: "bone-ink" });
+    a.eq(ptNorm.chart, "ember-gold");
+    a.eq(ptNorm.research, "midnight-blue");
+    a.eq(ptNorm.news, "bone-ink", "explicit rail slot wins over legacy sidebar");
+    a.eq(ptNorm.macro, "lantern-green", "legacy sidebar migrates to formerly-grouped rail slots");
+    a.eq(ptNorm.details, "lantern-green");
+    a.eq(ptNorm.drawings, "lantern-green");
+    a.ok(!("optlab" in ptNorm) && !("watch" in ptNorm) && !("sidebar" in ptNorm), "legacy sidebar does not leak into watch/optlab or stay as a key");
     const offSt = { theme: "bone-ink", scheme: "mono", pageThemesOn: false, pageThemes: { research: "amethyst-night" } };
     a.eq(resolvePageTheme("research", offSt), "bone-ink", "off: inherits global");
-    const onSt = { ...offSt, pageThemesOn: true, pageThemes: { chart: "midnight-blue", research: "amethyst-night" } };
+    const onSt = { ...offSt, pageThemesOn: true, pageThemes: { chart: "midnight-blue", research: "amethyst-night", macro: "lantern-green" } };
     a.eq(resolvePageTheme("chart", onSt), "midnight-blue");
     a.eq(resolvePageTheme("research", onSt), "amethyst-night");
+    a.eq(resolvePageTheme("macro", onSt), "lantern-green");
     a.eq(resolvePageTheme("settings", onSt), "bone-ink", "unset slot inherits global");
-    a.eq(sidebarTabSlot("watch"), "chart"); a.eq(sidebarTabSlot("optlab"), "optlab"); a.eq(sidebarTabSlot("news"), "sidebar");
-    a.eq(drawerSlot("optlab"), "optlab"); a.eq(drawerSlot("research"), "research"); a.eq(drawerSlot("planning"), "sidebar"); a.eq(drawerSlot("wltable"), "chart");
+    a.eq(sidebarTabSlot("watch"), "watch"); a.eq(sidebarTabSlot("details"), "details"); a.eq(sidebarTabSlot("research"), "research");
+    a.eq(sidebarTabSlot("optlab"), "optlab"); a.eq(sidebarTabSlot("news"), "news"); a.eq(sidebarTabSlot("drawings"), "drawings");
+    a.eq(sidebarTabSlot("unknown"), "chart");
+    a.eq(drawerSlot("optlab"), "optlab"); a.eq(drawerSlot("research"), "research"); a.eq(drawerSlot("wltable"), "watch");
+    a.eq(drawerSlot("planning"), "portfolio"); a.eq(drawerSlot("pftable"), "portfolio"); a.eq(drawerSlot("explorer"), "chart");
     const elRoot = { dataset: {} }, elSame = { dataset: { theme: "light", scheme: "green-red" } }, elDiff = { dataset: {} };
     applyViewThemeAttrs(elRoot, "chart", onSt);
     a.eq(elRoot.dataset.theme + "/" + elRoot.dataset.scheme, "midnight-blue/mono");

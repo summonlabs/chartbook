@@ -168,12 +168,18 @@ export default function(t){
     const pt = defaultDoc();
     a.eq(pt.settings.pageThemesOn, false);
     a.eq(JSON.stringify(pt.settings.pageThemes), "{}");
-    writeStateToDoc(pt, { ...stateFromDoc(pt), pageThemesOn: true, pageThemes: { chart: "walnut", optlab: "lantern-green", research: "dark", settings: "inherit" } }, ["theme"]);
+    writeStateToDoc(pt, { ...stateFromDoc(pt), pageThemesOn: true, pageThemes: { chart: "walnut", watch: "bone-ink", optlab: "lantern-green", research: "dark", macro: "amethyst-night", settings: "inherit" } }, ["theme"]);
     a.eq(pt.settings.pageThemesOn, true);
-    a.eq(JSON.stringify(pt.settings.pageThemes), '{"chart":"ember-gold","optlab":"lantern-green","research":"midnight-blue"}');
+    a.eq(JSON.stringify(pt.settings.pageThemes), '{"chart":"ember-gold","watch":"bone-ink","research":"midnight-blue","optlab":"lantern-green","macro":"amethyst-night"}');
     const ptBack = stateFromDoc(normalizeDoc(JSON.parse(JSON.stringify(pt))));
     a.eq(ptBack.pageThemesOn, true);
-    a.eq(JSON.stringify(ptBack.pageThemes), '{"chart":"ember-gold","optlab":"lantern-green","research":"midnight-blue"}');
+    a.eq(JSON.stringify(ptBack.pageThemes), '{"chart":"ember-gold","watch":"bone-ink","research":"midnight-blue","optlab":"lantern-green","macro":"amethyst-night"}');
+    // legacy sidebar key migrates silently into formerly-grouped rail slots without clobbering explicit ones
+    const leg = stateFromDoc(normalizeDoc({ schema: 2, settings: { pageThemesOn: true, pageThemes: { sidebar: "amethyst-night", news: "bone-ink" } } }));
+    a.eq(leg.pageThemes.news, "bone-ink");
+    a.eq(leg.pageThemes.macro, "amethyst-night");
+    a.eq(leg.pageThemes.details, "amethyst-night");
+    a.ok(!("sidebar" in leg.pageThemes) && !("watch" in leg.pageThemes) && !("optlab" in leg.pageThemes));
     const u = unitsOf(d);
     a.ok("settings\nscheme" in u && "settings\ntheme" in u && "settings\npageThemesOn" in u && "settings\npageThemes" in u);
   });

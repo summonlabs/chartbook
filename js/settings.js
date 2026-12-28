@@ -41,6 +41,7 @@ import { TZ_MODES, normTz, DEFAULT_TZ } from "./timezone.js";
 import { normPrefs, PREF_DEFAULTS, WATERMARKS, GRIDS, CROSSHAIRS, OPEN_WITH, POLL_MODES, LIMITS,
          intervalChoices, rangesFor } from "./prefs.js";
 import { setTheme, setScheme, setPageThemesOn, setPageTheme, setPageThemes, setTimezone, setPref, setPrefs, setExtended, setTotalReturn, activeChartModel } from "./toolbar.js";
+import { allSidebarTabs } from "./sidebar.js";
 import { setDensity, setChangeStyle } from "./watchlist.js";
 import { refreshNow } from "./feed.js";
 import { draftCount, dropDrafts } from "./notes.js";       // item 34
@@ -323,26 +324,61 @@ function swatch(o){
   return null;
 }
 function renderPageThemes(ctl){
-  const grid = el("div", { class: "set-pt-grid" });
+  const wrap = el("div", { class: "set-pt-wrap" });
+  const mainGrid = el("div", { class: "set-pt-grid" });
+  const railGrid = el("div", { class: "set-pt-grid" });
+  const byId = new Map();
   const items = PAGE_THEME_SLOTS.map(slot => {
     const selId = "setPt-" + slot.id;
+    const ic = el("span", { class: "set-pt-ic", "aria-hidden": "true" });
+    ic.hidden = true;
     const sw = el("span", { class: "theme-sw", "data-theme": normTheme(state.theme), "data-scheme": normScheme(state.scheme), "aria-hidden": "true" });
     const sel = el("select", { class: "set-sel", id: selId, "data-slot": slot.id },
       el("option", { value: INHERIT_THEME }, "Inherit global"),
       ...THEMES.map(t => el("option", { value: t.id }, t.label)));
     sel.addEventListener("change", () => { setPageTheme(slot.id, sel.value); syncAll(); });
     const lbl = el("label", { class: "set-pt-lbl", for: selId, "data-tip": slot.hint }, slot.label);
-    const row = el("div", { class: "set-pt-item", "data-slot": slot.id }, lbl, el("div", { class: "set-pt-pick" }, sw, sel));
-    grid.append(row);
-    return { slot: slot.id, row, sw, sel };
+    const name = el("span", { class: "set-pt-name" }, ic, lbl);
+    const row = el("div", { class: "set-pt-item", "data-slot": slot.id }, name, el("div", { class: "set-pt-pick" }, sw, sel));
+    (slot.group === "rail" ? railGrid : mainGrid).append(row);
+    const it = { slot: slot.id, group: slot.group, row, ic, sw, sel };
+    byId.set(slot.id, it);
+    return it;
   });
-  ctl.append(grid);
-  return items;
+  wrap.append(
+    el("div", { class: "set-pt-head" }, "Main"), mainGrid,
+    el("div", { class: "set-pt-head" }, "Right rail"), railGrid,
+  );
+  ctl.append(wrap);
+  return { items, railGrid, byId, orderSig: "" };
 }
-function syncPageThemesRow(items, en){
-  if(!Array.isArray(items)) return;
+function syncPageThemesRow(ctx, en){
+  if(!ctx || !Array.isArray(ctx.items)) return;
+  const rail = allSidebarTabs();
+  const orderedIds = [], seen = new Set();
+  for(const t of rail){
+    const it = ctx.byId.get(t.id);
+    if(!it || it.group !== "rail") continue;
+    if(t.icon && it.ic.dataset.hasIcon !== t.id){
+      it.ic.innerHTML = t.icon;
+      it.ic.dataset.hasIcon = t.id;
+      it.ic.hidden = false;
+    } else if(!t.icon && !it.ic.hidden){
+      it.ic.hidden = true;
+    }
+    orderedIds.push(t.id);
+    seen.add(t.id);
+  }
+  for(const it of ctx.items){
+    if(it.group === "rail" && !seen.has(it.slot)) orderedIds.push(it.slot);
+  }
+  const sig = orderedIds.join(",");
+  if(sig !== ctx.orderSig){
+    ctx.orderSig = sig;
+    for(const id of orderedIds) ctx.railGrid.append(ctx.byId.get(id).row);
+  }
   const map = normPageThemes(state.pageThemes), scheme = normScheme(state.scheme);
-  for(const it of items){
+  for(const it of ctx.items){
     const raw = map[it.slot] || INHERIT_THEME;
     it.sel.value = raw;
     it.sel.disabled = !en;
