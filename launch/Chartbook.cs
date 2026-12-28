@@ -75,8 +75,8 @@ static class ChartbookLauncher
 
         // heard from its first moment: the window is there some 50 ms before it is shown
         hook = OnWindowEvent;
-        foreach (uint e in new uint[] { EVENT_FOREGROUND, EVENT_MOVESIZESTART, EVENT_MOVESIZEEND, EVENT_MIN_START, EVENT_MIN_END, EVENT_SHOW, EVENT_HIDE, EVENT_LOCATION, EVENT_NAME })
-            SetWinEventHook(e, e, IntPtr.Zero, hook, 0, 0, 0x0002 /*WINEVENT_SKIPOWNPROCESS*/);
+        SetWinEventHook(EVENT_FOREGROUND, EVENT_FOREGROUND, IntPtr.Zero, hook, 0, 0, 0x0002 /*WINEVENT_SKIPOWNPROCESS*/);
+        Listen(IntPtr.Zero);
 
         if (attach)
         {
@@ -149,6 +149,7 @@ static class ChartbookLauncher
     {
         before = new HashSet<IntPtr>(ChartbookWindows());
         hwnd = IntPtr.Zero; shown = false; last = null; opening = true;
+        if (hook != null) Listen(IntPtr.Zero);
         saved = Place.Read(placeFile);
         if (saved == null || !saved.OnScreen()) saved = Place.Usual();      // a first start, or its monitor is gone
         deadline = DateTime.UtcNow.AddSeconds(FindSeconds);
@@ -217,6 +218,37 @@ static class ChartbookLauncher
     static WinEventProc hook;
     static TitleOverlay overlay;
 
+    static readonly List<IntPtr> hooks = new List<IntPtr>();
+    static IntPtr heard = (IntPtr)(-1);         // the window Listen was last called for
+    /// Hear what happens to window `h` alone, or (none yet) to every new window. Every program's windows, and the mouse
+    /// pointer itself, report each move of theirs: thousands a second, none of them ours.
+    static void Listen(IntPtr h)
+    {
+        if (h == heard) return;
+        heard = h;
+        foreach (IntPtr k in hooks) UnhookWinEvent(k);
+        hooks.Clear();
+        uint pid = 0, tid = h == IntPtr.Zero ? 0 : GetWindowThreadProcessId(h, out pid);
+        uint[] events = h == IntPtr.Zero ? new uint[] { EVENT_SHOW, EVENT_NAME }
+            : new uint[] { EVENT_MOVESIZESTART, EVENT_MOVESIZEEND, EVENT_MIN_START, EVENT_MIN_END, EVENT_SHOW, EVENT_HIDE, EVENT_LOCATION, EVENT_NAME };
+        foreach (uint e in events) hooks.Add(SetWinEventHook(e, e, IntPtr.Zero, hook, pid, tid, 0x0002 /*WINEVENT_SKIPOWNPROCESS*/));
+    }
+
+    static void BeginDrag()
+    {
+        if (moving) return;
+        moving = true;          // the overlay stays and follows the window (Follow)
+        if (overlay != null) overlay.Loosen();
+    }
+    static void EndDrag()
+    {
+        moving = false;
+        if (overlay == null) return;
+        overlay.Tighten();
+        overlay.InvalidateGeometry();
+        if (shown) SyncOverlay();
+    }
+
     static void SyncOverlay()
     {
         if (overlay != null) overlay.Sync(hwnd, dataFile);
@@ -231,14 +263,12 @@ static class ChartbookLauncher
         {
             if (ev == EVENT_MOVESIZESTART)
             {
-                moving = true;      // the overlay stays and follows the window (MoveFast)
+                BeginDrag();
                 return;
             }
             if (ev == EVENT_MOVESIZEEND)
             {
-                moving = false;
-                if (overlay != null) overlay.InvalidateGeometry();
-                if (shown) SyncOverlay();
+                EndDrag();
                 return;
             }
             if (ev == EVENT_MIN_START || ev == EVENT_HIDE)
@@ -246,9 +276,11 @@ static class ChartbookLauncher
                 if (overlay != null) overlay.HideOverlay();
                 return;
             }
+            // moved with the mouse button down: a drag, should the browser not have said so
+            if (!moving && shown && ev == EVENT_LOCATION && (GetAsyncKeyState(0x01 /*VK_LBUTTON*/) & 0x8000) != 0) BeginDrag();
             if (moving)
             {
-                if (ev == EVENT_LOCATION && overlay != null) overlay.MoveFast(hwnd);
+                if (ev == EVENT_LOCATION && overlay != null) overlay.Follow(hwnd);
                 return;
             }
             if (shown) SyncOverlay();
@@ -309,16 +341,12 @@ static class ChartbookLauncher
             if (TrayWanted() && ServerUp()) EnterTray(); else Application.Exit();
             return;
         }
-        SetIcons();
+        if (shown) Listen(hwnd);
+        if (!moving) SetIcons();        // it asks the browser's window, which is busy in a drag
         if (!shown) return;
         if (moving)
         {
-            if ((GetAsyncKeyState(0x01 /*VK_LBUTTON*/) & 0x8000) == 0)
-            {
-                moving = false;
-                if (overlay != null) overlay.InvalidateGeometry();
-                SyncOverlay();
-            }
+            if ((GetAsyncKeyState(0x01 /*VK_LBUTTON*/) & 0x8000) == 0) EndDrag();
             else if (overlay != null && overlay.DpiChanged(hwnd)) SyncOverlay();        // dragged to a monitor of another scale
             return;
         }
@@ -433,8 +461,32 @@ static class ChartbookLauncher
             try { return visibleNow && GetDpiForWindow(target) != curDpi; } catch { return false; }
         }
 
-        /// Follow the window while it is dragged or resized: its frame and nothing else is looked at.
-        public void MoveFast(IntPtr target)
+        /// A drag begins: this window is nobody's until it ends. A window owned by another program's shares one input queue
+        /// with it, and the browser's drag waited for its turn there. (It is in front already, and stays so.)
+        public void Loosen()
+        {
+            loose = true;
+            pointer.Stop();
+            if (hover >= 0) { hover = -1; Invalidate(); }
+            if (IsHandleCreated && ownerHwnd != IntPtr.Zero) SetOwnerWindow(Handle, IntPtr.Zero);
+            ownerHwnd = IntPtr.Zero;
+        }
+        public void Tighten() { loose = false; }        // Sync gives it its owner again
+        bool loose, following;
+        IntPtr followed;
+        const int WM_FOLLOW = 0x8001;       // WM_APP + 1
+
+        /// The window moved: this one goes there once, after the moves already reported (they are all heard before a posted
+        /// message is).
+        public void Follow(IntPtr target)
+        {
+            followed = target;
+            if (following || !IsHandleCreated) return;
+            following = PostMessage(Handle, WM_FOLLOW, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        /// Where the window is now: its frame and nothing else is looked at.
+        void MoveFast(IntPtr target)
         {
             if (!visibleNow || !IsHandleCreated) return;
             RECT ef;
@@ -547,6 +599,7 @@ static class ChartbookLauncher
         {
             if (m.Msg == 0x0084 /*WM_NCHITTEST*/) { m.Result = (IntPtr)(-1) /*HTTRANSPARENT*/; return; }
             if (m.Msg == 0x0021 /*WM_MOUSEACTIVATE*/) { m.Result = (IntPtr)3 /*MA_NOACTIVATE*/; return; }
+            if (m.Msg == WM_FOLLOW) { following = false; MoveFast(followed); return; }
             base.WndProc(ref m);
         }
 
@@ -748,13 +801,13 @@ static class ChartbookLauncher
             curBg = bg; curBase = baseCol; curAccent = accCol; curDpi = dpi;
 
             if (!IsHandleCreated) CreateHandle();
-            if (ownerHwnd != target)
+            if (ownerHwnd != target && !loose)
             {
                 ownerHwnd = target;
                 SetOwnerWindow(Handle, target);
             }
             CutCorners(w, h, zoomed || Arranged(target));
-            if (!pointer.Enabled) pointer.Start();
+            if (!pointer.Enabled && !loose) pointer.Start();
             IntPtr prev = GetWindow(target, 3 /*GW_HWNDPREV*/);
             bool needZ = prev != Handle;
             if (move || needZ)
@@ -1050,6 +1103,9 @@ static class ChartbookLauncher
     const uint EVENT_SHOW = 0x8002, EVENT_HIDE = 0x8003, EVENT_LOCATION = 0x800B, EVENT_NAME = 0x800C;
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
     delegate void WinEventProc(IntPtr hk, uint ev, IntPtr h, int obj, int child, uint thread, uint time);
+    [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr k);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc f, uint pid, uint tid, uint flags);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
