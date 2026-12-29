@@ -14,6 +14,7 @@
 import { RANGES, DAILY_INTERVALS } from "./state.js";
 import { dateStr, dayToEpoch, bucketStart, IV_SECONDS, tradeDateRule, offsetFnFor } from "./time.js";
 import { seamRatio, scaleFactors } from "./total-return.js";
+import { MAX_SUBMIN_BARS, SUBMIN_TRIM } from "./stream-model.js";
 import { blankTimes, uncarryDay } from "./candles.js";   // final audit A10 fix round 1: keepAnswer
 
 /** The span a view of each interval opens with (plan item 18). */
@@ -501,12 +502,27 @@ function realSeconds(held, fresh){
     nobody listened to, so a chart is whole when it opens and after a break. -> `held` itself when nothing changed. */
 export function mergeLiveBars(held, fresh, interval){
   const hs = held || [], fr = fresh || [];
-  if(!hs.length || !fr.length) return fr;
+  if(!hs.length || !fr.length) return newest(fr);
   const real = b => !b.est, live = (interval === "tick" ? realTicks : realSeconds)(hs.filter(real), fr.filter(real));
   const fill = fr.filter(b => b.est), from = fill.length ? fill[0].ts : Infinity;
-  const all = fillBetween(live, hs.filter(b => b.est && b.ts < from).concat(fill));
+  const all = newest(fillBetween(live, hs.filter(b => b.est && b.ts < from).concat(fill)), hs.length);
   const first = hs[0].time, out = interval === "tick" ? all.map((b, i) => b.time === first + i ? b : { ...b, time: first + i }) : all;
   return out.length === hs.length && out.every((b, i) => b === hs[i] || sameBar(b, hs[i])) ? hs : out;
+}
+/** The newest of `bars` when they are more than a 1s or tick chart holds: as many as are `held` already, or what a trim leaves
+    (loader.js trimSubmin). Drawn whole, the next trade cut the surplus off in front of a window still being placed. */
+function newest(bars, held = 0){
+  if(bars.length <= MAX_SUBMIN_BARS) return bars;
+  const drop = bars.length - Math.max(MAX_SUBMIN_BARS - SUBMIN_TRIM, Math.min(held, MAX_SUBMIN_BARS)), left = bars.slice(drop);
+  left[0] = { ...left[0], prevClose: bars[drop - 1].close };
+  return left;
+}
+/** What says where a window belongs when bars are replaced (staleness.js carryLogicalRange): their times; a tick chart's are
+    only numbers, given anew by every merge, so its trades' moments (trades of one moment told apart by their order). */
+export function barMoments(bars, interval){
+  if(interval !== "tick") return bars.map(b => b.time);
+  let k = 0;
+  return bars.map((b, i) => { k = i && b.ts === bars[i - 1].ts ? k + 1 : 0; return b.ts + k * 1e-5; });
 }
 const sameBar = (a, b) => a.time === b.time && a.ts === b.ts && a.open === b.open && a.high === b.high && a.low === b.low && a.close === b.close && (a.volume || 0) === (b.volume || 0);
 /** Live bars `live` and the filled ones `fill` (both ascending by `ts`) in one: no filled bar within FILL_GAP_S of a live one. */

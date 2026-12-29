@@ -3100,6 +3100,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
         }
       }
     }
+    askAgain(bars.length - 1 - tail0);
     // item 36 part 2: what the indicators draw themselves (bands, Ichimoku's spans past the last bar, a pane's shaded
     // levels) follows the new values at the next paint
     // and a split plot's axis label follows the side the last bar is on now (the Vix Fix's lime or gray)
@@ -3429,18 +3430,38 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
   function placeRange(range, created, once = false){
     const token = ++rangeToken;
     if(!range) return;
-    const rec = placed = { token, range, at: null, waiting: false };
+    const rec = placed = { token, range, at: null, waiting: false, asked: false, n: bars.length };
     const apply = () => {
       if(disposed || token !== rangeToken || !main) return;
       const ts = main.chart.timeScale();
-      if(range === "fit") ts.fitContent(); else ts.setVisibleLogicalRange(range);
-      rec.at = null;
-      frame(() => { if(!disposed && main && token === rangeToken) rec.at = main.chart.timeScale().getVisibleLogicalRange(); });
+      const to = followed(rec);
+      if(to === "fit") ts.fitContent(); else ts.setVisibleLogicalRange(to);
+      rec.at = null; rec.asked = true;
+      frame(() => { rec.asked = false; if(!disposed && main && token === rangeToken) rec.at = main.chart.timeScale().getVisibleLogicalRange(); });
     };
     if(!created) apply();
     // item 18: a prepend's range is placed once: again two frames later it would take back what a drag in
     // progress moved meanwhile (the chart exists and has its size: pitfall 1 does not apply)
     if(!once || created){ rec.waiting = true; frame(() => frame(() => { rec.waiting = false; apply(); })); }
+  }
+
+  /** Local: the window placed (`rec`) with the bars that came since: one holding the last bar goes along with it, as the
+      library's own does. Placed where it was, two frames and a few trades later, it left the last bar outside, and a
+      chart whose last bar is not in view follows no trade. */
+  function followed(rec){
+    const more = bars.length - rec.n, r = rec.range;
+    return r === "fit" || !(more > 0) || r.to < rec.n - 1 ? r : { from: r.from + more, to: r.to + more };
+  }
+
+  /** Local: `more` bars came while the library still had a window to draw (it takes one at its next frame, as numbers): the
+      window that goes along with them is asked for in its place. */
+  function askAgain(more){
+    if(!(more > 0)) return;
+    const ts = main.chart.timeScale();
+    if(keyRange){
+      if(keyRange.to < bars.length - more - 1) return;
+      keyRange.from += more; keyRange.to += more; ts.setVisibleLogicalRange(keyRange);
+    } else if(placed && placed.asked && placed.token === rangeToken && placed.range !== "fit") ts.setVisibleLogicalRange(followed(placed));
   }
 
   /* --- item 40: moving by keys --- */
@@ -4427,7 +4448,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     /** Item 27 fix round 2: the last range placed with new bars or by a fit ({id, range, at, current, waiting}) or
         null: `at` the visible range the library shows for it (null until a frame after it was applied), `current` no
         other placement since, `waiting` its late apply (two frames after new bars) still to come. */
-    placement: () => placed && { id: placed.token, range: placed.range, at: placed.at && { from: placed.at.from, to: placed.at.to },
+    placement: () => placed && { id: placed.token, range: placed.token === rangeToken ? followed(placed) : placed.range, at: placed.at && { from: placed.at.from, to: placed.at.to },
                                  current: placed.token === rangeToken, waiting: placed.waiting },
     /** Item 18: is the page point (clientX, clientY) on the time axis? Its width leaves the price axis' corner out.
         Item 41 part 2: the one chart's, under its last pane (the bottom of the library's own element); #41 fix round 2:

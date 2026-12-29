@@ -27,7 +27,7 @@ import { renderIntervalButtons, renderRangeButtons, renderTypeBtn } from "./tool
 import { compareFollow, compareTick } from "./compare.js";   // item 20
 import { parseCandles, liveRangeFor, mergeLive, sameLiveTick, liveMeta, liveTrade, fillBucket, fillFor, refill, uncarryDay, lackBucket } from "./candles.js";
 import { splitAfterTail, DISK_WAIT_MS, isCollected, joinCollected, fromOther, otherOf } from "./bar-store-model.js";   // item 27: the tail after a disk paint
-import { loadSpan, spanWindow, rangeLogical, keptLogical, zoomOf, zoomLogical, windowBack, keepShown, laterHeld, mergeEvents, prependBars, scaleDividends, addedEvents } from "./history-model.js";   // item 18
+import { loadSpan, spanWindow, rangeLogical, barMoments, keptLogical, zoomOf, zoomLogical, windowBack, keepShown, laterHeld, mergeEvents, prependBars, scaleDividends, addedEvents } from "./history-model.js";   // item 18
 import { historyShown } from "./history.js";   // item 18: the backfill follows the bars on screen
 import { normPrefs } from "./prefs.js";
 import { dateStr, tradeDateRule, IV_SECONDS } from "./time.js";
@@ -248,7 +248,7 @@ function placement(inst, place, view, cs){
     const shownView = my(inst).shownView, m = inst.model;
     const same = !!shownView && m.candles.length > 0 && shownView.symbol === view.symbol
               && shownView.interval === view.interval && shownView.range === view.range;
-    const r = same ? extToggleRange(inst.view.visibleLogicalRange(), m.candles.map(c => c.time), cs.map(c => c.time)) : null;
+    const r = same ? extToggleRange(inst.view.visibleLogicalRange(), barMoments(m.candles, view.interval), barMoments(cs, view.interval)) : null;
     return r || rangeLogical(view.range, cs, view.interval, rightOffsetNow());
   }
   // item 18: an interval change keeps the dates in view where the new bars have them (place.keep, a time window)
@@ -822,8 +822,8 @@ function revalidate(inst, view, ans, r, cs0, opts = {}){
     // paint's placement; before that the range on screen is still the previous view's: place it again
     // ("fit", null, or item 19's carried window, itself carried from the painted bars onto these)
     const settled = paintShown(inst);
-    const shownTimes = m.candles.map(c => c.time), nextTimes = cs.map(c => c.time);
-    const placed = L.paintPlaced.range;
+    const shownTimes = barMoments(m.candles, view.interval), nextTimes = barMoments(cs, view.interval);
+    const placed = settled ? null : inst.view.placement().range;
     const range = reRange ? rangeLogical(rangeNow, cs, view.interval, rightOffsetNow())
                 : settled ? carryLogicalRange(inst.view.visibleLogicalRange(), shownTimes, nextTimes)
                 : placed && placed !== "fit" ? carryLogicalRange(placed, shownTimes, nextTimes) : placed;
@@ -1190,8 +1190,8 @@ export async function loadChart(fit=true, opts={}){
     if((quiet || step === "apply") && !cs.length) throw noBarsError();
     // captured now, not before the request: a pan or zoom made while it was out is kept
     // (the model's candles cannot change meanwhile: no live merge runs during a quiet load)
-    const prevTimes = quiet ? m.candles.map(c => c.time) : null;
-    const prevRange = quiet ? inst.view.visibleLogicalRange() : null;
+    const prevTimes = quiet ? barMoments(m.candles, view.interval) : null;
+    const prevRange = quiet ? windowNow(inst) : null;
     // any other load: fit, leave, or (item 19 fix round 1, the EXT toggle) the window on screen
     // carried onto the bars this load draws, read like the quiet carry after the request
     const range = quiet ? null : placement(inst, place, view, step === "apply" ? cs : m.candles);
@@ -1222,7 +1222,7 @@ export async function loadChart(fit=true, opts={}){
     // (item 27 fix round 2: over a copy's untouched window, the range's own: copyWindow above).
     inst.view.setData({ prec, resetScale: !quiet, fresh: copyWindow || (!quiet && (!!place.fit || !!place.keep)),
                         range: copyWindow ? rangeLogical(view.range, cs, view.interval, rightOffsetNow())
-                             : quiet ? carryLogicalRange(prevRange, prevTimes, cs.map(c => c.time)) : range });
+                             : quiet ? (prevRange === "fit" ? "fit" : carryLogicalRange(prevRange, prevTimes, barMoments(cs, view.interval))) : range });
     // item 45: the first bars end the skeleton (item 39 part 2 fix round 1: the skeleton is the page chart's, so its
     // first bars end it whether or not it is the active cell)
     if(activeNow || inst.model === pageModel) paintChartArea();
@@ -1590,13 +1590,18 @@ function seenTids(inst){
   L.seen = { meta: m.meta, seed, ids };
   return ids;
 }
+/** Local: the window of chart `inst`: the one placed while the library has yet to show it, else the one on screen. */
+function windowNow(inst){
+  const p = inst.view.placement?.();
+  return p && p.current && !p.at ? p.range : inst.view.askedRange?.() ?? inst.view.visibleLogicalRange();
+}
 /** Local: a 1s or tick chart past MAX_SUBMIN_BARS loses its oldest bars, SUBMIN_TRIM below the limit at once. Its series
     and its indicators' trackers hold a point per bar, so the bars left are set again (the chart's setData), with the same
     ones in view; cut from under the chart they kept the points of the bars that were gone. */
 function trimSubmin(inst){
   const m = inst.model, drop = subminExcess(m.candles.length);
   if(!drop) return;
-  const range = rangeAfterTrim(inst.view.visibleLogicalRange(), drop), left = m.candles.slice(drop), last = left[left.length - 1];
+  const at = windowNow(inst), range = at === "fit" ? at : rangeAfterTrim(at, drop), left = m.candles.slice(drop), last = left[left.length - 1];
   left[0] = { ...left[0], prevClose: m.candles[drop - 1].close };         // (the legend's change of the first bar)
   m.candles = left;
   inst.view.setData({ prec: pricePrec(m.meta.regularMarketPrice ?? last.close, m.meta.priceHint), resetScale: false, range });

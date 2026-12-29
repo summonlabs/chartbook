@@ -1,6 +1,6 @@
 # Chartbook changelog
 
-## 2.2.2 (Summon Labs' fork of ChartDesk 2.1.0)
+## 2.2.3 (Summon Labs' fork of ChartDesk 2.1.0)
 
 - Renamed, with its own logo and six themes: Ember Gold (the default), Bone & Ink, Midnight Blue, Amethyst Night, Lantern Green and Light.
 - Options Lab: builder, optimizer, flow and saved strategies, with American pricing.
@@ -10,6 +10,7 @@
 - Hyperliquid perpetuals, 1s and tick charts, overnight prices.
 - Encrypted access from a phone or another browser on the same network.
 - SEC statements and filings, company comparison, fair value, planning tools.
+- 1s and tick charts stay on the latest price: trades that came while one opened could leave it at its oldest bars.
 - 1s and tick charts open full, with every indicator ready: their history is made from the 1-minute prices, the live trades and prices follow it, and the two charts share what either heard.
 - On a phone the chart opens clear: the chevron beside the symbol hides or shows the prices and every indicator value in one tap, and a finger on a bar shows that bar's. Small MACD values keep their digits, and 1s and tick charts have no countdown.
 - Options Lab: the Builder's price marker stands between the strikes, where the price is, and the phone's header and outlooks no longer drop one button to a row of its own.

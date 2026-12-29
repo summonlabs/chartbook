@@ -4,7 +4,7 @@ import { foldTrades1s, foldTradesTick, seedTids, parseMessage, subminExcess, ran
 import { parseTrades } from "../js/hl-stream.js";
 import { barTimeText, formatTickAxis } from "../js/timezone.js";
 import { IV_MAIN, INTERVALS, normIvBar, editIvBar } from "../js/state.js";
-import { mergeLiveBars, keepShown } from "../js/history-model.js";
+import { mergeLiveBars, keepShown, barMoments } from "../js/history-model.js";
 import { mergeRecord, joinCollected, collectedNow, fromOther } from "../js/bar-store-model.js";
 import { tradedSince } from "../js/stream-model.js";
 import { track, updateLast } from "../js/indicators.js";
@@ -173,6 +173,20 @@ export default t => {
     const tk = held.map((b, i) => ({ ...b, time: i + 1 })), t2 = mergeLiveBars(tk, [est(80), est(100), sec(130, 0)].map((b, i) => ({ ...b, time: i + 1 })), "tick");
     a.eq(show(t2), "0e,20e,40e,60,65,80e,100e,130"); a.eq(t2.map(b => b.time).join(), "1,2,3,4,5,6,7,8", "ticks numbered on");
     a.eq(show(joinCollected([est(0), sec(60)], [est(20), est(90), sec(61)], "1s")), "20e,60,61,90e", "a record: every live bar, the newer fill");
+  });
+
+  t.test("an answer merged past the limit is cut before it is drawn, and a tick window is found again by its trades' moments", a => {
+    const est = n => ({ ...sec(n), est: true }), num = l => l.map((b, i) => ({ ...b, time: i + 1 }));
+    const live = num(Array.from({ length: 2500 }, (_, i) => sec(100000 + i))), fill = Array.from({ length: 2400 }, (_, i) => est(i * 20));
+    const all = mergeLiveBars(live, num(fill.concat(live.slice(-3))), "tick");
+    a.eq(all.length, MAX_SUBMIN_BARS - SUBMIN_TRIM); a.eq(all[all.length - 1].ts, live[2499].ts, "the newest stay"); a.eq(all[0].prevClose, fill[2199].close);
+    a.ok(mergeLiveBars(all, num(fill.concat(live.slice(-3))), "tick") === all, "the same answer again: nothing to draw");
+    a.eq(mergeLiveBars([], num(fill.concat(live)), "tick").length, MAX_SUBMIN_BARS - SUBMIN_TRIM);
+    const at = live[1000], i = all.findIndex(b => b.ts === at.ts);
+    a.ok(all[i].time !== at.time, "its number is another");
+    a.eq(barMoments(all, "tick")[i], barMoments(live, "tick")[1000], "its moment is not");
+    const one = barMoments([sec(5), sec(5), sec(5), sec(6)], "tick");
+    a.ok(one.every((x, k) => !k || x > one[k - 1]), "trades of one moment, in order");
   });
 
   t.test("1s and tick charts share what either heard", a => {

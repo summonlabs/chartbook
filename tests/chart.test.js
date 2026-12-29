@@ -1058,6 +1058,32 @@ export default function(t){
     assert.eq(got.length, want.length); assert.near(got[got.length - 1].value, want[want.length - 1].value, 1e-9);
   });
 
+  t.test("local: trades that come while a window is being placed: a window on the last bar goes along, one in the past stays", assert => {
+    const J = JSON.stringify, T = 1794000000, n = 300, B = i => ({ time: i + 1, ts: T + i, open: 100, high: 100, low: 100, close: 100 + i % 7, volume: 5 });
+    const open = range => {
+      const { raf, m, v } = setup({ interval: "tick", candles: Array.from({ length: n }, (_, i) => B(i)) });
+      v.setData({ prec: 2, range: "fit" }); raf.flush();
+      v.setData({ prec: 2, range });
+      for(let i = n; i < n + 12; i++) v.tickBars(mergeLive(m.candles, [B(i)]));
+      const pending = clone(v.placement().range);
+      raf.flush();
+      return { pending, shown: clone(v.visibleLogicalRange()) };
+    };
+    const end = open({ from: 200, to: 303 });
+    assert.eq(J(end.pending), J({ from: 212, to: 315 }), "what a trim meanwhile reads"); assert.eq(J(end.shown), J({ from: 212, to: 315 }), "still on the last bar");
+    assert.eq(J(open({ from: 50, to: 150 }).shown), J({ from: 50, to: 150 }));
+    // the last ask, two frames on: the library draws it a frame later still, with the trades of that frame before it
+    const { f, raf, m, v } = setup({ interval: "tick", candles: Array.from({ length: n }, (_, i) => B(i)) });
+    v.setData({ prec: 2, range: "fit" }); raf.flush();
+    v.setData({ prec: 2, range: { from: 200, to: 303 } }); raf.run(2);
+    v.tickBars(mergeLive(m.candles, Array.from({ length: 6 }, (_, i) => B(n + i))));
+    assert.eq(J(mainOf(f).queued()), J({ from: 206, to: 309 }), "asked again with the bars that came");
+    raf.flush(); assert.eq(J(v.visibleLogicalRange()), J({ from: 206, to: 309 }));
+    // a key's window, too
+    v.panBars(-2); const k = clone(v.askedRange()); v.tickBars(mergeLive(m.candles, [B(n + 6)]));
+    assert.eq(J(mainOf(f).queued()), J({ from: k.from + 1, to: k.to + 1 }));
+  });
+
   t.test("local: an anchored VWAP on a tick chart starts at the trade of its anchor (exchange-local seconds, the bars being numbered 1, 2, 3 ...): the first one at or after it, none outside the trades loaded", assert => {
     // 15:00:00 UTC = 10:00:00 New York (-5 h) on 2026-12-14; the trades' moments carry fractions of a second
     const T = Date.UTC(2026, 11, 14, 15) / 1000, L = T - 5 * 3600;
