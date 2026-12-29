@@ -313,6 +313,16 @@ class ShortcutText(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(ROOT, "launch", "Chartbook.vbs")), "the target exists")
         self.assertTrue(os.path.isfile(os.path.join(ROOT, "icons", "chartbook.ico")), "the icon exists")
 
+    def test_windows_spec_starts_the_exe_when_it_is_there(self):
+        root = scratch_dir()
+        opts = ["--port", "8090", "--userdata", "D:\\My Data"]
+        self.assertIn("wscript.exe", sd.windows_spec(root, opts)["target"], "not built: the script")
+        exe = sd.ntpath.join(root, "ChartBook.exe")
+        open(exe, "wb").close()
+        spec = sd.windows_spec(root, opts)
+        self.assertEqual((spec["target"], spec["arguments"]), (exe, '--port 8090 --userdata "D:\\My Data"'))
+        self.assertEqual(sd.windows_spec(root, [])["arguments"], "")
+
     def test_desktop_entry_round_trip(self):
         tricky = ["/usr/bin/python3", "/home/al $x/Chart \"Desk\"/launch/launch.py", "--port", "8090",
                   "--userdata", "/data/100% `cool`\\dir", "plain"]
@@ -505,6 +515,29 @@ class ShortcutRoutes(unittest.TestCase):
 
 @unittest.skipUnless(WINDOWS, "Windows shortcuts")
 class WindowsShortcut(unittest.TestCase):
+    def setUp(self):
+        # as on a fresh clone; and no test may start a real ChartBook.exe, whose tray icon the user would see
+        self.real_exe, sd.windows_exe = sd.windows_exe, lambda root: None
+        self.addCleanup(setattr, sd, "windows_exe", self.real_exe)
+
+    def test_the_exe_is_the_target_when_built(self):
+        """An older shortcut (the script's) is replaced by one that starts ChartBook.exe, which runs once."""
+        root, d = scratch_dir(), scratch_dir()
+        exe = os.path.join(root, "ChartBook.exe")
+        open(exe, "wb").close()
+        s = sd.Shortcuts(root, test_dirs=True)
+        q = "target_dir=" + d
+        self.assertEqual(handle(s, "POST", q, b"{}", port=8086)[0], 200)
+        lnk = os.path.join(d, "Chartbook.lnk")
+        self.assertEqual(os.path.basename(read_lnk(lnk)["TargetPath"]).lower(), "wscript.exe")
+        sd.windows_exe = self.real_exe
+        st, out, _ = handle(s, "POST", q, b"{}", port=8086)
+        self.assertEqual((st, out["created"][0]["replaced"]), (200, True), out)
+        now = read_lnk(lnk)
+        self.assertEqual((now["TargetPath"].lower(), now["Arguments"]), (exe.lower(), ""))
+        self.assertEqual(handle(s, "GET", q)[1]["launcher"], exe)
+        self.assertEqual([r["path"] for r in handle(s, "DELETE", q)[1]["removed"]], [lnk], "still ours")
+
     def tearDown(self):
         for pid in list(STARTED):
             kill_tree(pid)

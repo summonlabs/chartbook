@@ -26,6 +26,10 @@ It is a fork of [ChartDesk](https://github.com/0xh0ll0w/ChartDesk) 2.1.0 by 0xh0
 
 You need [Python](https://www.python.org/downloads/) 3.9 or newer. There is nothing else to install.
 
+**Windows:** download the zip from [the latest release](https://github.com/summonlabs/chartbook/releases/latest), extract it, and double-click `ChartBook.exe`.
+
+**Any system:** get the code, then start it as the table shows.
+
 ```
 git clone https://github.com/summonlabs/chartbook
 ```
@@ -37,7 +41,7 @@ git clone https://github.com/summonlabs/chartbook
 | Linux | `sh start.sh` |
 | Any | `python start-server.py`, then open the address it prints |
 
-On Windows you can also build `ChartBook.exe`, a small launcher with a tray icon and a title bar in your theme's colours:
+`ChartBook.exe` is a small launcher with a tray icon and a title bar in your theme's colours. To build it from the code:
 
 ```
 powershell -NoProfile -File tools\build-exe.ps1
@@ -136,4 +140,4 @@ python tests/sec_test.py
 
 ChartBook is free software under the [GNU Affero General Public License, version 3](LICENSE.txt), as ChartDesk is. It comes with no warranty. See [THIRD-PARTY.txt](THIRD-PARTY.txt).
 
-See [CHANGELOG.md](CHANGELOG.md) for what changed in 2.2.1.
+See [CHANGELOG.md](CHANGELOG.md) for what changed in 2.2.2.

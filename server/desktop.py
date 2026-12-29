@@ -25,7 +25,8 @@
 #
 # What the shortcut runs (the hidden launcher from item 11, which starts the server when it is not
 # running and then opens the app in its own window, see launch/launch.py open_app()):
-#   Windows  Chartbook.lnk -> %SystemRoot%\System32\wscript.exe "<root>\launch\Chartbook.vbs"
+#   Windows  Chartbook.lnk -> <root>\ChartBook.exe when it is there (however often it is clicked, one
+#            window), else %SystemRoot%\System32\wscript.exe "<root>\launch\Chartbook.vbs"; both with
 #            [--port N] [--userdata DIR], icon <root>\icons\chartbook.ico, written and read back
 #            through the shell's IShellLinkW + IPersistFile interfaces (declared with Add-Type) in
 #            one PowerShell run (values passed in environment variables, never pasted into the
@@ -145,13 +146,20 @@ def wsh_quote(arg):
     return f'"{arg}"' if (not arg or " " in arg or "\t" in arg) else arg
 
 
+def windows_exe(root):
+    """<root>\\ChartBook.exe when it has been built (it is not in the repository), else None."""
+    exe = ntpath.join(root, "ChartBook.exe")
+    return exe if os.path.isfile(exe) else None
+
+
 def windows_spec(root, opts, system_root=None):
     """What Chartbook.lnk holds: TargetPath, Arguments, WorkingDirectory, IconLocation, Description."""
     sysroot = system_root or os.environ.get("SystemRoot") or os.environ.get("WINDIR") or r"C:\Windows"
     vbs = ntpath.join(root, "launch", "Chartbook.vbs")
     ico = ntpath.join(root, "icons", "chartbook.ico")
-    return {"target": ntpath.join(sysroot, "System32", "wscript.exe"),
-            "arguments": " ".join(wsh_quote(a) for a in [vbs, *opts]),
+    exe = windows_exe(root)
+    return {"target": exe or ntpath.join(sysroot, "System32", "wscript.exe"),
+            "arguments": " ".join(wsh_quote(a) for a in ([] if exe else [vbs]) + list(opts)),
             "workingDirectory": root,
             "icon": ico + ",0", "iconPath": ico, "iconIndex": 0,
             "description": DESCRIPTION}
@@ -773,7 +781,8 @@ class Shortcuts:
             cur = existing.get(p) if p else None
             info[w] = ({"path": p, "exists": bool(cur and cur.get("exists")), "ours": is_ours(self.kind, cur)}
                        if p else None)
-        launcher = os.path.join(self.root, "launch", "Chartbook.vbs" if self.kind == "windows" else "launch.py")
+        launcher = ((self.kind == "windows" and windows_exe(self.root))
+                    or os.path.join(self.root, "launch", "Chartbook.vbs" if self.kind == "windows" else "launch.py"))
         return {"platform": self.kind, "supported": supported, "desktop": info["desktop"],
                 "startMenu": info["startMenu"], "startMenuLabel": MENU_LABEL.get(self.kind),
                 "launcher": launcher, "options": self.options(port), "testDirs": bool(target_dir),
