@@ -53,13 +53,9 @@ static class ChartbookLauncher
         titleFile = Path.Combine(data, "title.txt");
         dataFile = Path.Combine(data, "userdata.json");
         extra = string.Join(" ", fwd.Select(Quote));
-        // in the tray already: that one opens the window (unless --attach explicitly replaces helper)
+        // running already, or just starting: that one shows its window (unless --attach explicitly replaces helper)
         openName = "Local\\Chartbook.open." + port + "." + data.ToLowerInvariant().Replace('\\', '/');
-        if (!attach)
-        {
-            EventWaitHandle there;
-            if (EventWaitHandle.TryOpenExisting(openName, out there)) { there.Set(); there.Dispose(); return 0; }
-        }
+        if (!First() && !attach) return 0;
 
         // the theme is known before any window is: its first frame has the right icon and title bar
         overlay = new TitleOverlay();
@@ -127,13 +123,27 @@ static class ChartbookLauncher
         return fwd;
     }
 
+    /// pythonw.exe on PATH, started without the two scripts between: on a busy PC Windows can take seconds over every
+    /// program of the chain. null: launch\\Chartbook.vbs looks on (the py launcher, the registry, the Store's Python).
+    static string PythonOnPath(string path)
+    {
+        foreach (string p in (path ?? "").Split(';'))
+        {
+            string d = Environment.ExpandEnvironmentVariables(p.Replace("\"", "").Trim());
+            if (d.Length == 0 || d.IndexOf("\\Microsoft\\WindowsApps", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            try { string f = Path.Combine(d, "pythonw.exe"); if (File.Exists(f)) return f; } catch (ArgumentException) { }
+        }
+        return null;
+    }
+
     /// Run the launcher (launch\\launch.py) with `options` before the arguments this exe was given.
     static bool Launcher(string options)
     {
+        string py = PythonOnPath(Environment.GetEnvironmentVariable("PATH")), rest = " " + options + (extra.Length > 0 ? " " + extra : "");
         var psi = new ProcessStartInfo
         {
-            FileName = Path.Combine(Environment.SystemDirectory, "wscript.exe"),
-            Arguments = "//nologo " + Quote(vbs) + " " + options + (extra.Length > 0 ? " " + extra : ""),
+            FileName = py ?? Path.Combine(Environment.SystemDirectory, "wscript.exe"),
+            Arguments = py != null ? Quote(Path.Combine(here, "launch", "launch.py")) + rest + " --gui" : "//nologo " + Quote(vbs) + rest,
             WorkingDirectory = here,
             UseShellExecute = false,
         };
@@ -154,7 +164,8 @@ static class ChartbookLauncher
         if (hook != null) Listen(IntPtr.Zero);
         saved = Place.Read(placeFile);
         if (saved == null || !saved.OnScreen()) saved = Place.Usual();      // a first start, or its monitor is gone
-        deadline = DateTime.UtcNow.AddSeconds(FindSeconds);
+        openedAt = DateTime.UtcNow;
+        deadline = openedAt.AddSeconds(FindSeconds);
         return Launcher("--close-with-app" + (saved != null ? " --window-placed" : ""));
     }
 
@@ -169,6 +180,27 @@ static class ChartbookLauncher
     static bool holdsIcon;
     static DateTime quitBy = DateTime.MinValue;         // Quit was chosen: the window has until then to close
     static EventWaitHandle asked;       // another ChartBook.exe started meanwhile asks for the window
+    static DateTime openedAt;
+    const int PatientSeconds = 30;      // a start may take this long; asked again after it, the window is opened anew
+
+    /// Whether this is the only ChartBook.exe of this port and data folder. Windows makes the event for one of several
+    /// started at once; the others ask that one for its window, and let it come to the front in their place.
+    static bool First()
+    {
+        bool made;
+        asked = new EventWaitHandle(false, EventResetMode.AutoReset, openName, out made);
+        if (made) return true;
+        AllowSetForegroundWindow(-1 /*ASFW_ANY*/);
+        asked.Set();
+        return false;
+    }
+    /// Another ChartBook.exe was started: its window to the front. One that is still on its way is waited for.
+    static void Asked()
+    {
+        if (quitBy > DateTime.UtcNow) return;
+        if (opening && DateTime.UtcNow < openedAt.AddSeconds(PatientSeconds)) return;
+        if (opening) OpenWindow(); else Reopen();
+    }
 
     static bool TrayWanted()
     {
@@ -228,7 +260,6 @@ static class ChartbookLauncher
         if (overlay != null) { overlay.HideOverlay(); overlay.Detach(); }
         hwnd = IntPtr.Zero; opening = false; looks = 0;
         if (!ShowTray()) { Application.Exit(); return; }        // another window's program has the icon, and stays
-        if (asked == null) asked = new EventWaitHandle(false, EventResetMode.AutoReset, openName);
         if (told) return;
         told = true;
         tray.ShowBalloonTip(4000, "ChartBook is still running", "Double-click this icon to open it again.", ToolTipIcon.None);
@@ -239,10 +270,6 @@ static class ChartbookLauncher
         if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) { OpenWindow(); return; }
         if (IsIconic(hwnd)) ShowWindow(hwnd, 9 /*SW_RESTORE*/);
         SetForegroundWindow(hwnd);
-    }
-    static void LeaveTray()
-    {
-        if (asked != null) { asked.Dispose(); asked = null; }
     }
 
     static HashSet<IntPtr> before;
@@ -345,7 +372,6 @@ static class ChartbookLauncher
         if (up && !shown)
         {
             shown = everShown = true; opening = false;
-            LeaveTray();
             if (saved != null) saved.Finish(h);
             SyncOverlay();
         }
@@ -353,10 +379,10 @@ static class ChartbookLauncher
 
     static void Tick()
     {
+        if (asked != null && asked.WaitOne(0)) { Asked(); return; }
         if (hwnd == IntPtr.Zero && !opening)
         {
             if (overlay != null) { overlay.HideOverlay(); overlay.RefreshPrefs(dataFile); }     // a browser tab can change the theme
-            if (asked != null && asked.WaitOne(0)) { Reopen(); return; }
             if (++looks % 25 == 0 && !ServerUp()) Application.Exit();       // stopped from a browser tab
             return;
         }
@@ -368,7 +394,6 @@ static class ChartbookLauncher
             Tag(hwnd, exe);
             overlay.Seed();
             shown = everShown = true; opening = false;
-            LeaveTray();
             if (saved != null) { saved.Move(hwnd); saved.Finish(hwnd); }
         }
         if (!IsWindow(hwnd))
@@ -1220,6 +1245,7 @@ static class ChartbookLauncher
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);

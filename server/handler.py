@@ -321,6 +321,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if body is None:
             return
         status, out, headers = self.app.handle_access(self.command, parts.path, body, self.headers)
+        if status == 200 and parts.path == access.TICKET_PATH:
+            self.server.window_expected()
         self.send_bytes(status, out, JSON_CT, {**no_store, **headers})
 
     do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = other_method
@@ -924,6 +926,18 @@ class ChartbookServer(http.server.ThreadingHTTPServer):
             if self._window_timer is not None:
                 self._window_timer.cancel()
             t = threading.Timer(self.window_grace_s, self._stop_when_no_window)
+            t.daemon = True
+            self._window_timer = t
+        t.start()
+
+    def window_expected(self):
+        """Local (close-with-app): the launcher is about to open a window. A stop already counting down starts again,
+        with time for a browser that is slow to start: the new window must not find its server gone."""
+        with self._open_lock:
+            if self._window_timer is None or self._windows or self.stopping:
+                return
+            self._window_timer.cancel()
+            t = threading.Timer(self.window_grace_s * 3, self._stop_when_no_window)
             t.daemon = True
             self._window_timer = t
         t.start()

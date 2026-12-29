@@ -3723,6 +3723,23 @@ class LiveWindowPresence(unittest.TestCase):
         self.say(port, "b2", "close")
         self.assertTrue(LiveShutdown.port_free_within(port, 3.0))
         self.assertTrue(httpd.stopping)
+
+    def test_a_window_on_its_way_keeps_the_server(self):
+        folder = scratch_dir()
+        httpd = start_app_server(ROOT, self.base, userdata=folder)
+        httpd.close_with_app, httpd.window_grace_s = True, 0.6
+        port = httpd.server_address[1]
+        self.say(port, "a", "open")
+        self.say(port, "a", "close")
+        time.sleep(0.3)
+        self.assertTrue(httpd.app.token)
+        r, _ = LiveShutdown.req(port, "POST", "/api/access/ticket",       # the launcher, about to open a window
+                                {"X-ChartDesk": "1", sacc.HEADER: httpd.app.token}, body=b"")
+        self.assertEqual(r.status, 200)
+        time.sleep(0.7)
+        self.assertFalse(httpd.stopping, "not after the first count")
+        self.assertTrue(LiveShutdown.port_free_within(port, 4.0), "no window came: it stops after all")
+
     def test_close_to_the_tray_keeps_the_server(self):
         folder = scratch_dir()
         with open(os.path.join(folder, "userdata.json"), "w", encoding="utf-8") as f:

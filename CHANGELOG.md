@@ -1,6 +1,6 @@
 # Chartbook changelog
 
-## 2.2.0 (Summon Labs' fork of ChartDesk 2.1.0)
+## 2.2.1 (Summon Labs' fork of ChartDesk 2.1.0)
 
 - Renamed, with its own logo and six themes: Ember Gold (the default), Bone & Ink, Midnight Blue, Amethyst Night, Lantern Green and Light.
 - Options Lab: builder, optimizer, flow and saved strategies, with American pricing.
@@ -14,6 +14,7 @@
 - On a phone the chart opens clear: the chevron beside the symbol hides or shows the prices and every indicator value in one tap, and a finger on a bar shows that bar's. Small MACD values keep their digits, and 1s and tick charts have no countdown.
 - Options Lab: the Builder's price marker stands between the strikes, where the price is, and the phone's header and outlooks no longer drop one button to a row of its own.
 - The timeframe bar's buttons and their order are yours to choose (Settings > Chart).
+- `ChartBook.exe` runs once: clicked again, also while it is still starting, it brings its window to the front. It starts Python directly, and a window reopened just after closing keeps its server.
 - `ChartBook.exe` shows its tray icon from the start, not only once its window is closed.
 - Opens on the last chart and prices at once.
 - Creating a desktop shortcut works again on a PC with a leftover LIB setting.

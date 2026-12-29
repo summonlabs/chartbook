@@ -1410,6 +1410,16 @@ static class Check
             Console.WriteLine(string.Join(" ", new[] { w - 1, w - 100, w - 200, w - 300 }.Select(x => overlay.GetMethod("ButtonAt", All).Invoke(null, new object[] { x, 5, w, h, 1.5 }).ToString())));
             o.Dispose();
         }
+        else if (a[0] == "python") Console.WriteLine(app.GetMethod("PythonOnPath", All).Invoke(null, new object[] { a[1] }) ?? "none");
+        else if (a[0] == "first")           // NAME: "first" (and holds it until its input ends) or "asked"
+        {
+            app.GetField("openName", All).SetValue(null, a[1]);
+            bool first = (bool)app.GetMethod("First", All).Invoke(null, null);
+            Console.WriteLine(first ? "first" : "asked");
+            if (!first) return 0;
+            Console.In.ReadToEnd();
+            Console.WriteLine(((System.Threading.EventWaitHandle)app.GetField("asked", All).GetValue(null)).WaitOne(0));
+        }
         else if (a[0] == "icon")            // FOLDER THEME...
         {
             foreach (string th in a.Skip(2))
@@ -1466,6 +1476,33 @@ class ChartbookExe(unittest.TestCase):
                          f"8090|{d}|True|--port=8090 --userdata={d}")
         self.assertEqual(self.check("args", "--port=x", "--open-tab", "--userdata"),
                          "8086|default|False|--port=x --open-tab --userdata")
+
+    def test_several_started_at_once_are_one(self):
+        """Clicked again and again while it starts: one goes on, and hears that it was asked for."""
+        name = "Local\\Chartbook.test." + os.path.basename(scratch_dir())
+        for others in (4, 0):           # the second time: once the first has ended, a new one starts
+            ps = [subprocess.Popen([self.exe, "first", name], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                  for _ in range(others + 1)]
+            try:
+                said = [p.stdout.readline().strip() for p in ps]
+                self.assertEqual(sorted(said), ["asked"] * others + ["first"])
+                self.assertEqual(ps[said.index("first")].communicate("", 20)[0].strip(), str(others > 0))
+            finally:
+                for p in ps:
+                    if p.poll() is None:
+                        p.kill()
+                    p.communicate()
+
+    def test_python_is_started_without_the_scripts(self):
+        d = scratch_dir()
+        for sub in ("empty", "Py 3", os.path.join("Microsoft", "WindowsApps")):
+            os.makedirs(os.path.join(d, sub))
+        py, store = os.path.join(d, "Py 3"), os.path.join(d, "Microsoft", "WindowsApps")
+        for folder in (py, store):
+            _touch(os.path.join(folder, "pythonw.exe"))
+        found = os.path.join(py, "pythonw.exe")
+        self.assertEqual(self.check("python", f'{d}\\empty;{store};;"{py}"'), found, "quoted, after the Store's stub")
+        self.assertEqual(self.check("python", f"{store};{d}\\empty;bad|<dir"), "none", "Chartbook.vbs looks on")
 
     def test_no_title_bar_in_full_screen(self):
         normal, full = ("130", "100", "102"), ("0", "0", "2")
