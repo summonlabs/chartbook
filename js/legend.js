@@ -125,6 +125,7 @@ const my = inst => inst.layer(LAYER, () => ({
   expanded: false,  // item 43: "+N more" opened (not saved)
   lastAt: -1,       // item 20: the bar the legend was last rendered for (-1: none on screen / the given bar)
   posEls: null,     // item 28: the position line's elements
+  inspect: false,   // the crosshair is on a bar (a phone's tidy legend shows its values meanwhile)
   crossSrc: null,   // the pane of the latest crosshair event
   crossFrame: null, // one frame's crosshair work (made with the record: crossWork)
 }));
@@ -271,9 +272,9 @@ function renderTitle(inst, nRows){
   putClass(title.tr, t.tr ? "tr" : "tr off"); put(title.tr, t.tr);
   // item 43: the chevron, while there are rows: pointing up = rows shown (click folds them)
   const folded = legendFolded(inst);
-  putClass(title.chev, nRows ? (folded ? "lg-btn lg-chev folded" : "lg-btn lg-chev") : "lg-btn lg-chev off");
+  putClass(title.chev, nRows || compactFold != null ? (folded ? "lg-btn lg-chev folded" : "lg-btn lg-chev") : "lg-btn lg-chev off");
   putAttr(title.chev, "aria-expanded", folded ? "false" : "true");
-  const tip = folded ? `Show the indicator values (${nRows})` : "Hide the indicator values";
+  const tip = compactFold != null ? (folded ? "Show prices and values" : "Hide prices and values") : folded ? `Show the indicator values (${nRows})` : "Hide the indicator values";
   putAttr(title.chev, "aria-label", tip); putTitle(title.chev, tip);
 }
 /** Item 43: the legend's rows folded or hidden. `n` = the rows shown at this bar (fix round 1: a
@@ -326,19 +327,19 @@ function renderAt(inst, i, bar){
   if(!L.ohlc) buildOhlc(inst);
   if(!L.labels || L.labels.sig !== sig || !labelsCurrent(inst, L.labels, layout)) buildLabels(inst, layout, sig);
   const ohlc = L.ohlc, labels = L.labels;
-  const hidden = m.indHidden || {};
+  const hidden = m.indHidden || {}, tidy = !!compactFold && !L.inspect, bare = tidy ? " tidy" : "";
   if(layout.panes.length || layout.rs){
     const mx = view.maximised(), fo = m.paneFolded || {};
     const maxes = [], folds = [];
     for(const p of labels.panes.values()){
-      putClass(p.box, "pane-label" + (hidden[p.key] ? " hid" : "") + (mx === p.key ? " max" : "") + (fo[p.key] ? " folded" : ""));
+      putClass(p.box, "pane-label" + (hidden[p.key] ? " hid" : "") + (mx === p.key ? " max" : "") + (fo[p.key] ? " folded" : "") + bare);
       paintEye(p.eye, p.name, !!hidden[p.key]);
       const x = instancesOf(m).find(n => n.id === p.key);       // the values the user left beside the name
       p.keys.forEach((k, i) => { const off = valueKeyOn(x, k) ? "" : " off"; putClass(p.vals[i], "num" + off); putClass(p.dots[i], "dot" + off); });
       maxes.push([p.max, p.key, p.name]); folds.push([p.fold, p.key, p.name]);
     }
     if(labels.rs){                                      // item 20
-      putClass(labels.rs.box, "pane-label" + (hidden.rs ? " hid" : "") + (mx === "rs" ? " max" : "") + (fo.rs ? " folded" : ""));
+      putClass(labels.rs.box, "pane-label" + (hidden.rs ? " hid" : "") + (mx === "rs" ? " max" : "") + (fo.rs ? " folded" : "") + bare);
       paintEye(labels.rs.eye, "Relative strength", !!hidden.rs);
       put(labels.rs.args, " " + rsArgsText(inst));
       maxes.push([labels.rs.max, "rs", "relative strength"]); folds.push([labels.rs.fold, "rs", "relative strength"]);
@@ -359,7 +360,7 @@ function renderAt(inst, i, bar){
                           i === 0 && bar ? view.factorAt(bar.time) : 1, b => barTimeText(b, m.timezone, undefined, m.interval, m.interval === "tick" ? offsetFnFor(m.meta) : null), i >= 0 ? view.drawnBar(i) : null);
   if(compareRows) compareRows(inst, i);                 // item 20: the compare rows at the same bar
   if(!r){ renderRowState(inst, rows.list.length); putClass(ohlc.box, "lg-line off"); return; }
-  putClass(ohlc.box, "lg-line");                       // item 43: the line's backing
+  putClass(ohlc.box, tidy ? "lg-line off" : "lg-line");                       // item 43: the line's backing
   const num = "num " + r.cls;
   put(ohlc.o, r.o); put(ohlc.h, r.h); put(ohlc.l, r.l); put(ohlc.c, r.c); put(ohlc.chg, r.chg);
   for(const k of ["o", "h", "l", "c", "chgCell"]) putClass(ohlc[k], num);
@@ -438,7 +439,8 @@ export function removeIndicator(inst, key){
 const removedListeners = new Set();
 export function onIndicatorRemoved(fn){ removedListeners.add(fn); return () => removedListeners.delete(fn); }
 /** The chevron: chart `inst`'s indicator rows folded away or shown (saved with the view). Item 46: on a phone
-    the chevron folds or shows them for this visit only (compactFold, the page's), not saved. */
+    the chevron folds or shows them for this visit only (compactFold, the page's), not saved, and with them the line of
+    prices and the values beside the panes' names: one tap clears the chart, a finger on a bar shows that bar's. */
 export function toggleLegendCollapsed(inst){
   if(compactFold != null){ compactFold = !compactFold; forEachChart(renderLast); return; }
   inst.model.legendCollapsed = !inst.model.legendCollapsed;
@@ -528,6 +530,7 @@ const crossWork = inst => frameCoalescer(p => {
   const time = p && p.time;
   const i = time != null ? view.indexOfTime(time) : -1, n = view.barCount();
   const at = i >= 0 ? i : n - 1;                       // off the bars: the last bar, as before
+  L.inspect = i >= 0;
   renderAt(inst, at, at >= 0 ? view.barAt(at) : undefined);
   if(wantsCross(inst)) requestRedraw(inst, p);             // item 37: once in the next frame, the preview at the crosshair (part 2: or the magnet's ring)
   renderEventTip(inst, p, L.crossSrc);

@@ -1538,6 +1538,7 @@ const SLOW_MS = 1000;
 export const streamTickStats = { count: 0, last: null, max: 0, sum: 0, bars: 0, opened: 0 };
 function slowFollow(inst){
   const L = my(inst), now = Date.now();
+  if(now < L.slowAt) L.slowAt = 0;                          // the PC's clock was set back: due now, not when it catches up
   if(now - L.slowAt < SLOW_MS){
     if(L.slowTimer == null) L.slowTimer = setTimeout(() => { L.slowTimer = null; slowFollow(inst); }, SLOW_MS - (now - L.slowAt));
     return;

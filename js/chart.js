@@ -278,6 +278,13 @@ export function paneInstances(list, interval, intraday){
 export function canvasInstances(list, interval, intraday){
   return (list || []).filter(x => kindOf(x.kind)?.place === "canvas" && shownOn(x, interval, intraday));
 }
+/** The decimals a pane needs to tell its values apart: `least`, or more while its largest value is small (a MACD of a
+    tick chart: -0.0042, not -0.00). `lists`: the point lists of its plots. */
+export function paneDecimals(lists, least = 2){
+  let top = 0;
+  for(const pts of lists) for(const p of pts || []){ const a = Math.abs(p.value); if(a > top && a < Infinity) top = a; }
+  return top > 0 ? Math.max(least, Math.min(8, 2 - Math.floor(Math.log10(top)))) : least;
+}
 const partOf = (out, part) => part ? (out ? out[part] : null) : out;
 /** Local: does point list `pts` (in time order) hold a value at time `t`? */
 export function valueAt(pts, t){
@@ -2636,6 +2643,10 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
       // item 36 part 2: a value in the symbol's decimals (ATR), told again when the decimals change
       if(pl.fmt === "price" && p.fmtPrec !== prec){ p.series[pl.part].applyOptions({ priceFormat: priceFmt(prec) }); readTicks(p, p.series[pl.part]); p.fmtPrec = prec; }
     }
+    // the axis and the legend write a pane's own values in the same decimals, enough for small ones
+    const own = p.plots.filter(pl => !pl.fmt), dec = paneDecimals(own.map(pl => partOf(out, pl.part)), Math.max(2, ...own.map(pl => pl.dec ?? 0)));
+    if(own.length && dec !== (p.dec ?? 2)) for(const pl of own){ p.series[pl.part].applyOptions({ priceFormat: priceFmt(dec) }); readTicks(p, p.series[pl.part]); }
+    p.dec = dec;
     syncLabels(p, out, cs);
     p.shade?.update();
   }
@@ -3091,7 +3102,11 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     }
     // item 36 part 2: what the indicators draw themselves (bands, Ichimoku's spans past the last bar, a pane's shaded
     // levels) follows the new values at the next paint
-    if(!full){ for(const key of overlayOrder) overlays[key].prim?.update(); for(const key of paneOrder) panes[key]?.shade?.update(); }
+    // and a split plot's axis label follows the side the last bar is on now (the Vix Fix's lime or gray)
+    if(!full){
+      for(const key of overlayOrder){ overlays[key].prim?.update(); syncLabels(overlays[key], indCache[key], bars); }
+      for(const key of paneOrder){ const p = panes[key]; p?.shade?.update(); if(p?.kind === "ind") syncLabels(p, indCache[key], bars); }
+    }
     // local: the touched bars in the colour their indicator gives them now (the main series took them before it ran)
     if(!full && tints.length){ const t1 = palette(), look = lookDrawn(); for(let i = Math.max(0, tail0); i < bars.length; i++) mainSeries.update(pointAt(i, t1, look), true); }
     // item 51: mergeLive only replaces the last bar or appends, so the map now covers every bar; if
@@ -4324,7 +4339,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
         const s0 = k.slots.some(s => s.id === "main") ? "main" : vals[0]?.slot || k.slots[0]?.id;
         return { kind: inst.kind, name: instName(inst), short: k.short, args: argsText(inst), band: !!k.band, pane: k.place === "pane", canvas: k.place === "canvas",
                  tone: slotTone(inst, s0), color: pickedColor(inst, s0),
-                 values: vals.map(p => ({ part: p.part, key: labelKey(p), tone: slotTone(inst, p.slot), color: pickedColor(inst, p.slot), dec: p.dec ?? null,
+                 values: vals.map(p => ({ part: p.part, key: labelKey(p), tone: slotTone(inst, p.slot), color: pickedColor(inst, p.slot), dec: p.dec == null ? null : Math.max(p.dec, panes[inst.id]?.dec ?? 0),
                                           ...(p.fmt ? { fmt: p.fmt } : {}), ...(p.label ? { label: p.label } : {}) })) }; };
       for(const key of overlayOrder) items[key] = fact(overlays[key].inst);
       for(const key of canvasOrder) items[key] = fact(canvasInsts[key]);

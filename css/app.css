@@ -2216,6 +2216,8 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
   /* a pane label's name without its parameters ("MACD", not "MACD 12 26 9"): with 40 px buttons
      the values and controls need the width (fix round 1) */
   .pane-label .pl-args{display:none}
+  /* the chevron's tidy chart: a pane's name alone, its values on a tap (its axis tags carry them) */
+  .pane-label.tidy:not(.acts-open) :is(b, .dot){display:none}
   /* final audit A5: five 40 px controls (eye, gear, fold, maximise, ✕) left MACD's name as "MA…" at 375 px: a label
      with a gear shows its "more" here, a menu of its settings and its fold (js/legend.js paneMore), and those two give way */
   .pane-label .lg-acts.has-more > .lg-btn[data-act="plmore"]{display:inline-flex}

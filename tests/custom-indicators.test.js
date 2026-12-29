@@ -321,6 +321,15 @@ export default function(t){
     a.ok(labels.length > 0, "some divergences in view (" + labels.length + ")");
     v.dispose();
   });
+  t.test("the Vix Fix's axis label follows the last bar as live trades turn it lime or gray", a => {
+    const cs = walk(300), { v, chart, raf } = view([inst("w1", "cmwvf")], cs), last = cs.at(-1);
+    const tag = () => { raf.flush(); const on = chart.series.filter(s => s.kind === "Histogram" && s.options.priceScaleId !== "vol" && s.options.lastValueVisible); return on.map(s => s.data.at(-1).value > 0 ? s.data.at(-1).value.toFixed(6) : "old"); };
+    const top = Math.max(...cs.slice(-22).map(c => c.close)), live = low => { Object.assign(last, { low }); v.tickBars([last]); return ((top - low) / top * 100).toFixed(6); };
+    const deep = live(top * 0.5); a.eq(tag().join(), deep, "a deep low: the lime bar's label alone");
+    const calm = live(top * 0.9999); a.eq(tag().join(), calm, "a calm one: the gray bar's");
+    const again = live(top * 0.4); a.eq(tag().join(), again, "and back");
+    v.dispose();
+  });
   t.test("local: 1m and 30m are interval buttons; Alt+R's resetView: default bar width at the latest bar, every pane's price scale auto-fit", a => {
     a.eq(IV_MAIN.join(), "1m,5m,15m,30m,60m,1d,1wk,1mo");
     const { v, chart, raf } = view([inst("c1", "acvd"), inst("w1", "cmwvf")], walk(300));

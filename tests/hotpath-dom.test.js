@@ -893,6 +893,18 @@ export default function(t){
         w = env.dom.writes; L.renderLegend(pc(), last); a.eq(env.dom.writes - w, 0, "folded, same bar: no DOM write");
         click(chev); a.eq(state.legendCollapsed, false); a.eq(env.$("#indLegend").className, "");
 
+        // a phone: the chevron clears the prices, the rows and the panes' values in one tap, and brings them back
+        L.setLegendCompact(true);
+        const ohlc = env.$("#ohlc") || env.$("#legendOHLC");
+        a.eq(ohlc.className, "lg-line off", "no line of prices over the chart"); a.eq(env.$("#indLegend").className, "collapsed");
+        a.eq(env.$("#rsiLabel").className, "pane-label tidy", "a pane's name alone");
+        w = env.dom.writes; L.renderLegend(pc(), last); a.eq(env.dom.writes - w, 0, "tidy, same bar: no DOM write");
+        click(chev);
+        a.eq(ohlc.className, "lg-line"); a.eq(env.$("#indLegend").className, ""); a.eq(env.$("#rsiLabel").className, "pane-label");
+        click(chev); a.eq(ohlc.className, "lg-line off");
+        L.setLegendCompact(false);
+        a.eq(ohlc.className, "lg-line", "a wide window: as saved"); a.eq(env.$("#rsiLabel").className, "pane-label");
+
         // maximise the RSI pane from its label, then restore
         const max = env.$("#rsiLabel").querySelectorAll(".lg-btn").find(b => b.dataset.act === "max");
         click(max);

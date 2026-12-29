@@ -1371,7 +1371,7 @@ export default function(t){
               "on MACD's first line (the one 4.2.0 put its crosshair on)");
     const close = m.candles[150].close, rsi = v.values("rsi")[150], macd = v.values("macd").line[150];
     c.hover(150, 10, 1);                                                  // the pointer on RSI's pane, bar 150
-    assert.eq(shown(), `${close.toFixed(2)} | - | ${macd.toFixed(2)}`, "the close in the main pane, MACD's line in its pane, none in the pointer's (the library's own)");
+    assert.eq(shown(), `${close.toFixed(2)} | - | ${macd.toFixed(3)}`, "the close in the main pane, MACD's line in its pane, none in the pointer's (the library's own)");
     const [sm, , sd] = specs(), look = crossLook(c.options);
     assert.eq(sm.y, close, "at the close's y on the main series' scale"); assert.eq(sd.y, macd, "at MACD's y on its line's scale");
     assert.eq(JSON.stringify({ ...sm, y: 0, v: 0, tick: false, text: "" }), JSON.stringify({ ...look, y: 0, v: 0, tick: false, text: "" }), "the chart's crosshair look");
@@ -1380,7 +1380,7 @@ export default function(t){
     c.hover(150, 10, 2);
     assert.eq(shown(), `${close.toFixed(2)} | ${rsi.toFixed(2)} | -`, "the pointer on MACD's pane: RSI's now");
     c.hover(150, 10, 0);
-    assert.eq(shown(), `- | ${rsi.toFixed(2)} | ${macd.toFixed(2)}`, "on the main pane: both sub-panes");
+    assert.eq(shown(), `- | ${rsi.toFixed(2)} | ${macd.toFixed(3)}`, "on the main pane: both sub-panes");
     // a warm-up bar: no value, no line (4.2.0 put that pane's horizontal line above it, out of sight)
     c.hover(5, 10, 0);
     assert.eq(shown(), "- | - | -", "bar 5: RSI and MACD still warming up");
@@ -1391,7 +1391,7 @@ export default function(t){
     assert.eq(shown(), "- | - | -", "the pointer gone: nothing");
     // a data change under way holds the crosshair's events; the one handed on after it moves the mirrors as one outside it
     c.hover(150, 10, 1); v.refreshIndicators(); raf.flush();
-    assert.eq(shown(), `${close.toFixed(2)} | - | ${macd.toFixed(2)}`, "after a change: the same");
+    assert.eq(shown(), `${close.toFixed(2)} | - | ${macd.toFixed(3)}`, "after a change: the same");
     // new bars under the resting pointer (the same pixel, another bar there now): the event the change held moves them
     const orig = m.candles, later = orig.map((b, i) => ({ ...b, time: new Date(Date.UTC(2025, 0, 11 + i)).toISOString().slice(0, 10), close: b.close + 1000 }));
     m.candles = later; v.setData({ prec: 2, range: null, resetScale: false }); raf.flush();
@@ -1407,7 +1407,7 @@ export default function(t){
     // the layout's crosshair sync crosses the main pane: the sub-panes at their values (4.2.0: cells.js mirrored it)
     c.hover(null);
     assert.ok(v.crossTo(m.candles[150].time));
-    assert.eq(shown(), `- | ${rsi.toFixed(2)} | ${macd.toFixed(2)}`, "the sync: the sub-panes at the bar's values");
+    assert.eq(shown(), `- | ${rsi.toFixed(2)} | ${macd.toFixed(3)}`, "the sync: the sub-panes at the bar's values");
     v.clearCrosshairs(); assert.eq(shown(), "- | - | -", "taken down: nothing");
     v.crossTo(m.candles[150].time); c.userRange({ from: 100, to: 140 });
     assert.eq(v.crossTo(m.candles[150].time), false); assert.eq(shown(), "- | - | -", "a bar outside the window: cleared, nothing");

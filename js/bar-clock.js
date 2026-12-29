@@ -10,7 +10,7 @@
      from local midnight to the next (a coin: UTC; FX: London). FX's last bar of the week ends with
      Friday's close in New York. Futures trade from 18:00 to 17:00 New York: no bar runs over that
      hour's break (its daily bar closes at 17:00), and nothing is forming during it.
-   - W and M bars, a closed market, a session nothing is known about: null (no countdown).
+   - 1s and tick bars, W and M bars, a closed market, a session nothing is known about: null (no countdown).
    `now` is the moment the bars have come to (scale.js barsNow): the data source's clock, less the feed's
    delay (feedDelay): a bar of a feed ten minutes late opens on the chart ten minutes late. Fix round 2:
    how late that is, the trades seen tell (noteTrade). After the close (by the clock itself: `real`) a chart
@@ -33,7 +33,7 @@ const utcOf = (loc, tz, off) => loc - offAt(loc - off, tz, off);
     trades that tell the feed's delay was seen (null: none). */
 export function barCloseAt({ interval, ext = false, session, meta = null, now, real = now, since = null }){
   const daily = interval === "1d", step = IV_SECONDS[interval];
-  if(!session || !fin(now) || (!daily && !step)) return null;
+  if(!session || !fin(now) || (!daily && !(step >= 60))) return null;      // a second's bar, a trade: nothing to count
   const st = session.state;
   if(session.kind === "exchange"){
     const { from, until } = session, extBars = !daily && ext && meta?.hasPrePostMarketData !== false;

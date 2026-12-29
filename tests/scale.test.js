@@ -11,7 +11,7 @@ import { classifySession, createSessionBook } from "../js/market.js";
 import { parseCandles, liveRowStart, mergeLive, sameLiveTick, liveTrade } from "../js/candles.js";
 import { CHART_TYPES, defaultDoc, normalizeDoc, stateFromDoc, writeStateToDoc } from "../js/userdata.js";
 import { normPrefs, normLook } from "../js/prefs.js";
-import { createChartView, createAxisPrimitive, mainSeriesSpec, pointFor, drawnType, lastPriceColor, refLineOptions } from "../js/chart.js";
+import { createChartView, createAxisPrimitive, paneDecimals, mainSeriesSpec, pointFor, drawnType, lastPriceColor, refLineOptions } from "../js/chart.js";
 import { legendReadout, legendLayout } from "../js/legend-model.js";
 import { parseColor } from "../js/color.js";
 import { fakeLwc, frames, bars, model, watermarkOf } from "./chart.test.js";
@@ -131,6 +131,15 @@ export default function(t){
     a.eq([null, 1, 4, 6, 8, 40].map(markerRadius).join(), "3,1.5,1.5,2.5,3.25,4");
   });
 
+  t.test("1s and tick bars have no countdown; a pane of small values gets the decimals that tell them apart", a => {
+    const coin = { state: "regular", kind: "crypto" }, now = UTC(2026, 12, 28, 21, 58, 2) + 325;
+    for(const interval of ["1s", "tick"]) a.eq(barCloseAt({ interval, session: coin, now }), null, interval);
+    a.ok(barCloseAt({ interval: "1m", session: coin, now }) > now, "1m still counts down");
+    const L = (...v) => v.map((value, time) => ({ time, value }));
+    a.eq(paneDecimals([L(-0.052, -0.0004), L(0.061)], 3), 4, "a tick chart's MACD");
+    a.eq(paneDecimals([L(2.31, -0.004)], 3), 3, "a stock's MACD"); a.eq(paneDecimals([L(49.26), L(46.56)]), 2, "RSI");
+    a.eq(paneDecimals([L(0.04, 0.4)]), 3); a.eq(paneDecimals([[{ time: 1 }], null]), 2, "no value yet"); a.eq(paneDecimals([L(1e-12)]), 8, "eight at most");
+  });
   t.test("item 38 countdown, stocks: each interval from its part of the day, 60m bars from the open with a half one at the close, the pre-market and after hours only with extended hours, a daily bar to the bell", a => {
     const at = (h, m, s = 0) => UTC(2026, 11, 24, h + 5, m, s);             // New York clock
     a.eq(left(NY, "5m", at(10, 2, 30)), 150); a.eq(left(NY, "1m", at(10, 2, 30)), 30); a.eq(left(NY, "15m", at(9, 30)), 900, "the bell: a whole bar"); a.eq(left(NY, "30m", at(15, 59, 59)), 1);
