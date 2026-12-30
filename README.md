@@ -140,4 +140,4 @@ python tests/sec_test.py
 
 ChartBook is free software under the [GNU Affero General Public License, version 3](LICENSE.txt), as ChartDesk is. It comes with no warranty. See [THIRD-PARTY.txt](THIRD-PARTY.txt).
 
-See [CHANGELOG.md](CHANGELOG.md) for what changed in 2.2.4.
+See [CHANGELOG.md](CHANGELOG.md) for what changed in 2.3.0.

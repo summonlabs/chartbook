@@ -92,6 +92,7 @@
 import { INTERVALS, IV_MAIN, IV_DEFAULT_RANGE, RANGES, normIvBar } from "./state.js";
 import { canShow } from "./history-model.js";          // item 18
 import { STRIP_DEFAULT, normStripSymbols, normMoversList, sameList } from "./markets-model.js";
+import { displaySymbol } from "./tv-symbols.js";
 import { RISK_MODES, ATR_MULT_MAX, posNum } from "./risk-model.js";
 import { CANDLE_BASES } from "./chart-types.js";      // item 38
 import { LINE_PREFS } from "./price-lines.js";
@@ -300,7 +301,8 @@ export function gridLines(mode){
 /** The watermark text for a mode ("" = none): "AAPL" or "AAPL · 5m". */
 export function watermarkText(mode, symbol, intervalLabel){
   if(mode === "off" || !symbol) return "";
-  return mode === "symbol-interval" && intervalLabel ? `${symbol} · ${intervalLabel}` : String(symbol);
+  const s = displaySymbol(symbol);
+  return mode === "symbol-interval" && intervalLabel ? `${s} · ${intervalLabel}` : s;
 }
 /** The main price scale's margins as the library takes them (fractions of the pane height). The
     two together keep at least 20% of the pane for the bars. */

@@ -3,6 +3,7 @@
 import { SYMBOL_RE, parseFred } from "./userdata.js";
 import { parseRatio } from "./compare-model.js";
 import { fredTitle } from "./fred-model.js";
+import { displaySymbol } from "./tv-symbols.js";
 
 export function localSymbols(text, watch, names, entries = [], limit = 30){
   const key = String(text).trim().toUpperCase();
@@ -18,12 +19,15 @@ export function localSymbols(text, watch, names, entries = [], limit = 30){
       return;
     }
     const shortname = (fred ? fredTitle(fred.id) : names?.(symbol)) || "";
-    all.set(symbol,{symbol, shortname, watched, saved:!watched});
+    const disp = displaySymbol(symbol).toUpperCase();
+    all.set(symbol,{symbol, disp, shortname, watched, saved:!watched});
   }
   for(const sym of watch || []) include(sym,true);
   for(const entry of entries || []) include(entry.sym,false);
-  const rank = r => !key ? 0 : r.symbol === key ? 0 : r.symbol.startsWith(key) ? 1 :
-    r.symbol.includes(key) ? 2 : r.shortname.toUpperCase().includes(key) ? 3 : 4;
+  const rank = r => !key ? 0 : (r.symbol === key || r.disp === key) ? 0
+    : (r.symbol.startsWith(key) || r.disp.startsWith(key)) ? 1
+    : (r.symbol.includes(key) || r.disp.includes(key)) ? 2
+    : r.shortname.toUpperCase().includes(key) ? 3 : 4;
   return [...all.values()].filter(r=>rank(r)<4).sort((a,b)=>rank(a)-rank(b))
     .slice(0,limit).map(r=>({
       symbol:r.symbol, shortname:r.shortname, local:true,

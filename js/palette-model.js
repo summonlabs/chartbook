@@ -19,6 +19,7 @@
    own (a ticker's letters that a command's name starts with, "zoom"). */
 import { fuzzyScore, STRONG } from "./fuzzy.js";
 import { typedCode } from "./shortcuts-model.js";
+import { resolveFutureInput } from "./tv-symbols.js";
 
 export const MAX_COMMANDS = 30, MAX_WEAK = 6, MAX_SYMBOLS = 10, BY_NAME = 70;
 const rowOf = (item, more) => ({ id: "c:" + item.id, item, ...more });
@@ -38,7 +39,10 @@ export function calls(q, item){
     (^VIX), a future (GC=F) or a currency (JPY=X)? */
 export function names(q, symbol){
   const t = norm(q), s = norm(symbol);
-  return !!t && (s === t || /^\^?([a-z]+?)(?:\d*-usd|=[fx])?$/.exec(s)?.[1] === t);
+  if(!t) return false;
+  if(s === t || /^\^?([a-z]+?)(?:\d*-usd|=[fx])?$/.exec(s)?.[1] === t) return true;
+  const fut = resolveFutureInput(q);
+  return !!fut && norm(fut) === s;
 }
 /** Does the text start a word of the command's group or keywords? (Else a related one has it inside a word.) */
 const startsKeyword = (q, item) => norm(`${item.group} ${item.keywords || ""}`).split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(norm(q)));

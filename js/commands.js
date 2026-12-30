@@ -26,7 +26,7 @@ import { scaleModeNow, setScaleMode, setScaleInvert, setScaleLock, SCALE_MODES }
 import { saveChartImage, copyChartImage } from "./screenshot.js";
 import { exportCsv, copyTsv } from "./export.js";                       // item 27
 import { openExplorer } from "./explorer.js";
-import { stepWatchSymbol, watchReadOnly, addToWatch, isWatchMember } from "./watchlist.js";
+import { stepWatchSymbol, watchReadOnly, addToWatch, isWatchMember, newSection } from "./watchlist.js";
 import { selectList, openListMenu as openWatchlistMenu, addToList } from "./watchlists.js";
 import { openResearch } from "./research.js";
 import { openPlanning } from "./planning.js";
@@ -352,6 +352,7 @@ function registerPalette(){
   C("tx.new", "Portfolio", "Add a transaction", () => openTxDialog(), { keywords: "buy sell portfolio" });
   C("privacy", "Portfolio", "Hide personal data on the chart", () => setPref("privacy", !pref("privacy")), { checked: () => pref("privacy"), keywords: "eye privacy" });
   C("wl.lists", "Watchlist", "Change the watchlist", () => { showTab({ id: "watch", label: "" }); openWatchlistMenu(); }, { keys: ["Shift+W"], keywords: "switch list" });
+  C("wl.newSection", "Watchlist", "New watchlist section", () => { showTab({ id: "watch", label: "" }); newSection(); }, { when: () => !watchReadOnly(), keywords: "add section group header rename" });
   C("wl.table", "View", "Watchlist screener · table and heatmap", toggleWatchTable, { checked: isWatchTableOpen });
   C("strip", "View", "Market strip", () => setPref("stripOn", !pref("stripOn")), { checked: () => pref("stripOn") });
   C("refresh", "Data", "Refresh now", refreshNow, { keywords: "update fetch reload" });

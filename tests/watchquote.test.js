@@ -300,7 +300,7 @@ export default function(t){
     a.eq(tipQuote(d, { ...held, at: now - QUOTE_RECENT_MS }, now), null, "old, beside a spark price: none");
     a.eq(tipQuote({ src: "quote" }, { ...held, at: now - QUOTE_RECENT_MS }, now), held.q, "beside its own price: kept");
     a.eq(tipQuote(d, null, now), null);
-    a.eq(rowTip("GC=F", { name: "Gold", src: "spark", delay: 10 }, null), "GC=F · Gold\nDelayed 10 min\nPrice: last 5-minute close (quotes unavailable)",
+    a.eq(rowTip("GC=F", { name: "Gold", src: "spark", delay: 10 }, null), "GC1! · Gold\nDelayed 10 min\nPrice: last 5-minute close (quotes unavailable)",
          "the row's clock is explained without a quote");
   });
 

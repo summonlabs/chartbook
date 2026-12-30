@@ -20,6 +20,7 @@ import { periodReturn, adjustedCloses, trendState, withLivePrice } from "./metri
 import { tzOffsetAt, dateStr } from "./time.js";
 import { fmtPrice, fmtPct, fmtNum, fmtBig, fmtDay, DASH } from "./format.js";
 import { sortSymbols, seedKind } from "./watchlists-model.js";
+import { displaySymbol } from "./tv-symbols.js";
 
 const fin = v => typeof v === "number" && Number.isFinite(v);
 const sgn = v => !fin(v) ? "" : Number(Math.abs(v * 100).toFixed(2)) === 0 ? "" : v > 0 ? "up" : "down";
@@ -103,7 +104,7 @@ export function tableRow({ sym, row = null, quote = null, meta = null, summary =
   const pe = fin(f.pe) && f.pe > 0 && (f.kind === "equity" || fund) ? f.pe : null;
   const earn = f.kind === "equity" && f.earn ? f.earn : null;
   const cells = {
-    sym: cell(sym, sym),
+    sym: cell(displaySymbol(sym), displaySymbol(sym)),
     price: cell(fin(price) ? price : null, fmtPrice(price, prec)),
     day: cell(dayChg, fin(dayChg) ? fmtPct(dayChg, { sign: true, ratio: false }) : DASH, sgn(fin(dayChg) ? dayChg / 100 : null)),
     w1: pctCell(ret("1w")), m1: pctCell(ret("1m")), ytd: pctCell(ret("ytd")), y1: pctCell(ret("1y")),
@@ -227,8 +228,9 @@ export function tileLabel(w, h, sym, chg){
 export function heatTile(row, period){
   const pct = tileChange(row, period), h = heatFor(pct, period);
   const label = HEAT_PERIODS.find(p => p.id === period)?.label || period;
+  const disp = displaySymbol(row.sym);
   const chg = fin(pct) ? fmtPct(pct, { sign: true, ratio: false }) : DASH;
   const words = !fin(pct) ? "no figure yet" : h.dir === "flat" ? "unchanged" : `${pct > 0 ? "up" : "down"} ${fmtPct(Math.abs(pct), { ratio: false })}`;
-  return { sym: row.sym, chg, dir: h.dir, level: h.level, aria: `${row.sym}${row.name ? " (" + row.name + ")" : ""}, ${label} ${words}`,
-           tip: `${row.sym}${row.name ? " · " + row.name : ""}\n${label} ${chg}` };
+  return { sym: row.sym, chg, dir: h.dir, level: h.level, aria: `${disp}${row.name ? " (" + row.name + ")" : ""}, ${label} ${words}`,
+           tip: `${disp}${row.name ? " · " + row.name : ""}\n${label} ${chg}` };
 }

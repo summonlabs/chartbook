@@ -36,6 +36,7 @@ import { showChartView } from "./layout.js";
 import { sidebarMode, setSidebarOpen } from "./sidebar.js";
 import { announceSoon } from "./announce.js";
 import { initBreadth, mountScreen } from "./screener.js";
+import { displaySymbol } from "./tv-symbols.js";
 
 const K = s => String(s ?? "").toUpperCase();
 const ID = "wltable";
@@ -249,7 +250,8 @@ function paintTable(p){
         let td;
         if(c.id === "sym"){
           td = el("th", "wt-symc"); td.setAttribute("scope", "row");
-          const b = el("button", "wt-open", sym); b.type = "button"; b.dataset.open = sym; setTip(b, `Open ${sym}'s chart`);
+          const disp = displaySymbol(sym);
+          const b = el("button", "wt-open", disp); b.type = "button"; b.dataset.open = sym; setTip(b, `Open ${disp}'s chart`);
           const n = el("span", "wt-name");
           td.append(b, n); td._name = n;
         } else td = el("td", "num");
@@ -310,7 +312,7 @@ function paintHeat(p){
     let t = tiles.get(sym);
     if(!t){
       const b = el("button", "wt-tile"); b.type = "button"; b.dataset.open = sym;
-      const s = el("span", "wt-ts", sym), c = el("span", "wt-tc num");
+      const s = el("span", "wt-ts", displaySymbol(sym)), c = el("span", "wt-tc num");
       b.append(s, c); box.append(b);
       t = { el: b, c, shown: {} }; tiles.set(sym, t);
     }

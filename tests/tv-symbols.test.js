@@ -3,7 +3,8 @@
    pin each kind, the fallback (a symbol no rule knows is written in Yahoo's spelling, unchanged), the reverse map
    (with and without the EXCHANGE: prefix, TradingView's other sources), that a Yahoo spelling is never changed by the
    reverse map, idempotence both ways, and the round trip. Fixed data, no clock, no network. */
-import { toTradingView, tvSymbol, fromTradingView, isTradingViewSpelling, TV_NAMES, TV_SUFFIX } from "../js/tv-symbols.js";
+import { toTradingView, tvSymbol, fromTradingView, isTradingViewSpelling, displaySymbol, resolveFutureInput,
+         searchFutures, mergeFutureResults, futureSearchItem, FUTURES_CATALOG, TV_NAMES, TV_SUFFIX } from "../js/tv-symbols.js";
 import { DEFAULT_WATCH } from "../js/state.js";
 import { STRIP_DEFAULT, SHORT_NAMES } from "../js/markets-model.js";
 
@@ -18,9 +19,7 @@ const KINDS = {
                          "^VIX": "CBOE:VIX", "^TNX": "TVC:TNX", "^TYX": "TVC:TYX", "^FVX": "TVC:US05Y", "^IRX": "TVC:US03MY",
                          "DX-Y.NYB": "TVC:DXY", "^FTSE": "TVC:UKX", "^GDAXI": "XETR:DAX", "^FCHI": "EURONEXT:PX1",
                          "^STOXX50E": "TVC:SX5E", "^N225": "TVC:NI225", "^HSI": "TVC:HSI" },
-  "futures": { "CL=F": "NYMEX:CL1!", "GC=F": "COMEX:GC1!", "SI=F": "COMEX:SI1!", "HG=F": "COMEX:HG1!", "NG=F": "NYMEX:NG1!",
-               "ES=F": "CME_MINI:ES1!", "NQ=F": "CME_MINI:NQ1!", "YM=F": "CBOT_MINI:YM1!", "RTY=F": "CME_MINI:RTY1!",
-               "ZB=F": "CBOT:ZB1!", "ZN=F": "CBOT:ZN1!", "BZ=F": "NYMEX:BZ1!" },
+  "futures": Object.fromEntries(FUTURES_CATALOG.map(f => [f.yahoo, f.tv])),
   "FX": { "EURUSD=X": "FX_IDC:EURUSD", "GBPUSD=X": "FX_IDC:GBPUSD", "EURJPY=X": "FX_IDC:EURJPY", "JPY=X": "FX_IDC:USDJPY",
           "CAD=X": "FX_IDC:USDCAD" },
   "crypto": { "BTC-USD": "CRYPTO:BTCUSD", "ETH-USD": "CRYPTO:ETHUSD", "SOL-USD": "CRYPTO:SOLUSD", "DOGE-USD": "CRYPTO:DOGEUSD",
@@ -33,7 +32,7 @@ const KINDS = {
 };
 const ALL = Object.assign({}, ...Object.values(KINDS));
 /** Symbols no rule knows: written in Yahoo's spelling. */
-const UNKNOWN = ["^SOX", "^NYA", "ZC=F", "6E=F", "UNI7083-USD", "BTC-EUR", "BAC-PB", "XYZ.XX", "BMW.F", "AAPL/SPY"];
+const UNKNOWN = ["^SOX", "^NYA", "ZZZ=F", "UNI7083-USD", "BTC-EUR", "BAC-PB", "XYZ.XX", "BMW.F", "AAPL/SPY"];
 /** The two that cannot come back exactly (the prefix does not say which). */
 const NOT_EXACT = { "ASML.AS": "ASML.PA", "USDJPY=X": "JPY=X" };
 
@@ -49,7 +48,7 @@ export default function(t){
          "SPY,QQQ,DIA,IWM,AAPL,MSFT,NVDA,AMZN,GOOGL,META,TSLA,CRYPTO:BTCUSD,CRYPTO:ETHUSD,COMEX:GC1!,NYMEX:CL1!,TVC:TNX,FX_IDC:EURUSD",
          "the default watchlist");
     // the table's own entries are exactly the verified indices and futures, and every suffix's exchange is one of them
-    a.eq(Object.keys(TV_NAMES).length, 29, "17 indices and rates, 12 futures");
+    a.eq(Object.keys(TV_NAMES).length, 17 + FUTURES_CATALOG.length, `17 indices and rates, ${FUTURES_CATALOG.length} futures`);
     for(const [y, tv] of Object.entries(TV_NAMES)) a.eq(ALL[y], tv, `TV_NAMES ${y} is a verified spelling`);
     a.eq(Object.keys(TV_SUFFIX).sort().join(), "AS,AX,DE,HK,KS,L,MC,MI,NS,OL,PA,ST,SW,T,TO,TW,V");
     // lower case and spaces as a list might hold them: the same
@@ -120,5 +119,42 @@ export default function(t){
     for(const [y, tv] of [["BP.L", "LSE:BP."], ["X.L", "LSE:X."], ["VOD.L", "LSE:VOD"], ["BT-A.L", "LSE:BT.A"], ["0R2V.L", "LSE:0R2V"]]){
       a.eq(tvSymbol(y), tv, y); a.eq(fromTradingView(tv), y, `${tv} -> ${y}`);
     }
+  });
+
+  t.test("2.3.0: continuous futures catalog, displaySymbol, resolveFutureInput, searchFutures, mergeFutureResults", a => {
+    a.ok(FUTURES_CATALOG.length >= 70, "full live-verified futures catalog");
+    const yahooSet = new Set(FUTURES_CATALOG.map(f => f.yahoo));
+    a.eq(yahooSet.size, FUTURES_CATALOG.length, "no duplicate Yahoo symbols");
+    for(const sym of ["ES=F", "NQ=F", "YM=F", "RTY=F", "MES=F", "MNQ=F", "MYM=F", "M2K=F", "CL=F", "NG=F", "GC=F", "SI=F", "ZB=F", "ZN=F", "ZC=F", "6E=F", "BTC=F"])
+      a.ok(yahooSet.has(sym), `catalog includes ${sym}`);
+    // displaySymbol: =F -> 1! (and ratios leg-by-leg); everything else unchanged
+    a.eq(displaySymbol("ES=F"), "ES1!"); a.eq(displaySymbol("NQ=F"), "NQ1!"); a.eq(displaySymbol("YM=F"), "YM1!");
+    a.eq(displaySymbol("GC=F"), "GC1!"); a.eq(displaySymbol("CL=F"), "CL1!"); a.eq(displaySymbol("ZZZ=F"), "ZZZ1!");
+    a.eq(displaySymbol("ES=F/NQ=F"), "ES1!/NQ1!");
+    for(const s of ["SPY", "^GSPC", "BTC-USD", "EURUSD=X", "FRED:DGS10", "BTCUSDC.P", "AAPL/SPY", ""])
+      a.eq(displaySymbol(s), s, `${s} unchanged`);
+    // resolveFutureInput: 1! -> =F (with or without exchange prefix)
+    a.eq(resolveFutureInput("ES1!"), "ES=F"); a.eq(resolveFutureInput("es1!"), "ES=F");
+    a.eq(resolveFutureInput("nq1!"), "NQ=F"); a.eq(resolveFutureInput("ym1!"), "YM=F");
+    a.eq(resolveFutureInput("CME_MINI:ES1!"), "ES=F"); a.eq(resolveFutureInput("CBOT_MINI:YM1!"), "YM=F");
+    a.eq(resolveFutureInput("ZZZ1!"), "ZZZ=F");
+    for(const s of ["", "AAPL", "ES=F", "ES", "SPY", "FRED:DGS10", "CME_MINI:ES2!", "EURUSD"])
+      a.eq(resolveFutureInput(s), null, `${s} is not a 1! future`);
+    // searchFutures: exact, prefix, name/group
+    a.eq(searchFutures("ES1!")[0]?.symbol, "ES=F"); a.eq(searchFutures("ES1!")[0]?.display, "ES1!");
+    a.eq(searchFutures("NQ1")[0]?.symbol, "NQ=F");
+    a.ok(searchFutures("YM").some(r => r.symbol === "YM=F"));
+    a.ok(searchFutures("micro").some(r => r.symbol === "MES=F"));
+    a.ok(searchFutures("corn").some(r => r.symbol === "ZC=F"));
+    a.ok(searchFutures("euro").some(r => r.symbol === "6E=F"));
+    a.ok(searchFutures("sofr").some(r => r.symbol === "SR3=F"));
+    a.eq(futureSearchItem("ES=F").display, "ES1!");
+    // mergeFutureResults: deduplicates, prioritizes 1! queries, keeps exact stock match before futures
+    const merged1 = mergeFutureResults("ES1!", [{ symbol: "ES=F", shortname: "Yahoo ES" }, { symbol: "SPY", shortname: "SPDR" }]);
+    a.eq(merged1.map(r => r.symbol).join(), "ES=F,SPY"); a.eq(merged1[0].display, "ES1!");
+    const mergedCL = mergeFutureResults("CL", [{ symbol: "CL", shortname: "Colgate" }, { symbol: "CLX", shortname: "Clorox" }]);
+    a.eq(mergedCL[0].symbol, "CL", "exact stock ticker stays first");
+    a.eq(mergedCL[1].symbol, "CL=F", "matching future follows right after");
+    a.eq(mergedCL[1].display, "CL1!");
   });
 }

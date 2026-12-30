@@ -25,6 +25,7 @@ import { extInfo } from "./keystats-model.js";
 import { extLine } from "./topbar-model.js";
 import { delayMinutes } from "./api-routes.js";
 import { MARKET_STATE_MS } from "./market.js";
+import { displaySymbol } from "./tv-symbols.js";
 
 const fin = v => typeof v === "number" && Number.isFinite(v);
 const pctText = v => (v >= 0 ? "+" : "") + v.toFixed(2) + "%";
@@ -263,7 +264,8 @@ export function sameRow(a, b){
     `timeText(ts)` the time of day in the display zone. Every line comes from figures Yahoo sent. */
 export function rowTip(sym, d, q, timeText = () => ""){
   const name = (d && d.name) || (q && (q.shortName || q.longName)) || "";
-  const lines = [name ? `${sym} · ${name}` : String(sym)];
+  const disp = displaySymbol(sym);
+  const lines = [name ? `${disp} · ${name}` : disp];
   if(q){
     const prec = fin(d?.prec) ? d.prec : pricePrec(q.regularMarketPrice, q.priceHint);
     const lo = q.regularMarketDayLow, hi = q.regularMarketDayHigh;

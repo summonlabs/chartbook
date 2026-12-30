@@ -7,6 +7,7 @@ import { barWords } from "./fred-model.js";           // item 25
 import { trNote } from "./total-return.js";
 import { EXT_LABELS } from "./extended.js";
 import { legacyInstance, kindOf, instName, argsText, slotTone } from "./indicator-model.js";     // item 36
+import { displaySymbol } from "./tv-symbols.js";
 
 /** The rows the legend has for a shown indicator set ({overlays, panes, vol, items}, chart.js
     shownIndicators): one row per line overlay in drawing order, then the band ones (Bollinger), plus
@@ -73,7 +74,7 @@ export function legendTitle(symbol, meta, intervalLabel, tr = null, ext = null){
   // item 25: a FRED series: "W · FRED · Percent · the last value of each week"
   const fred = m.fred ? [intervalLabel, "FRED", m.fred.units, barWords(m.dataGranularity)].filter(Boolean).join(" · ") : null;
   // item 19: `ext` = chart.js extInfo(): while extended-hours bars are on screen the detail says so
-  return { sym: String(symbol ?? ""), name: String(m.shortName || m.longName || "").slice(0, 42),
+  return { sym: displaySymbol(symbol), name: String(m.shortName || m.longName || "").slice(0, 42),
            // item 20: a part with no value is left out (a ratio has no currency: "D · Ratio")
            detail: fred ?? (m.currency === "" ? `${intervalLabel} · ${m.fullExchangeName || m.exchangeName || ""}` + (ext && ext.shown ? ` · ${EXT_TITLE}` : "")
                  : `${intervalLabel} · ${m.fullExchangeName || m.exchangeName || ""} · ${m.currency || ""}`

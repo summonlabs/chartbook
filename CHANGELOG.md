@@ -1,5 +1,10 @@
 # Chartbook changelog
 
+## 2.3.0 (Summon Labs' fork of ChartDesk 2.1.0)
+
+- Continuous futures tickers in TradingView `1!` notation: `ES1!`, `NQ1!`, `YM1!`, micros, Treasuries/rates, energy, metals, agriculture, livestock, softs, FX, and CME crypto futures are all shown and accepted in `1!` form across search, the command palette, the top bar, chart legend/watermark, watchlists, the watchlist table/heatmap, compare mode, and the market strip, while fetching live prices from Yahoo Finance's `=F` feeds.
+- Added a **+ New section** button directly in the watchlist footer (and in the command palette) to add and immediately rename custom sections alongside Indices, Stocks, Crypto, and Futures & FX.
+
 ## 2.2.4 (Summon Labs' fork of ChartDesk 2.1.0)
 
 - Renamed, with its own logo and six themes: Ember Gold (the default), Bone & Ink, Midnight Blue, Amethyst Night, Lantern Green and Light.

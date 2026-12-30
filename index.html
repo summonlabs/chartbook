@@ -399,8 +399,11 @@
                  Item 32: a list with sections holds one group per section (its header, then its rows) -->
             <div id="watchRows" role="listbox" aria-label="Watchlist" aria-describedby="watchHelp" aria-multiselectable="true"></div>
           </div>
-          <!-- item 32: the add row at the end of the list (Enter opens the search to add) -->
-          <button id="watchAddRow" class="wadd-row" type="button" aria-haspopup="dialog"><span aria-hidden="true">+</span> Add symbol</button>
+          <!-- item 32: the add row and new section button pinned under the list -->
+          <div id="watchFoot" class="wadd-bar">
+            <button id="watchAddRow" class="wadd-row" type="button" aria-haspopup="dialog"><span aria-hidden="true">+</span> Add symbol</button>
+            <button id="watchAddSec" class="wadd-sec" type="button" data-tip="Add a renameable section to this watchlist"><span aria-hidden="true">+</span> New section</button>
+          </div>
           <p id="watchHelp" class="sr-only">Up and Down arrows open each symbol, Home and End the first and last, Space the next one. Delete removes one, Alt with Up or Down moves it, Shift F10 or the menu key opens its menu. Control with a click picks more symbols, Shift with a click the ones between; Alt with Up or Down and Delete then act on all of them, and Escape leaves one picked.</p>
         </section>
       </div>

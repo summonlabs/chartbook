@@ -16,6 +16,7 @@
      trending symbols, parsed from /api/screener and /api/trending; refreshed every MOVERS_MAX_AGE
      (60 s; Slow 3 min, Manual none) and only while the tab is seen. */
 import { rowCells, quoteRow, newerPrice } from "./watch-model.js";
+import { displaySymbol, resolveFutureInput } from "./tv-symbols.js";
 /* no import of news-model.js / userdata.js here: prefs.js imports this module, and userdata.js
    imports prefs.js (a cycle would leave bindings unset while modules load) */
 
@@ -42,11 +43,17 @@ export const SHORT_NAMES = Object.freeze({
   "^TNX": "10Y yield", "^IRX": "13W yield", "^FVX": "5Y yield", "^TYX": "30Y yield",
   "DX-Y.NYB": "Dollar", "GC=F": "Gold", "SI=F": "Silver", "HG=F": "Copper", "CL=F": "Crude", "BZ=F": "Brent",
   "NG=F": "Nat. gas", "ES=F": "S&P fut.", "NQ=F": "Nasdaq fut.", "YM=F": "Dow fut.", "RTY=F": "Russell fut.",
+  "MES=F": "Micro S&P", "MNQ=F": "Micro Nasdaq", "MYM=F": "Micro Dow", "M2K=F": "Micro Russell",
+  "ZB=F": "30Y Bond", "ZN=F": "10Y Note", "ZF=F": "5Y Note", "ZT=F": "2Y Note",
+  "RB=F": "Gasoline", "HO=F": "Heat. oil", "PL=F": "Platinum", "PA=F": "Palladium",
+  "ZC=F": "Corn", "ZS=F": "Soybeans", "ZW=F": "Wheat",
+  "6E=F": "Euro fut.", "6J=F": "Yen fut.", "6B=F": "Pound fut.",
+  "BTC=F": "CME BTC", "ETH=F": "CME ETH",
   "BTC-USD": "Bitcoin", "ETH-USD": "Ether", "SOL-USD": "Solana",
   "EURUSD=X": "EUR/USD", "GBPUSD=X": "GBP/USD", "JPY=X": "USD/JPY",
   "^FTSE": "FTSE 100", "^GDAXI": "DAX", "^FCHI": "CAC 40", "^STOXX50E": "Euro Stoxx 50", "^N225": "Nikkei 225", "^HSI": "Hang Seng",
 });
-export const shortName = sym => SHORT_NAMES[K(sym)] || K(sym);
+export const shortName = sym => SHORT_NAMES[K(sym)] || displaySymbol(K(sym));
 /** settings.stripSymbols cleaned: symbols of the server's rule, upper case, no repeats, no ratio,
     at most STRIP_MAX. Not an array (a document from before item 22): the default list. An empty
     array stays empty (the user removed them all). */
@@ -68,10 +75,10 @@ export const sameList = (a, b) => Array.isArray(a) && Array.isArray(b) && a.leng
 export function editStrip(list, op){
   const cur = normStripSymbols(list);
   if(op.add != null){
-    const k = K(op.add);
-    if(!k) return { list: cur, error: "Type a symbol, e.g. ^N225 or SI=F" };
+    const k = resolveFutureInput(op.add) || K(op.add);
+    if(!k) return { list: cur, error: "Type a symbol, e.g. ES1!, ^N225 or SI=F" };
     if(!SYMBOL_RE.test(k)) return { list: cur, error: "Not a symbol (letters, digits and ^ . = & - only)" };
-    if(cur.includes(k)) return { list: cur, error: `${k} is in the strip already` };
+    if(cur.includes(k)) return { list: cur, error: `${displaySymbol(k)} is in the strip already` };
     if(cur.length >= STRIP_MAX) return { list: cur, error: `The strip holds at most ${STRIP_MAX} symbols` };
     return { list: [...cur, k], error: "" };
   }
@@ -124,11 +131,11 @@ export function changeWords(chg){
     quote held (its name and delay for the tooltip), `current` the chart's symbol, `noData` Yahoo
     had none for it. -> {sym, label, price, chg, cls, aria, tip, current}. */
 export function chipModel(sym, fig, { quote = null, current = false, noData = false } = {}){
-  const s = K(sym), label = shortName(s);
+  const s = K(sym), disp = displaySymbol(s), label = shortName(s);
   const c = fig ? rowCells(fig) : null;
   const price = c ? c.price : "—", chg = c ? c.chg : "";
   const name = cleanText(quote?.shortName || quote?.longName || fig?.name || "", 80);
-  const tip = [label !== s ? `${s} · ${name || label}` : (name ? `${s} · ${name}` : s)];
+  const tip = [label !== disp ? `${disp} · ${name || label}` : (name ? `${disp} · ${name}` : disp)];
   if(fig?.src === "spark") tip.push("Price: last 5-minute close (quotes unavailable)");
   const delay = fin(fig?.delay) && fig.delay > 0 ? fig.delay : 0;
   if(delay) tip.push(`Delayed ${delay} min`);

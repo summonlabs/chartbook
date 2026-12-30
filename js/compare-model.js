@@ -15,6 +15,7 @@
      in view (rsRebased), with its RS_AVG-bar simple average. */
 import { parseCandles } from "./candles.js";
 import { parseRatio, isRatio, isFred, isChartSymbol, MAX_COMPARES, cleanCompares, SYMBOL_RE } from "./userdata.js";
+import { resolveFutureInput } from "./tv-symbols.js";
 
 export { parseRatio, isRatio, isChartSymbol, MAX_COMPARES, cleanCompares };
 
@@ -101,7 +102,7 @@ export function normCompare(sym){
   if(typeof sym !== "string") return null;
   const r = parseRatio(sym);
   if(r) return r.symbol;
-  const s = sym.trim().toUpperCase();
+  const s = resolveFutureInput(sym) || sym.trim().toUpperCase();
   return SYMBOL_RE.test(s) ? s : null;
 }
 /** Item 25: compare mode (percent from the first bar in view) and relative strength are for prices. */

@@ -43,6 +43,7 @@ import { renderTypeBtn, closeMenus, toggleMenu, menuKeys } from "./toolbar.js";
 import { openSearch, registerSearchMode } from "./search.js";
 import { heldQuote, onQuotes } from "./quote-store.js";
 import { heldSummary, onSummary } from "./keystats.js";
+import { displaySymbol } from "./tv-symbols.js";
 import { normPrefs } from "./prefs.js";
 import { setTip } from "./tooltip.js";
 import { redrawDrawings } from "./drawings.js";
@@ -277,10 +278,10 @@ function buildRows(inst){
   const list = m.compares.map(sym => {
     const row = make("div", "row"), dot = make("span", "dot"), name = make("span", "cmp-sym"), b = make("b", "num");
     row.dataset.cmp = String(colorOf(inst, sym));
-    name.textContent = sym;
+    name.textContent = displaySymbol(sym);
     const acts = make("span", "lg-acts"), rm = make("button", "lg-btn");
     rm.type = "button"; rm.dataset.cmpAct = "remove"; rm.dataset.sym = sym;
-    const label = `Stop comparing ${sym}`;
+    const label = `Stop comparing ${displaySymbol(sym)}`;
     rm.setAttribute("aria-label", label); setTip(rm, label);
     rm.innerHTML = REMOVE_ICON;
     acts.append(rm);
@@ -448,7 +449,7 @@ function buildMenu(){
   if(cm.compares.length){
     const g2 = menuGroup(m, "cmpNowH", "Comparing");
     cm.compares.forEach(sym => {
-      const b = menuItem("menuitem", `Remove ${sym}`, { lead: `<span class="swatch" data-cmp="${activeChart() ? colorOf(activeChart(), sym) : 0}" aria-hidden="true"></span>` });
+      const b = menuItem("menuitem", `Remove ${displaySymbol(sym)}`, { lead: `<span class="swatch" data-cmp="${activeChart() ? colorOf(activeChart(), sym) : 0}" aria-hidden="true"></span>` });
       run(b, () => { closeMenus(); $("#cmpBtn")?.focus(); removeCompare(sym); });
       g2.append(b);
     });

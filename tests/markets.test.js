@@ -36,6 +36,8 @@ export default function(t){
     a.eq(normStripSymbols(Array.from({ length: 30 }, (_, i) => "S" + i)).length, STRIP_MAX);
     for(const s of STRIP_DEFAULT) a.ok(SHORT_NAMES[s], s + " has a short name");
     a.eq(shortName("^gspc"), "S&P 500"); a.eq(shortName("NVDA"), "NVDA", "any other symbol shows itself");
+    a.eq(shortName("ZC=F"), "Corn"); a.eq(shortName("ZZZ=F"), "ZZZ1!");
+    a.eq(editStrip(STRIP_DEFAULT, { add: "ES1!" }).list.at(-1), "ES=F", "1! futures normalize to =F");
     let r = editStrip(STRIP_DEFAULT, { add: " ^n225 " });
     a.eq(r.error, ""); a.eq(r.list.at(-1), "^N225");
     a.ok(/already/.test(editStrip(r.list, { add: "^N225" }).error), "a repeat is refused with a reason");

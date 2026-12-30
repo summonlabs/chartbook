@@ -20,6 +20,7 @@ import { showChartView, closeMore } from "./layout.js";
 import { modalOpened, modalClosed } from "./modal.js";
 import { announceSoon, cancelAnnounce } from "./announce.js";
 import { activeColumn } from "./chart-instance.js";   // item 39 part 2: focus goes back to the active chart's column
+import { displaySymbol, resolveFutureInput, searchFutures, mergeFutureResults, futureSearchItem } from "./tv-symbols.js";
 
 let wrap = null, input = null, list = null, note = null, opener = null;
 let items = [], rows = [], sel = -1, selId = null, moved = false;
@@ -102,6 +103,14 @@ function changed(){
   symbols = null; searching = false; enterFor = askNow = null; held = ""; moved = false; selId = null;
   const fred = fredResults(q);
   if(fred){ symbols = fred.map(symbolOf); render(); return; }       // item 25: no request
+  if(q && !/[,;\s]/.test(q)){
+    const fut = resolveFutureInput(q);
+    if(fut){
+      const hits = searchFutures(q);
+      symbols = (hits.length ? hits : [futureSearchItem(fut)]).map(symbolOf);
+      render(); return;
+    }
+  }
   const rq = ratioQuery(q);
   if(rq.ratio) symbols = [symbolOf(ratioResult(rq.ratio))];         // at once; one that may be a share class ("BRK/B") is asked for too
   if(q && (!rq.ratio || rq.cls)) ask(q, rq, SEARCH_DEBOUNCE_MS);
@@ -113,7 +122,7 @@ function ask(q, rq, delay){
   askNow = delay ? () => ask(q, rq, 0) : null;
   const done = (quotes, failed) => {
     searching = false; askNow = null;
-    symbols = (rq.ratio ? ratioResults(rq, quotes) : quotes).map(symbolOf);
+    symbols = (rq.ratio ? ratioResults(rq, quotes) : mergeFutureResults(q, quotes)).map(symbolOf);
     const waited = enterFor === q;
     enterFor = null;
     render();
@@ -131,7 +140,7 @@ function optionRow(r, i){
   b.setAttribute("role", "option");
   if(r.symbol){
     const s = r.symbol;
-    b.append(el("span", "pal-sym", s.symbol), el("span", "pal-name", s.typed ? "Open it as a symbol" : s.name));
+    b.append(el("span", "pal-sym", displaySymbol(s.symbol)), el("span", "pal-name", s.typed ? "Open it as a symbol" : s.name));
     if(s.type) b.append(el("span", "rtype", s.type));
     if(s.exch) b.append(el("span", "pal-group", s.exch));
     return b;

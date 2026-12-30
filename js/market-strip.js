@@ -29,6 +29,7 @@ import { resizeAllNow } from "./drawings.js";   // item 39: every chart and its 
 import { addQuoteSymbols, quoteSymbolsChanged, onRowFigures, watchRowOf, watchExtraRow, isWatchMember, watchNoData } from "./watchlist.js";
 import { normPrefs, PREF_DEFAULTS } from "./prefs.js";
 import { STRIP_DEFAULT, STRIP_MAX, pickFigures, chartRow, chipModel, editStrip, shortName, sameList } from "./markets-model.js";
+import { displaySymbol } from "./tv-symbols.js";
 
 const K = s => String(s ?? "").trim().toUpperCase();
 const pref = k => normPrefs(state.prefs)[k];
@@ -171,7 +172,7 @@ function buildEditor(host){
   const add = document.createElement("div"); add.className = "ms-eadd";
   const inp = document.createElement("input");
   inp.type = "text"; inp.className = "set-text"; inp.spellcheck = false; inp.autocomplete = "off";
-  inp.placeholder = "e.g. ^N225, SI=F"; inp.setAttribute("aria-label", "Symbol to add to the strip");
+  inp.placeholder = "e.g. ES1!, ^N225, SI=F"; inp.setAttribute("aria-label", "Symbol to add to the strip");
   const btn = document.createElement("button"); btn.type = "button"; btn.className = "btn"; btn.textContent = "Add";
   const err = document.createElement("small"); err.className = "set-err"; err.setAttribute("role", "alert");
   add.append(inp, btn);
@@ -210,12 +211,13 @@ function buildEditor(host){
   return editor;
 }
 function editorItem(sym){
+  const disp = displaySymbol(sym);
   const li = document.createElement("li"); li.className = "ms-eitem"; li.dataset.sym = sym;
-  const s = document.createElement("span"); s.className = "ms-esym num"; s.textContent = sym;
-  const n = document.createElement("span"); n.className = "ms-ename"; n.textContent = shortName(sym) !== sym ? shortName(sym) : "";
+  const s = document.createElement("span"); s.className = "ms-esym num"; s.textContent = disp;
+  const n = document.createElement("span"); n.className = "ms-ename"; n.textContent = shortName(sym) !== disp ? shortName(sym) : "";
   const acts = document.createElement("span"); acts.className = "ms-eacts";
-  for(const [act, text, label] of [["up", "↑", `Move ${sym} left (earlier in the strip)`], ["down", "↓", `Move ${sym} right (later in the strip)`],
-                                   ["remove", "✕", `Remove ${sym} from the strip`]]){
+  for(const [act, text, label] of [["up", "↑", `Move ${disp} left (earlier in the strip)`], ["down", "↓", `Move ${disp} right (later in the strip)`],
+                                   ["remove", "✕", `Remove ${disp} from the strip`]]){
     const b = document.createElement("button"); b.type = "button"; b.className = "ms-ebtn"; b.dataset.act = act;
     b.textContent = text; b.setAttribute("aria-label", label); setTip(b, label);
     acts.append(b);
@@ -239,7 +241,7 @@ function paintEditor(ed, enabled = true){
   const full = list.length >= STRIP_MAX;
   if(ed.inp.disabled !== (!enabled || full)) ed.inp.disabled = !enabled || full;
   if(ed.btn.disabled !== (!enabled || full)) ed.btn.disabled = !enabled || full;
-  ed.inp.placeholder = full ? `At most ${STRIP_MAX} symbols` : "e.g. ^N225, SI=F";
+  ed.inp.placeholder = full ? `At most ${STRIP_MAX} symbols` : "e.g. ES1!, ^N225, SI=F";
   if(!list.length && !ed.box.querySelector(".ms-enone")){
     const p = document.createElement("p"); p.className = "set-note ms-enone"; p.textContent = "No symbols: the strip is empty. Add some, or Restore defaults.";
     ed.box.insertBefore(p, ed.list);
@@ -252,7 +254,7 @@ function registerSettings(){
     hint: "Off: the row is hidden and its symbols are not polled",
     get: () => stripOn(), set: v => setPref("stripOn", !!v), defaultValue: PREF_DEFAULTS.stripOn });
   registerSetting({ section: "strip", id: "stripSymbols", order: 20, label: "Symbols", kind: "custom",
-    hint: `In the order the strip shows them, at most ${STRIP_MAX}: indices (^GSPC), futures (GC=F), currencies (EURUSD=X), crypto (BTC-USD), stocks`,
+    hint: `In the order the strip shows them, at most ${STRIP_MAX}: indices (^GSPC), futures (ES1!, GC1!), currencies (EURUSD=X), crypto (BTC-USD), stocks`,
     render: host => buildEditor(host), sync: (ed, en) => paintEditor(ed, en !== false),
     get: () => stripSyms(), set: v => setPref("stripSymbols", v), defaultValue: () => [...STRIP_DEFAULT] });
 }

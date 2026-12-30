@@ -40,6 +40,7 @@ import { openSearch } from "./search.js";
 import { addCompare } from "./compare.js";
 import { setTip } from "./tooltip.js";
 import { announceSoon } from "./announce.js";
+import { displaySymbol } from "./tv-symbols.js";
 
 const K = s => String(s ?? "").toUpperCase();
 const doc = () => getDoc();
@@ -369,9 +370,10 @@ const backToRow = () => watchFocusTarget(rowBack);
 function buildRowMenu(sym){
   const m = $("#wlRowMenu"), d = doc(), l = cur();
   if(!m) return;
+  const disp = displaySymbol(sym);
   m.textContent = "";
-  m.setAttribute("aria-label", sym);
-  const top = group(m, "wlRowH", sym);
+  m.setAttribute("aria-label", disp);
+  const top = group(m, "wlRowH", disp);
   const chartSym = viewOnScreen(state).symbol;
   const cmpWhy = K(sym) === K(chartSym) ? "It is the chart's symbol" : state.compares.length >= 4 ? "Up to 4 symbols can be compared"
                : state.compares.some(c => K(c) === K(sym)) ? "Already compared" : "";
@@ -407,7 +409,7 @@ function buildRowMenu(sym){
     if(!isFlat(l)) for(const s of secs){
       if(s === mine) continue;
       const b = item("menuitem", s.name || "Untitled");
-      act(b, () => { moveToSection(sym, s.id); announceSoon("watchlist", `${sym} moved to ${s.name || "Untitled"}.`, 200); }, backToRow);
+      act(b, () => { moveToSection(sym, s.id); announceSoon("watchlist", `${disp} moved to ${s.name || "Untitled"}.`, 200); }, backToRow);
       gs.append(b);
     }
     const ns = item("menuitem", "New section…", { hint: "with this symbol in it" });
@@ -453,20 +455,21 @@ export function openRowMenu(sym, { anchor = null, x = 0, y = 0, returnTo = null 
   items(m)[0]?.focus();
 }
 function copySymbol(sym){
-  const ok = () => toast(`Copied ${sym}`), fail = () => toast(`Couldn't copy ${sym}`);
+  const disp = displaySymbol(sym);
+  const ok = () => toast(`Copied ${disp}`), fail = () => toast(`Couldn't copy ${disp}`);
   try{
-    const p = navigator.clipboard?.writeText?.(sym);
+    const p = navigator.clipboard?.writeText?.(disp);
     if(p && typeof p.then === "function") p.then(ok, fail); else fail();
   }catch(e){ fail(); }
 }
 /** Local: the chart's symbol `sym` added to list `toId` (Ctrl+Alt+W). */
 export function addToList(sym, toId){
-  const d = doc(), to = d ? listOf(d, toId) : null, s = K(sym).trim();
+  const d = doc(), to = d ? listOf(d, toId) : null, s = K(sym).trim(), disp = displaySymbol(s);
   if(!to || to.auto) return false;
-  if(to === cur() ? isWatchMember(s) : findSymbol(to, s)){ toast(`${s} is in “${to.name}” already`, 2600, { id: "watch-add" }); return false; }
+  if(to === cur() ? isWatchMember(s) : findSymbol(to, s)){ toast(`${disp} is in “${to.name}” already`, 2600, { id: "watch-add" }); return false; }
   if(to === cur()){ if(!addToWatch(s)) return false; }
   else { if(!addSymbol(to, s, { kind: seedKind(s, typeOf(s)) })) return false; commit(); tableHook?.(); }
-  toast(`${s} added to “${to.name}”`, 2600, { id: "watch-add" });
+  toast(`${disp} added to “${to.name}”`, 2600, { id: "watch-add" });
   return true;
 }
 /** Move `sym` from the active list to list `toId` (its section of that kind, else its last), with
@@ -484,7 +487,7 @@ export function moveToList(sym, toId){
   state.watch = flatSymbols(from);
   renderWatchRows(); refreshWatchlist({ listChanged: true });
   tableHook?.();
-  toast(`${sym} moved to “${to.name}”`, 10000, { id: "wl-move", action: { label: "Undo", run: () => {
+  toast(`${displaySymbol(sym)} moved to “${to.name}”`, 10000, { id: "wl-move", action: { label: "Undo", run: () => {
     const dd = doc(), a = dd && listOf(dd, from.id), b = dd && listOf(dd, to.id);
     if(!a || !b) return;
     removeSymbol(b, sym); if(flag) setFlag(b, sym, null);
@@ -509,6 +512,7 @@ export function initWatchlists(){
   setRowMenuOpener(openRowMenu);
   setSectionAdder(secId => openSearch("add", "", { section: secId }));
   $("#watchAddRow")?.addEventListener("click", () => openSearch("add"));
+  $("#watchAddSec")?.addEventListener("click", () => newSection());
   paintListName();
   armSeed();
 }

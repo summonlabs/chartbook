@@ -91,6 +91,7 @@ import { noteQuotes, noteQuoteFailed } from "./keystats.js";
 import { RETRY_MS, QUOTE_MAX_AGE } from "./keystats-model.js";
 import { headerFigures } from "./quote.js";
 import { zoneFor, stampText } from "./timezone.js";
+import { displaySymbol } from "./tv-symbols.js";
 export { sameRow };
 
 /** sym -> the row's data (watch-model.js: {price, chg, prec, priceAt, src, name, ext, delay,
@@ -384,7 +385,7 @@ function makeRow(sym){
               shown: { price: "—", chg: "", cls: null, name: "", value: null, ext: "", delay: 0, c4: "", flag: null, note: "" },
               spark: null, flashAlt: false, skel: true, noData: false, size: null };
   clk.hidden = true; ext.hidden = true; c4.hidden = true; note.hidden = true;
-  r.wsym.textContent = sym;
+  r.wsym.textContent = displaySymbol(sym);
   // the option's name is its symbol, its delay, name, price, change and extended-hours move (Chrome
   // would also read the hidden ✕'s label into a name taken from the whole row); the clock's and
   // the move's words are written only while they show (a hidden element named by
@@ -823,8 +824,8 @@ export function removeFromWatch(sym, { focusNext = false } = {}){
   const batch = removed && removed.toast && removed.toast.isConnected ? removed : { toast: null, items: [] };
   batch.items.push(item);
   removed = batch;
-  const syms = batch.items.map(x => x.sym);
-  const msg = syms.length === 1 ? `${sym} removed from the watchlist`
+  const syms = batch.items.map(x => displaySymbol(x.sym));
+  const msg = syms.length === 1 ? `${displaySymbol(sym)} removed from the watchlist`
             : syms.length <= 3 ? `${syms.join(", ")} removed from the watchlist`
             : `${syms.length} symbols removed from the watchlist`;
   batch.toast = toast(msg, 10000, { id: "watch-remove", action: { label: "Undo", run: () => {
@@ -1176,6 +1177,7 @@ export function startRenameSection(id){
     else if(e.key === "Escape"){ e.preventDefault(); finish(false); }
   });
   inp.addEventListener("blur", () => finish(true));
+  x.el.scrollIntoView?.({ block: "nearest" });
   inp.focus(); inp.select?.();
   return true;
 }

@@ -8595,7 +8595,7 @@ function item32(t){
     mk("input", "wlNameInput").hidden = true;
     mk("div", "wlConfirm").hidden = true;
     mk("span", "wlConfirmTxt"); mk("button", "wlConfirmYes"); mk("button", "wlConfirmNo");
-    mk("button", "watchAddRow"); mk("button", "watchAdd"); mk("div", "watchScroll");
+    mk("button", "watchAddRow"); mk("button", "watchAddSec"); mk("button", "watchAdd"); mk("div", "watchScroll");
     for(const id of ["watchCols", "watchCustom", "watchSortTxt"]) mk(id === "watchCols" ? "div" : "button", id);
     mk("div", "watchFilterBar").innerHTML = '<span class="wl-swatch"></span><span class="wl-fbar-t"></span><button id="watchFilter">Show all</button>';
   }
@@ -8677,8 +8677,8 @@ function item32(t){
       { id: "w1", name: "Main", seeded: true, sort: { key: "chg", dir: "desc" }, flags: { AAA: "red" }, column: null,
         sections: [{ id: "s1", name: "Stocks", symbols: ["AAA", "BBB"], collapsed: false }, { id: "s2", name: "Futures & FX", symbols: ["GC=F"], collapsed: true }] },
       { id: "w2", name: "Empty/€", seeded: true, sort: null, flags: {}, column: null, sections: [{ id: "s1", name: "", symbols: [], collapsed: false }] },
-      // final audit TVSYM: a list with two symbols the mapping does not know (^SOX, ZC=F)
-      { id: "w3", name: "Odd", seeded: true, sort: null, flags: {}, column: null, sections: [{ id: "s1", name: "", symbols: ["^SOX", "AAA", "GC=F", "ZC=F"], collapsed: false }] },
+      // final audit TVSYM: a list with two symbols the mapping does not know (^SOX, ZZZ=F)
+      { id: "w3", name: "Odd", seeded: true, sort: null, flags: {}, column: null, sections: [{ id: "s1", name: "", symbols: ["^SOX", "AAA", "GC=F", "ZZZ=F"], collapsed: false }] },
     ];
     const { listFileName } = await import("../js/watch-export-model.js");
     await withLists(lists, "w1", async ({ env, W, S }) => {
@@ -8745,14 +8745,14 @@ function item32(t){
         a.eq(menuItem(env, "#wlListMenu", "Export list as CSV").querySelector(".hint"), null, "the CSV keeps Yahoo's symbols: no hint");
         click(menuItem(env, "#wlListMenu", "Odd")); await drain();
         click(env.$("#wlListBtn")); click(menuItem(env, "#wlListMenu", "Export list as text")); await drain();
-        a.eq(saved.length, 3); a.eq(await saved[2].blob.text(), "^SOX,AAA,COMEX:GC1!,ZC=F");
-        a.eq(lastToast(), "Exported 4 symbols of “Odd” as text in TradingView's spellings; 2 kept as Yahoo writes them: ^SOX, ZC=F");
+        a.eq(saved.length, 3); a.eq(await saved[2].blob.text(), "^SOX,AAA,COMEX:GC1!,ZZZ=F");
+        a.eq(lastToast(), "Exported 4 symbols of “Odd” as text in TradingView's spellings; 2 kept as Yahoo writes them: ^SOX, ZZZ=F");
         const copied2 = [];
         await withGlobal("navigator", { clipboard: { writeText: async s => { copied2.push(s); } } }, async () => {
           click(env.$("#wlListBtn")); click(menuItem(env, "#wlListMenu", "Copy symbols")); await drain();
         });
-        a.eq(copied2.join(), "^SOX,AAA,COMEX:GC1!,ZC=F");
-        a.eq(lastToast(), "Copied 4 symbols of “Odd” in TradingView's spellings; 2 kept as Yahoo writes them: ^SOX, ZC=F");
+        a.eq(copied2.join(), "^SOX,AAA,COMEX:GC1!,ZZZ=F");
+        a.eq(lastToast(), "Copied 4 symbols of “Odd” in TradingView's spellings; 2 kept as Yahoo writes them: ^SOX, ZZZ=F");
         click(env.$("#wlListBtn")); click(menuItem(env, "#wlListMenu", "Export list as CSV")); await drain();
         const oddCsv = await saved[3].blob.text();
         a.ok(oddCsv.includes(",^SOX,") && oddCsv.includes(",GC=F,") && !oddCsv.includes("COMEX"), "the CSV keeps Yahoo's symbols");
@@ -8880,6 +8880,33 @@ function item32(t){
       open("AAA"); click(menuItem(env, "#wlRowMenu", "Rename section…"));
       a.ok(env.dom.active && env.dom.active.className === "wsec-in", "the section's name box has focus");
       keydown(env, env.dom.active, "Escape");
+    });
+  });
+
+  t.test("2.3.0: #watchAddSec adds a new section, focuses its rename input, saves the renamed section across normalizeDoc, and futures display 1! while storing =F", async a => {
+    const lists = [
+      { id: "w1", name: "Main", seeded: true, sort: null, flags: {}, column: null,
+        sections: [{ id: "s1", name: "Indices", symbols: ["ES=F", "NQ=F", "YM=F"], collapsed: false }] },
+    ];
+    await withLists(lists, "w1", async ({ env, W, S }) => {
+      const { normalizeDoc } = await import("../js/userdata.js");
+      const { activeOf } = await import("../js/watchlists-model.js");
+      // Watchlist rows show 1! labels while keeping =F on data-sym
+      const rows = env.$("#watchRows").querySelectorAll(".wrow");
+      a.eq(rows.map(r => r.dataset.sym).join(), "ES=F,NQ=F,YM=F");
+      a.eq(rows.map(r => r.querySelector(".wsym").textContent).join(), "ES1!,NQ1!,YM1!");
+      // Click #watchAddSec -> opens inline rename box -> save custom name
+      click(env.$("#watchAddSec"));
+      const inp = env.$("#watchRows").querySelector(".wsec-in");
+      a.ok(!!inp, "clicking + New section opens its rename input");
+      a.ok(env.dom.active === inp, "rename input receives focus");
+      inp.value = "My Futures";
+      keydown(env, inp, "Enter");
+      const saved = activeOf(S.getDoc());
+      a.eq(saved.sections.map(s => s.name).join(), "Indices,My Futures");
+      // Survives normalizeDoc round-trip (reload)
+      const reloaded = activeOf(normalizeDoc(JSON.parse(JSON.stringify(S.getDoc()))));
+      a.eq(reloaded.sections.map(s => s.name).join(), "Indices,My Futures");
     });
   });
 

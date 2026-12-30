@@ -117,9 +117,9 @@ export default function(t){
     a.eq(tv.invalid.join(), "TVC:US10Y,BINANCE:BTCUSDT", "what the mapping does not know is reported, never added as something else");
     a.eq(tv.sections.join("|"), "INDICES|STOCKS|OTHER");
     // a list with symbols the mapping does not know: written in Yahoo's spelling, never dropped, named by listLeft
-    const odd = flat("Odd", ["^SOX", "AAPL", "ZC=F", "BRK-B", "UNI7083-USD"]);
-    a.eq(listText(odd), "^SOX,AAPL,ZC=F,BRK.B,UNI7083-USD"); a.eq(listLeft(odd).join(), "^SOX,ZC=F,UNI7083-USD"); a.eq(listCount(odd), 5);
-    a.eq(parseTickers(listText(odd)).symbols.join(), "^SOX,AAPL,ZC=F,BRK-B,UNI7083-USD", "and they read back as themselves");
+    const odd = flat("Odd", ["^SOX", "AAPL", "ZZZ=F", "BRK-B", "UNI7083-USD"]);
+    a.eq(listText(odd), "^SOX,AAPL,ZZZ=F,BRK.B,UNI7083-USD"); a.eq(listLeft(odd).join(), "^SOX,ZZZ=F,UNI7083-USD"); a.eq(listCount(odd), 5);
+    a.eq(parseTickers(listText(odd)).symbols.join(), "^SOX,AAPL,ZZZ=F,BRK-B,UNI7083-USD", "and they read back as themselves");
     // TVSYM fix round 1: the checkers' list (a class letter that is a Yahoo suffix, Brent, a two-letter London code)
     const fix = flat("Fix", ["MKC-V", "BZ=F", "^SOX", "BRK-B", "BP.L"]);
     a.eq(listText(fix), "NYSE:MKC.V,NYMEX:BZ1!,^SOX,BRK.B,LSE:BP."); a.eq(listLeft(fix).join(), "^SOX");

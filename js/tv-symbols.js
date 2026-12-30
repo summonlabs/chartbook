@@ -38,6 +38,105 @@
 
 const up = s => String(s ?? "").trim().toUpperCase();
 
+/** Live-verified Yahoo continuous futures contracts mapped to TradingView "1!" notation.
+    Every contract below was probed against Yahoo Finance and returned HTTP 200 with a finite
+    regularMarketPrice and daily bars. Yahoo's "=F" spelling stays internal for data, storage,
+    and API requests; TradingView's "1!" spelling (e.g. ES1!) is shown and accepted across the UI. */
+export const FUTURES_CATALOG = Object.freeze([
+  // Equity Index
+  { yahoo: "ES=F", tv: "CME_MINI:ES1!", name: "E-Mini S&P 500 Futures", exch: "CME", group: "Equity Index" },
+  { yahoo: "NQ=F", tv: "CME_MINI:NQ1!", name: "E-Mini Nasdaq-100 Futures", exch: "CME", group: "Equity Index" },
+  { yahoo: "YM=F", tv: "CBOT_MINI:YM1!", name: "E-Mini Dow Futures", exch: "CBOT", group: "Equity Index" },
+  { yahoo: "RTY=F", tv: "CME_MINI:RTY1!", name: "E-Mini Russell 2000 Futures", exch: "CME", group: "Equity Index" },
+  { yahoo: "MES=F", tv: "CME_MINI:MES1!", name: "Micro E-Mini S&P 500 Futures", exch: "CME", group: "Equity Index" },
+  { yahoo: "MNQ=F", tv: "CME_MINI:MNQ1!", name: "Micro E-Mini Nasdaq-100 Futures", exch: "CME", group: "Equity Index" },
+  { yahoo: "MYM=F", tv: "CBOT_MINI:MYM1!", name: "Micro E-Mini Dow Futures", exch: "CBOT", group: "Equity Index" },
+  { yahoo: "M2K=F", tv: "CME_MINI:M2K1!", name: "Micro E-Mini Russell 2000 Futures", exch: "CME", group: "Equity Index" },
+  { yahoo: "NKD=F", tv: "CME:NKD1!", name: "Nikkei 225 (USD) Futures", exch: "CME", group: "Equity Index" },
+  { yahoo: "NIY=F", tv: "CME:NIY1!", name: "Nikkei 225 (Yen) Futures", exch: "CME", group: "Equity Index" },
+  // Rates / Treasuries
+  { yahoo: "ZB=F", tv: "CBOT:ZB1!", name: "30-Year U.S. Treasury Bond Futures", exch: "CBOT", group: "Rates" },
+  { yahoo: "ZN=F", tv: "CBOT:ZN1!", name: "10-Year T-Note Futures", exch: "CBOT", group: "Rates" },
+  { yahoo: "ZF=F", tv: "CBOT:ZF1!", name: "5-Year T-Note Futures", exch: "CBOT", group: "Rates" },
+  { yahoo: "ZT=F", tv: "CBOT:ZT1!", name: "2-Year T-Note Futures", exch: "CBOT", group: "Rates" },
+  { yahoo: "Z3N=F", tv: "CBOT:Z3N1!", name: "3-Year T-Note Futures", exch: "CBOT", group: "Rates" },
+  { yahoo: "UB=F", tv: "CBOT:UB1!", name: "Ultra U.S. Treasury Bond Futures", exch: "CBOT", group: "Rates" },
+  { yahoo: "TN=F", tv: "CBOT:TN1!", name: "Ultra 10-Year T-Note Futures", exch: "CBOT", group: "Rates" },
+  { yahoo: "ZQ=F", tv: "CBOT:ZQ1!", name: "30-Day Fed Funds Futures", exch: "CBOT", group: "Rates" },
+  { yahoo: "SR3=F", tv: "CME:SR31!", name: "3-Month SOFR Futures", exch: "CME", group: "Rates" },
+  { yahoo: "10Y=F", tv: "CBOT:10Y1!", name: "Micro 10-Year Yield Futures", exch: "CBOT", group: "Rates" },
+  // Energy
+  { yahoo: "CL=F", tv: "NYMEX:CL1!", name: "WTI Crude Oil Futures", exch: "NYMEX", group: "Energy" },
+  { yahoo: "NG=F", tv: "NYMEX:NG1!", name: "Natural Gas Futures", exch: "NYMEX", group: "Energy" },
+  { yahoo: "BZ=F", tv: "NYMEX:BZ1!", name: "Brent Crude Oil Futures", exch: "NYMEX", group: "Energy" },
+  { yahoo: "RB=F", tv: "NYMEX:RB1!", name: "RBOB Gasoline Futures", exch: "NYMEX", group: "Energy" },
+  { yahoo: "HO=F", tv: "NYMEX:HO1!", name: "Heating Oil Futures", exch: "NYMEX", group: "Energy" },
+  { yahoo: "MCL=F", tv: "NYMEX:MCL1!", name: "Micro WTI Crude Oil Futures", exch: "NYMEX", group: "Energy" },
+  { yahoo: "MNG=F", tv: "NYMEX:MNG1!", name: "Micro Natural Gas Futures", exch: "NYMEX", group: "Energy" },
+  { yahoo: "QM=F", tv: "NYMEX:QM1!", name: "E-Mini Crude Oil Futures", exch: "NYMEX", group: "Energy" },
+  { yahoo: "QG=F", tv: "NYMEX:QG1!", name: "E-Mini Natural Gas Futures", exch: "NYMEX", group: "Energy" },
+  // Metals
+  { yahoo: "GC=F", tv: "COMEX:GC1!", name: "Gold Futures", exch: "COMEX", group: "Metals" },
+  { yahoo: "SI=F", tv: "COMEX:SI1!", name: "Silver Futures", exch: "COMEX", group: "Metals" },
+  { yahoo: "HG=F", tv: "COMEX:HG1!", name: "Copper Futures", exch: "COMEX", group: "Metals" },
+  { yahoo: "PL=F", tv: "NYMEX:PL1!", name: "Platinum Futures", exch: "NYMEX", group: "Metals" },
+  { yahoo: "PA=F", tv: "NYMEX:PA1!", name: "Palladium Futures", exch: "NYMEX", group: "Metals" },
+  { yahoo: "MGC=F", tv: "COMEX:MGC1!", name: "Micro Gold Futures", exch: "COMEX", group: "Metals" },
+  { yahoo: "SIL=F", tv: "COMEX:SIL1!", name: "Micro Silver Futures", exch: "COMEX", group: "Metals" },
+  { yahoo: "MHG=F", tv: "COMEX:MHG1!", name: "Micro Copper Futures", exch: "COMEX", group: "Metals" },
+  { yahoo: "QO=F", tv: "COMEX:QO1!", name: "E-Mini Gold Futures", exch: "COMEX", group: "Metals" },
+  { yahoo: "QI=F", tv: "COMEX:QI1!", name: "E-Mini Silver Futures", exch: "COMEX", group: "Metals" },
+  { yahoo: "ALI=F", tv: "COMEX:ALI1!", name: "Aluminum Futures", exch: "COMEX", group: "Metals" },
+  { yahoo: "HRC=F", tv: "COMEX:HRC1!", name: "U.S. Midwest Steel Futures", exch: "COMEX", group: "Metals" },
+  // Agriculture (Grains & Oilseeds)
+  { yahoo: "ZC=F", tv: "CBOT:ZC1!", name: "Corn Futures", exch: "CBOT", group: "Agriculture" },
+  { yahoo: "ZS=F", tv: "CBOT:ZS1!", name: "Soybean Futures", exch: "CBOT", group: "Agriculture" },
+  { yahoo: "ZW=F", tv: "CBOT:ZW1!", name: "Chicago SRW Wheat Futures", exch: "CBOT", group: "Agriculture" },
+  { yahoo: "KE=F", tv: "CBOT:KE1!", name: "KC HRW Wheat Futures", exch: "CBOT", group: "Agriculture" },
+  { yahoo: "ZM=F", tv: "CBOT:ZM1!", name: "Soybean Meal Futures", exch: "CBOT", group: "Agriculture" },
+  { yahoo: "ZL=F", tv: "CBOT:ZL1!", name: "Soybean Oil Futures", exch: "CBOT", group: "Agriculture" },
+  { yahoo: "ZO=F", tv: "CBOT:ZO1!", name: "Oat Futures", exch: "CBOT", group: "Agriculture" },
+  { yahoo: "ZR=F", tv: "CBOT:ZR1!", name: "Rough Rice Futures", exch: "CBOT", group: "Agriculture" },
+  { yahoo: "XC=F", tv: "CBOT:XC1!", name: "Mini Corn Futures", exch: "CBOT", group: "Agriculture" },
+  { yahoo: "XK=F", tv: "CBOT:XK1!", name: "Mini Soybean Futures", exch: "CBOT", group: "Agriculture" },
+  { yahoo: "XW=F", tv: "CBOT:XW1!", name: "Mini Wheat Futures", exch: "CBOT", group: "Agriculture" },
+  // Livestock & Dairy
+  { yahoo: "LE=F", tv: "CME:LE1!", name: "Live Cattle Futures", exch: "CME", group: "Livestock" },
+  { yahoo: "HE=F", tv: "CME:HE1!", name: "Lean Hog Futures", exch: "CME", group: "Livestock" },
+  { yahoo: "GF=F", tv: "CME:GF1!", name: "Feeder Cattle Futures", exch: "CME", group: "Livestock" },
+  { yahoo: "DC=F", tv: "CME:DC1!", name: "Class III Milk Futures", exch: "CME", group: "Livestock" },
+  // Softs & Lumber
+  { yahoo: "KC=F", tv: "ICEUS:KC1!", name: "Coffee Futures", exch: "ICE", group: "Softs" },
+  { yahoo: "SB=F", tv: "ICEUS:SB1!", name: "Sugar #11 Futures", exch: "ICE", group: "Softs" },
+  { yahoo: "CT=F", tv: "ICEUS:CT1!", name: "Cotton Futures", exch: "ICE", group: "Softs" },
+  { yahoo: "CC=F", tv: "ICEUS:CC1!", name: "Cocoa Futures", exch: "ICE", group: "Softs" },
+  { yahoo: "OJ=F", tv: "ICEUS:OJ1!", name: "Orange Juice Futures", exch: "ICE", group: "Softs" },
+  { yahoo: "LBR=F", tv: "CME:LBR1!", name: "Lumber Futures", exch: "CME", group: "Softs" },
+  // FX / Currency Futures
+  { yahoo: "6E=F", tv: "CME:6E1!", name: "Euro FX Futures", exch: "CME", group: "FX" },
+  { yahoo: "6J=F", tv: "CME:6J1!", name: "Japanese Yen Futures", exch: "CME", group: "FX" },
+  { yahoo: "6B=F", tv: "CME:6B1!", name: "British Pound Futures", exch: "CME", group: "FX" },
+  { yahoo: "6A=F", tv: "CME:6A1!", name: "Australian Dollar Futures", exch: "CME", group: "FX" },
+  { yahoo: "6C=F", tv: "CME:6C1!", name: "Canadian Dollar Futures", exch: "CME", group: "FX" },
+  { yahoo: "6S=F", tv: "CME:6S1!", name: "Swiss Franc Futures", exch: "CME", group: "FX" },
+  { yahoo: "6N=F", tv: "CME:6N1!", name: "New Zealand Dollar Futures", exch: "CME", group: "FX" },
+  { yahoo: "6M=F", tv: "CME:6M1!", name: "Mexican Peso Futures", exch: "CME", group: "FX" },
+  { yahoo: "M6E=F", tv: "CME:M6E1!", name: "Micro Euro FX Futures", exch: "CME", group: "FX" },
+  { yahoo: "M6B=F", tv: "CME:M6B1!", name: "Micro British Pound Futures", exch: "CME", group: "FX" },
+  { yahoo: "M6A=F", tv: "CME:M6A1!", name: "Micro Australian Dollar Futures", exch: "CME", group: "FX" },
+  { yahoo: "E7=F", tv: "CME:E71!", name: "E-Mini Euro FX Futures", exch: "CME", group: "FX" },
+  { yahoo: "J7=F", tv: "CME:J71!", name: "E-Mini Japanese Yen Futures", exch: "CME", group: "FX" },
+  // Crypto Futures (CME)
+  { yahoo: "BTC=F", tv: "CME:BTC1!", name: "CME Bitcoin Futures", exch: "CME", group: "Crypto" },
+  { yahoo: "MBT=F", tv: "CME:MBT1!", name: "CME Micro Bitcoin Futures", exch: "CME", group: "Crypto" },
+  { yahoo: "ETH=F", tv: "CME:ETH1!", name: "CME Ether Futures", exch: "CME", group: "Crypto" },
+  { yahoo: "MET=F", tv: "CME:MET1!", name: "CME Micro Ether Futures", exch: "CME", group: "Crypto" },
+  { yahoo: "SOL=F", tv: "CME:SOL1!", name: "CME Solana Futures", exch: "CME", group: "Crypto" },
+  { yahoo: "XRP=F", tv: "CME:XRP1!", name: "CME XRP Futures", exch: "CME", group: "Crypto" },
+].map(f => Object.freeze({ ...f, label: f.tv.slice(f.tv.indexOf(":") + 1), root: f.yahoo.slice(0, -2) })));
+
+const FUTURE_BY_YAHOO = new Map(FUTURES_CATALOG.map(f => [f.yahoo, f]));
+
 /** Yahoo -> TradingView for the symbols no rule can spell: indices, rates and the continuous futures. */
 export const TV_NAMES = Object.freeze({
   // US indices and rates (the default list's ^TNX; the market strip's ^GSPC, ^IXIC, ^DJI, ^RUT, ^VIX, DX-Y.NYB)
@@ -46,10 +145,7 @@ export const TV_NAMES = Object.freeze({
   // the market strip's other indices (markets-model.js SHORT_NAMES)
   "^FTSE": "TVC:UKX", "^GDAXI": "XETR:DAX", "^FCHI": "EURONEXT:PX1", "^STOXX50E": "TVC:SX5E", "^N225": "TVC:NI225", "^HSI": "TVC:HSI",
   // futures: Yahoo's continuous contract -> TradingView's "1!" (the front month, rolled) on its exchange
-  "ES=F": "CME_MINI:ES1!", "NQ=F": "CME_MINI:NQ1!", "RTY=F": "CME_MINI:RTY1!", "YM=F": "CBOT_MINI:YM1!",
-  "ZB=F": "CBOT:ZB1!", "ZN=F": "CBOT:ZN1!",
-  "CL=F": "NYMEX:CL1!", "NG=F": "NYMEX:NG1!", "BZ=F": "NYMEX:BZ1!",
-  "GC=F": "COMEX:GC1!", "SI=F": "COMEX:SI1!", "HG=F": "COMEX:HG1!",
+  ...Object.fromEntries(FUTURES_CATALOG.map(f => [f.yahoo, f.tv])),
 });
 /** The TradingView names of TV_NAMES that are read back without their prefix: names no listed ticker has (the
     futures' "1!", the US index names, names with a digit). DAX (a Nasdaq ETF's ticker), UKX and HSI need theirs. */
@@ -151,3 +247,95 @@ export function fromTradingView(text){
 }
 /** Whether `text` is a TradingView spelling this module reads back (it maps to something else). */
 export const isTradingViewSpelling = text => { const s = up(text); return !!s && fromTradingView(s) !== s; };
+
+const YAHOO_FUTURE = /^([A-Z0-9]{1,5})=F$/;
+/** The user-facing symbol label: continuous Yahoo futures (=F) render as TradingView "1!" names
+    (ES=F -> ES1!, NQ=F -> NQ1!, YM=F -> YM1!, ratios leg-by-leg); every other symbol is unchanged. */
+export function displaySymbol(sym){
+  if(sym == null || sym === "") return "";
+  const raw = String(sym), t = raw.trim();
+  if(!t) return "";
+  if(t.includes("/")) return t.split("/").map(part => displaySymbol(part)).join("/");
+  const u = t.toUpperCase();
+  const m = YAHOO_FUTURE.exec(u);
+  if(m){
+    const tv = TV_NAMES[u];
+    return tv ? tv.slice(tv.indexOf(":") + 1) : `${m[1]}1!`;
+  }
+  return raw;
+}
+/** If `text` is a continuous future in TradingView's "1!" form (with or without EXCHANGE:),
+    return its Yahoo "=F" symbol; otherwise null. */
+export function resolveFutureInput(text){
+  const s = up(text);
+  if(!s) return null;
+  const colon = s.indexOf(":");
+  const body = colon >= 0 ? s.slice(colon + 1) : s;
+  if(!CONT.test(body)) return null;
+  const y = fromTradingView(s);
+  return YAHOO_FUTURE.test(y) ? y : null;
+}
+/** A Yahoo-search-shaped result item for a continuous future symbol (Yahoo "=F"). */
+export function futureSearchItem(yahooSym){
+  const y = up(yahooSym), f = FUTURE_BY_YAHOO.get(y);
+  if(f){
+    return { symbol: f.yahoo, display: f.label, shortname: f.name, longname: f.name,
+             exchange: f.exch, exchDisp: f.exch, quoteType: "FUTURE", typeDisp: "Futures" };
+  }
+  const disp = displaySymbol(y);
+  return { symbol: y, display: disp, shortname: `${disp} Futures`, longname: `${disp} Futures`,
+           exchange: "", exchDisp: "", quoteType: "FUTURE", typeDisp: "Futures" };
+}
+/** Search FUTURES_CATALOG for entries matching `query` (label, root, Yahoo symbol, TV symbol,
+    name, or group), ranked best-first. */
+export function searchFutures(query, limit = 12){
+  const q = up(query);
+  if(!q) return [];
+  const lower = q.toLowerCase();
+  const qColon = q.indexOf(":");
+  const qBody = qColon >= 0 ? q.slice(qColon + 1) : q;
+  const scored = [];
+  for(let i = 0; i < FUTURES_CATALOG.length; i++){
+    const f = FUTURES_CATALOG[i];
+    let rank = -1;
+    if(f.label === q || f.yahoo === q || f.tv === q || (qColon >= 0 && f.label === qBody)) rank = 0;
+    else if(f.root === q || (/(?:1!?|=)$/.test(q) && (f.label.startsWith(q) || f.yahoo.startsWith(q)))) rank = 1;
+    else if((q.length >= 2 || /^\d/.test(q)) && (f.label.startsWith(q) || f.root.startsWith(q))) rank = 2;
+    else if(q.length >= 3 && (f.name.toLowerCase().includes(lower) || f.group.toLowerCase().includes(lower))) rank = 3;
+    if(rank >= 0) scored.push({ f, rank, i });
+  }
+  scored.sort((a, b) => a.rank - b.rank || a.i - b.i);
+  return scored.slice(0, limit).map(x => futureSearchItem(x.f.yahoo));
+}
+/** Merge matching FUTURES_CATALOG entries into Yahoo's search `quotes`, deduplicating by symbol,
+    enriching catalog futures with `display: "XX1!"`, and prioritizing futures for 1! / =F / "future"
+    queries. */
+export function mergeFutureResults(query, quotes, limit = 25){
+  const list = Array.isArray(quotes) ? quotes : [];
+  const enriched = [];
+  const seen = new Set();
+  for(const r of list){
+    if(!r || !r.symbol) continue;
+    const key = up(r.symbol);
+    if(seen.has(key)) continue;
+    seen.add(key);
+    const f = FUTURE_BY_YAHOO.get(key);
+    enriched.push(f ? { ...r, display: f.label } : r);
+  }
+  const futs = searchFutures(query);
+  if(!futs.length) return enriched.slice(0, limit);
+  const q = up(query);
+  const futSpecific = !!resolveFutureInput(q)
+    || (/(?:1!?|=F?)$/i.test(q) && (futs[0].display.startsWith(q) || futs[0].symbol.startsWith(q)))
+    || /FUTURE/i.test(q);
+  const fresh = futs.filter(f => !seen.has(up(f.symbol)));
+  if(futSpecific){
+    const futSet = new Set(futs.map(f => up(f.symbol)));
+    const rest = enriched.filter(r => !futSet.has(up(r.symbol)));
+    return [...futs, ...rest].slice(0, limit);
+  }
+  if(!fresh.length) return enriched.slice(0, limit);
+  const exactIdx = enriched.findIndex(r => up(r.symbol) === q);
+  if(exactIdx === 0) return [enriched[0], ...fresh, ...enriched.slice(1)].slice(0, limit);
+  return [...fresh, ...enriched].slice(0, limit);
+}

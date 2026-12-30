@@ -18,6 +18,7 @@ import { showChartView } from "./layout.js";
 import { parseRatio, ratioQuery, ratioResult, ratioResults } from "./compare-model.js";
 import { parseFred } from "./userdata.js";              // item 25
 import { fredResults } from "./fred-model.js";
+import { displaySymbol, resolveFutureInput, searchFutures, mergeFutureResults, futureSearchItem } from "./tv-symbols.js";
 
 /* Item 20: other modes the search opens in (js/compare.js: "compare"), each {title, pick(sym),
    ratio: a typed "AAPL/SPY" is offered too}. "set" (Change symbol) offers ratios as well; "add"
@@ -112,6 +113,8 @@ export function typedSymbol(q, ratio = false, fred = false){
   // item 20: "AAPL/SPY" (fix round 2: a ratio whatever it reads like; a typed ratio is always listed,
   // and a share class comes first only once Yahoo's search names it: startSearch)
   if(ratio){ const r = parseRatio(s); if(r) return r.symbol; }
+  const fut = resolveFutureInput(s);
+  if(fut) return fut;
   return SYMBOL_RE.test(s) ? s : null;
 }
 /** Item 45: the list is empty: the shared empty state, with what Enter does now (open or add the
@@ -184,6 +187,18 @@ function startSearch(delay){
     inventory.then(entries => { if(token === revision && isSearchOpen()) showLocal(q,entries); });
     return;
   }
+  // Single-token continuous future in TradingView's "1!" form (ES1!, NQ1!, YM1!, CME_MINI:ES1!):
+  // resolves immediately to Yahoo's "=F" symbol in every search mode (set, add, compare, portfolio).
+  if(!/[,;\s]/.test(q)){
+    const fut = resolveFutureInput(q);
+    if(fut){
+      const hits = searchFutures(q);
+      searchResults = hits.length ? hits : [futureSearchItem(fut)];
+      searchSel = 0; shownQuery = q;
+      renderResults(); speakResults(false);
+      return;
+    }
+  }
   // item 32: several tickers typed or pasted into the add box are one result: "Add 3 symbols"
   // (each is checked through the search when it is picked); no request now
   if(searchMode === "add" && looksLikeList(q)){
@@ -225,7 +240,7 @@ function startSearch(delay){
     sent: () => { askedQuery = q; },
     answer: quotes => {
       askedQuery = null;
-      searchResults = ratio ? ratioResults(rq, quotes) : quotes;      // fix round 2: the share class first where Yahoo knows it
+      searchResults = ratio ? ratioResults(rq, quotes) : mergeFutureResults(q, quotes);      // fix round 2: the share class first where Yahoo knows it
       if(own) searchResults = [own, ...searchResults];     // item 40 (the one selected since: the list grew under it)
       searchSel = 0; shownQuery = q;
       renderResults();
@@ -233,8 +248,10 @@ function startSearch(delay){
     },
     failed: () => {
       askedQuery = null;
-      if(ratio || own){                                    // fix round 2: no check: the ratio stays the result
-        searchResults = [own || ratioResult(ratio)]; searchSel = 0; shownQuery = q;
+      const futs = !ratio && !own ? searchFutures(q) : [];
+      if(ratio || own || futs.length){                                    // fix round 2: no check: the ratio stays the result
+        searchResults = own ? [own] : ratio ? [ratioResult(ratio)] : futs;
+        searchSel = 0; shownQuery = q;
         renderResults(); speakResults(false);
       } else {
         searchResults = []; shownQuery = q;
@@ -256,7 +273,7 @@ function renderResults(){
     b.type = "button"; b.id = "res-" + i; b.tabIndex = -1;
     b.setAttribute("role", "option"); b.setAttribute("aria-selected", i === searchSel ? "true" : "false");
     // every field is a search-response string: escaped (item 6)
-    b.innerHTML = `<span class="rsym">${escapeHtml(r.symbol)}</span><span class="rname">${escapeHtml(r.shortname||r.longname||"")}</span>
+    b.innerHTML = `<span class="rsym">${escapeHtml(r.display || displaySymbol(r.symbol))}</span><span class="rname">${escapeHtml(r.shortname||r.longname||"")}</span>
       <span class="rtype">${escapeHtml(TYPE_LABEL[r.quoteType]||r.typeDisp||r.quoteType||"")}</span><span class="rexch">${escapeHtml(r.exchDisp||r.exchange||"")}</span>`;
     b.addEventListener("click", ()=>pickResult(i));
     host.appendChild(b);
@@ -351,9 +368,9 @@ function pickSymbol(sym, quoteType = null){
   if(mode){ closeSearch(); mode.pick(sym, quoteType); if(!mode.stay) showChartView(); return; }
   if(searchMode==="add"){
     // item 32: into the section asked for (a section header's +), else the one of its kind
-    const sec = addSection;
+    const sec = addSection, disp = displaySymbol(sym);
     const added = addToWatch(sym, { kind: quoteType ? seedKind(sym, quoteType) : null, secId: sec });
-    toast(added ? `${sym} added to watchlist` : isWatchMember(sym) ? `${sym} is already in the watchlist` : `${sym} can't be added to the watchlist`);
+    toast(added ? `${disp} added to watchlist` : isWatchMember(sym) ? `${disp} is already in the watchlist` : `${disp} can't be added to the watchlist`);
     closeSearch();
   } else { closeSearch(); setSymbol(sym); showChartView(); }   // item 46: on a phone, its chart is shown
 }

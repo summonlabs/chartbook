@@ -71,6 +71,7 @@ import { cleanNotes, cleanTheses, noteOrder } from "./notes-model.js";   // item
 import { TYPE_IDS } from "./chart-types.js";             // item 38
 import { cleanLayoutState, cleanSavedLayouts, cleanCellSpec, layoutOrder, CELL_VIEW_KEYS } from "./cells-model.js";   // item 39 part 2
 import { GUEST_WATCH } from "./welcome-model.js";       // item 52 fix round 1: the guest edition's defaults
+import { resolveFutureInput } from "./tv-symbols.js";
 
 export const SCHEMA = 2;
 export const NONE_ETAG = "none";                      // the server's ETag when there is no file
@@ -95,7 +96,8 @@ export function parseRatio(s){
   if(typeof s !== "string" || s.indexOf("/") < 0) return null;
   const parts = s.split("/");
   if(parts.length !== 2) return null;
-  const num = parts[0].trim().toUpperCase(), den = parts[1].trim().toUpperCase();
+  const num = resolveFutureInput(parts[0]) || parts[0].trim().toUpperCase();
+  const den = resolveFutureInput(parts[1]) || parts[1].trim().toUpperCase();
   if(!SYMBOL_RE.test(num) || !SYMBOL_RE.test(den) || num === den) return null;
   return { num, den, symbol: num + "/" + den };
 }

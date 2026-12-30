@@ -17,6 +17,7 @@ import { symbolBadges, sessionBadge, extLine } from "./topbar-model.js";
 import { zoneFor, asOfText, stampText } from "./timezone.js";
 import { setTip } from "./tooltip.js";
 import { heldQuote } from "./quote-store.js";
+import { displaySymbol } from "./tv-symbols.js";
 
 let lastShownPrice = null, flashAlt = false;
 export function resetLastShownPrice(){ lastShownPrice = null; }
@@ -67,7 +68,7 @@ export function renderQuote(){
   // local: the percent too, as the pill shows it ("82.86 ▼ -3.88% SNDK"; solid square ■ on 0.00% / flat market quotes)
   const pct = cut > 0 ? txt.slice(cut + 2).replace(/\)$/, "") + " " : "";
   const glyph = cls === "flat" && m.fred ? "" : ({ up: "▲ ", down: "▼ ", flat: "■ " }[cls] ?? "");
-  document.title = `${fmtPrice(price,prec)} ${glyph}${pct}${state.symbol} · ChartBook`;
+  document.title = `${fmtPrice(price,prec)} ${glyph}${pct}${displaySymbol(state.symbol)} · ChartBook`;
   try{ localStorage.setItem("cd.lastTitle", document.title); }catch{}      // the next open starts with it (js/early-title.js)
 }
 /** Item 39 part 2 fix round 2: the active chart has none of its own view's bars on screen (a layout cell whose load
@@ -86,7 +87,7 @@ export function renderNoQuote(){
   setText($("#qStateTxt"), "—");
   const box = $("#quoteBox"); if(box) setTitle(box, "");
   lastShownPrice = null;                        // (no flash from the other chart's price when this one's comes)
-  const t = `${state.symbol} · ChartBook`;
+  const t = `${displaySymbol(state.symbol)} · ChartBook`;
   if(document.title !== t) document.title = t;
 }
 /** The session label (#qState) for the chart's meta at `now`; the DOM is written only when it
@@ -142,7 +143,7 @@ function setSymbolText(el, t){
     (loader.js setSymbol, main.js boot and applyRemote); renderQuote refreshes the badges once the
     new meta is on screen. */
 export function renderSymbolButton(){
-  setSymbolText($("#symBtnTxt"), String(state.symbol ?? ""));
+  setSymbolText($("#symBtnTxt"), displaySymbol(state.symbol));
   renderSymbolBadges();
 }
 /** Item 43: the exchange and type badges beside the symbol (only for the meta of the symbol shown). */

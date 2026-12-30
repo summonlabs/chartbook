@@ -91,6 +91,7 @@ export function kindOf(type, sym){
   const t = String(type || "").toUpperCase();
   if(t === "CRYPTOCURRENCY") return "crypto";
   if(t === "FUTURE") return "future";
+  if(t === "ALTSYMBOL" && /=F$/i.test(String(sym || ""))) return "future";
   if(t === "CURRENCY") return "fx";
   if(t === "FRED" || /^FRED:/i.test(String(sym || ""))) return "fred";
   if(t) return "exchange";
