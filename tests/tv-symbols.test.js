@@ -165,12 +165,15 @@ export default function(t){
     a.eq(syms(me).slice(0, 2).join(), "META,CRML", "me keeps Yahoo results ahead of futures");
     a.ok(syms(me).indexOf("MES=F") > 1, "me appends MES=F after Yahoo results");
 
-    // "sol": never matches inside "gasoline" (RB=F); bare root SOL puts SOL=F first unless exact stock SOL exists
+    // "sol": never matches inside "gasoline" (RB=F); the name of a coin is the coin, its future right after it
     const solFuts = syms(searchFutures("sol"));
     a.ok(!solFuts.includes("RB=F"), "sol must not match RB=F (gasoline)");
     const sol = mergeFutureResults("sol", [{ symbol: "SOL-USD" }, { symbol: "SOL=F" }]);
-    a.eq(syms(sol).join(), "SOL=F,SOL-USD", "bare root sol puts SOL=F first without RB=F");
-    a.eq(sol[0].display, "SOL1!");
+    a.eq(syms(sol).join(), "SOL-USD,SOL=F", "the coin first, without RB=F");
+    a.eq(sol[1].display, "SOL1!");
+    for(const [q, quotes, want] of [["btc", "BTC-USD,BTCC-B.TO,BTCC-U.TO", "BTC-USD,BTC=F,BTCC-B.TO"], ["eth", "ETH-USD,USDE29470-USD,ETH=F", "ETH-USD,ETH=F,USDE29470-USD"],
+                                    ["sol", "AXMVV,SOL-USD,KTOS", "SOL-USD,SOL=F,AXMVV"], ["xrp", "XRP,XRP-USD,XRP=F", "XRP,XRP=F,XRP-USD"], ["BTC1!", "BTC-USD", "BTC=F,"], ["btc", "BTCC-B.TO", "BTC=F,BTCC-B.TO"]])
+      a.ok(syms(mergeFutureResults(q, quotes.split(",").map(symbol => ({ symbol })))).join().concat(",").startsWith(want), `${q}: ${syms(mergeFutureResults(q, quotes.split(",").map(symbol => ({ symbol })))).slice(0, 4)}`);
     const solExact = mergeFutureResults("sol", [{ symbol: "SOL", quoteType: "EQUITY" }, { symbol: "SOL-USD" }]);
     a.eq(syms(solExact).slice(0, 2).join(), "SOL,SOL=F", "exact stock SOL stays ahead of bare root SOL=F");
     a.ok(!syms(solExact).includes("RB=F"));
@@ -224,7 +227,8 @@ export default function(t){
     a.eq(syms(offlineFutures("ES1")).join(), "ES=F");
     a.eq(syms(offlineFutures("ES1!")).join(), "ES=F");
     a.eq(syms(offlineFutures("ES=F")).join(), "ES=F");
-    a.eq(syms(offlineFutures("sol")).join(), "SOL=F", "offline sol returns SOL=F only, never RB=F");
+    for(const q of ["sol", "btc", "eth", "xrp"]) a.eq(offlineFutures(q).length, 0, `offline ${q}: a coin's name opens no future`);
+    a.eq(syms(offlineFutures("BTC1!")).join(), "BTC=F");
     a.eq(offlineFutures("gold futures")[0]?.symbol, "GC=F");
   });
 }

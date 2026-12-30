@@ -138,6 +138,8 @@ export const FUTURES_CATALOG = Object.freeze([
 const FUTURE_BY_YAHOO = new Map(FUTURES_CATALOG.map(f => [f.yahoo, f]));
 const FUTURE_BY_LABEL = new Map(FUTURES_CATALOG.map(f => [f.label, f]));
 const FUTURE_BY_ROOT = new Map(FUTURES_CATALOG.map(f => [f.root, f]));
+/** Roots that are a coin's own name: typed alone they mean the coin. */
+const COIN_ROOTS = new Set(["BTC", "ETH", "SOL", "XRP"]);
 
 /** Yahoo -> TradingView for the symbols no rule can spell: indices, rates and the continuous futures. */
 export const TV_NAMES = Object.freeze({
@@ -336,12 +338,12 @@ export function searchFutures(query, limit = 12){
   scored.sort((a, b) => a.rank - b.rank || a.i - b.i);
   return scored.slice(0, limit).map(x => futureSearchItem(x.f.yahoo));
 }
-/** Offline fallback futures: only when `query` is clearly a future (explicit or bare root). */
+/** Offline fallback futures: only when `query` is clearly a future (explicit or bare root, not a coin's name). */
 export function offlineFutures(query, limit = 12){
   const kind = futureQueryKind(query);
   if(!kind) return [];
   const q = up(query);
-  if(kind === "root") return [futureSearchItem(FUTURE_BY_ROOT.get(q).yahoo)];
+  if(kind === "root") return COIN_ROOTS.has(q) ? [] : [futureSearchItem(FUTURE_BY_ROOT.get(q).yahoo)];
   const hits = searchFutures(query, limit);
   if(hits.length) return hits;
   const y = resolveFutureInput(q) || (YAHOO_FUTURE.test(q) ? q : null);
@@ -350,7 +352,7 @@ export function offlineFutures(query, limit = 12){
 /** Merge matching FUTURES_CATALOG entries into Yahoo's search `quotes`, deduplicating by symbol
     and enriching catalog futures with `display: "XX1!"`. Futures go first only when the query is
     clearly a future (exact label, root or =F symbol, ending in 1 or 1!, or containing "future");
-    an exact stock match from Yahoo still stays above a bare root. For every other query, Yahoo's
+    an exact stock match from Yahoo, or the coin of that name, still stays above a bare root. For every other query, Yahoo's
     order is preserved and missing futures are appended after. */
 export function mergeFutureResults(query, quotes, limit = 25){
   const list = Array.isArray(quotes) ? quotes : [];
@@ -385,7 +387,8 @@ export function mergeFutureResults(query, quotes, limit = 25){
         return [...enriched, ...extra].slice(0, limit);
       return [...rest.slice(0, exactIdx + 1), rootItem, ...rest.slice(exactIdx + 1), ...extra].slice(0, limit);
     }
-    return [rootItem, ...rest, ...extra].slice(0, limit);
+    const coin = COIN_ROOTS.has(q) ? rest.filter(r => up(r.symbol) === q + "-USD") : [];
+    return [...coin, rootItem, ...rest.filter(r => !coin.includes(r)), ...extra].slice(0, limit);
   }
   const fresh = futs.filter(f => !seen.has(up(f.symbol)));
   return [...enriched, ...fresh].slice(0, limit);

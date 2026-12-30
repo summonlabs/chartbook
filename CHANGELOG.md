@@ -1,5 +1,10 @@
 # Chartbook changelog
 
+## 2.3.2 (Summon Labs' fork of ChartDesk 2.1.0)
+
+- Search: `BTC`, `ETH`, `SOL` and `XRP` open the coin again (or the stock of that name), with its CME future right after it; `BTC1!` opens the future.
+- Position calculator: contract sizes for yen Nikkei, aluminum, steel, milk, Solana and XRP futures.
+
 ## 2.3.1 (Summon Labs' fork of ChartDesk 2.1.0)
 
 - Fixed futures search ranking: catalog futures now go ahead of Yahoo Finance's results only when the query is clearly a future (an exact `1!` label, bare root, or `=F` symbol, a query ending in `1` or `1!`, or containing `"future"`). Exact stock matches from Yahoo still stay above a bare root. For all other queries Yahoo's order is preserved and missing futures are appended after.

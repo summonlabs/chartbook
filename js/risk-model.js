@@ -36,16 +36,16 @@ export const posNum = (v, d, max = 1e15) => fin(v) && v > 0 && v <= max ? v : d;
 /** The dollars one point of a futures contract is worth (its contract size; the grains, quoted in
     cents, per cent of price). Only the common US contracts; an unknown one counts as 1. */
 export const FUTURE_POINT = Object.freeze({
-  "GC=F": 100, "MGC=F": 10, "SI=F": 5000, "SIL=F": 1000, "HG=F": 25000, "MHG=F": 2500, "PL=F": 50, "PA=F": 100, "QO=F": 50, "QI=F": 2500,
+  "GC=F": 100, "MGC=F": 10, "SI=F": 5000, "SIL=F": 1000, "HG=F": 25000, "MHG=F": 2500, "PL=F": 50, "PA=F": 100, "QO=F": 50, "QI=F": 2500, "ALI=F": 25, "HRC=F": 20,
   "CL=F": 1000, "MCL=F": 100, "BZ=F": 1000, "NG=F": 10000, "MNG=F": 1000, "RB=F": 42000, "HO=F": 42000, "QM=F": 500, "QG=F": 2500,
-  "ES=F": 50, "MES=F": 5, "NQ=F": 20, "MNQ=F": 2, "YM=F": 5, "MYM=F": 0.5, "RTY=F": 50, "M2K=F": 5, "NKD=F": 5,
+  "ES=F": 50, "MES=F": 5, "NQ=F": 20, "MNQ=F": 2, "YM=F": 5, "MYM=F": 0.5, "RTY=F": 50, "M2K=F": 5, "NKD=F": 5, "NIY=F": 500,
   "ZB=F": 1000, "UB=F": 1000, "ZN=F": 1000, "TN=F": 1000, "ZF=F": 1000, "Z3N=F": 2000, "ZT=F": 2000, "ZQ=F": 4167, "SR3=F": 2500, "10Y=F": 1000,
   "ZC=F": 50, "ZS=F": 50, "ZW=F": 50, "KE=F": 50, "ZL=F": 600, "ZM=F": 100, "ZO=F": 50, "ZR=F": 2000, "XC=F": 10, "XK=F": 10, "XW=F": 10,
-  "LE=F": 400, "HE=F": 400, "GF=F": 500,
+  "LE=F": 400, "HE=F": 400, "GF=F": 500, "DC=F": 2000,
   "KC=F": 375, "SB=F": 1120, "CT=F": 500, "CC=F": 10, "OJ=F": 150, "LBR=F": 27.5,
   "6E=F": 125000, "6J=F": 12500000, "6B=F": 62500, "6A=F": 100000, "6C=F": 100000, "6S=F": 125000, "6N=F": 100000, "6M=F": 500000,
   "M6E=F": 12500, "M6B=F": 6250, "M6A=F": 10000, "E7=F": 62500, "J7=F": 6250000,
-  "BTC=F": 5, "MBT=F": 0.1, "ETH=F": 50, "MET=F": 0.1,
+  "BTC=F": 5, "MBT=F": 0.1, "ETH=F": 50, "MET=F": 0.1, "SOL=F": 500, "XRP=F": 50000,
 });
 /** How a position in `symbol` is counted: {kind, one, many (its unit in words), dec (decimals of a
     quantity), mult (what one unit's price is multiplied by), known (the contract size is known),
