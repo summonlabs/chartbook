@@ -13057,6 +13057,20 @@ function item35(t){
         a.eq(asked.join(), "QXZ-B"); a.eq(state.symbol, "QXZ-B", "the class, as in the symbol search"); await settled(Lo);
         PL.openPalette(); type("qxz/b"); await wait(330); a.eq(rows().map(r => r.dataset.id).join(), "s:QXZ-B,s:QXZ/B,s:QXZ-A"); type("AAA/B"); await wait(330); a.eq(rows().map(r => r.dataset.id).join(), "s:AAA/B", "no such class: the ratio alone");
         asked.length = 0; type("AAA/QXZLY"); a.eq(rows()[0].querySelector(".pal-sym").textContent, "AAA/QXZLY", "a ratio, with no request"); await wait(330); a.eq(asked.length, 0);
+        // 2.3.1: palette keeps Yahoo order for ordinary words and only falls back offline for clearly-future queries
+        HITS.me = [{ symbol: "META", shortname: "Meta Platforms" }, { symbol: "CRML", shortname: "Critical Metals" }];
+        type("me"); await wait(330);
+        a.eq(rows().filter(r => r.dataset.id?.startsWith("s:"))[0]?.dataset.id, "s:META", "me keeps META first in palette");
+        down = true;
+        for(const w of ["me", "euro", "energy", "gold", "micro"]){
+          type(w); await wait(330);
+          a.ok(!rows().some(r => r.dataset.id?.endsWith("=F")), `offline palette does not inject futures for ${w}`);
+        }
+        type("ES"); await wait(330);
+        a.ok(rows().some(r => r.dataset.id === "s:ES=F"), "offline palette offers ES1! for bare root ES");
+        type("ES1"); await wait(330);
+        a.ok(rows().some(r => r.dataset.id === "s:ES=F"), "offline palette offers ES1! for ES1");
+        down = false;
         type("qxnothing"); await wait(330); a.eq(rows()[0].textContent, "QXNOTHINGOpen it as a symbol"); type("qx nothing here"); await wait(330); a.eq(rows().length, 0); a.ok(list().hidden, "no listbox without options"); a.ok(/Nothing matches “qx nothing here”/.test(env.$("#palNote").textContent)); a.eq(inp.getAttribute("aria-activedescendant"), null);
         keydown(env, inp, "Enter"); a.ok(PL.isPaletteOpen(), "nothing to run"); keydown(env, inp, "Escape"); a.ok(!PL.isPaletteOpen());
       } finally { SH.unregisterCommand("probe.run"); globalThis.fetch = real; done(); PL.closePalette(); env.$("#palWrap")?.remove(); }      // (the next page builds its own)

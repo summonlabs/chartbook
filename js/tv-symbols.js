@@ -136,6 +136,8 @@ export const FUTURES_CATALOG = Object.freeze([
 ].map(f => Object.freeze({ ...f, label: f.tv.slice(f.tv.indexOf(":") + 1), root: f.yahoo.slice(0, -2) })));
 
 const FUTURE_BY_YAHOO = new Map(FUTURES_CATALOG.map(f => [f.yahoo, f]));
+const FUTURE_BY_LABEL = new Map(FUTURES_CATALOG.map(f => [f.label, f]));
+const FUTURE_BY_ROOT = new Map(FUTURES_CATALOG.map(f => [f.root, f]));
 
 /** Yahoo -> TradingView for the symbols no rule can spell: indices, rates and the continuous futures. */
 export const TV_NAMES = Object.freeze({
@@ -286,12 +288,38 @@ export function futureSearchItem(yahooSym){
   return { symbol: y, display: disp, shortname: `${disp} Futures`, longname: `${disp} Futures`,
            exchange: "", exchDisp: "", quoteType: "FUTURE", typeDisp: "Futures" };
 }
+function wordStart(text, qLower){
+  const s = text.toLowerCase();
+  let pos = s.indexOf(qLower);
+  while(pos >= 0){
+    if(pos === 0 || !/[a-z0-9]/.test(s[pos - 1])) return true;
+    pos = s.indexOf(qLower, pos + 1);
+  }
+  return false;
+}
+/** Classify whether `query` is clearly a future:
+    - "explicit": exact 1! label, =F symbol, TV symbol, query ending in 1 or 1! matching a catalog
+      label prefix, or a query containing "future".
+    - "root": bare catalog root (ES, NQ, YM, CL, GC, SOL, ...).
+    - null: ordinary word or ticker prefix. */
+export function futureQueryKind(query){
+  const q = up(query);
+  if(!q) return null;
+  const qColon = q.indexOf(":");
+  const qBody = qColon >= 0 ? q.slice(qColon + 1) : q;
+  if(resolveFutureInput(q) || YAHOO_FUTURE.test(q) || FUTURE_BY_LABEL.has(qBody) || FUTURE_BY_YAHOO.has(q)) return "explicit";
+  if(/^[A-Z0-9]+1!?$/.test(qBody) && FUTURES_CATALOG.some(f => f.label.startsWith(qBody))) return "explicit";
+  if(/FUTURE/i.test(q)) return "explicit";
+  if(FUTURE_BY_ROOT.has(q)) return "root";
+  return null;
+}
 /** Search FUTURES_CATALOG for entries matching `query` (label, root, Yahoo symbol, TV symbol,
-    name, or group), ranked best-first. */
+    or word starts in name/group), ranked best-first. */
 export function searchFutures(query, limit = 12){
   const q = up(query);
   if(!q) return [];
   const lower = q.toLowerCase();
+  const tokens = lower.split(/\s+/).filter(Boolean);
   const qColon = q.indexOf(":");
   const qBody = qColon >= 0 ? q.slice(qColon + 1) : q;
   const scored = [];
@@ -301,15 +329,29 @@ export function searchFutures(query, limit = 12){
     if(f.label === q || f.yahoo === q || f.tv === q || (qColon >= 0 && f.label === qBody)) rank = 0;
     else if(f.root === q || (/(?:1!?|=)$/.test(q) && (f.label.startsWith(q) || f.yahoo.startsWith(q)))) rank = 1;
     else if((q.length >= 2 || /^\d/.test(q)) && (f.label.startsWith(q) || f.root.startsWith(q))) rank = 2;
-    else if(q.length >= 3 && (f.name.toLowerCase().includes(lower) || f.group.toLowerCase().includes(lower))) rank = 3;
+    else if(tokens.length > 1 && tokens.every(tok => wordStart(f.name, tok) || wordStart(f.group, tok) || f.label.toLowerCase().startsWith(tok) || f.root.toLowerCase() === tok)) rank = 3;
+    else if(q.length >= 3 && (wordStart(f.name, lower) || wordStart(f.group, lower))) rank = 3;
     if(rank >= 0) scored.push({ f, rank, i });
   }
   scored.sort((a, b) => a.rank - b.rank || a.i - b.i);
   return scored.slice(0, limit).map(x => futureSearchItem(x.f.yahoo));
 }
-/** Merge matching FUTURES_CATALOG entries into Yahoo's search `quotes`, deduplicating by symbol,
-    enriching catalog futures with `display: "XX1!"`, and prioritizing futures for 1! / =F / "future"
-    queries. */
+/** Offline fallback futures: only when `query` is clearly a future (explicit or bare root). */
+export function offlineFutures(query, limit = 12){
+  const kind = futureQueryKind(query);
+  if(!kind) return [];
+  const q = up(query);
+  if(kind === "root") return [futureSearchItem(FUTURE_BY_ROOT.get(q).yahoo)];
+  const hits = searchFutures(query, limit);
+  if(hits.length) return hits;
+  const y = resolveFutureInput(q) || (YAHOO_FUTURE.test(q) ? q : null);
+  return y ? [futureSearchItem(y)] : [];
+}
+/** Merge matching FUTURES_CATALOG entries into Yahoo's search `quotes`, deduplicating by symbol
+    and enriching catalog futures with `display: "XX1!"`. Futures go first only when the query is
+    clearly a future (exact label, root or =F symbol, ending in 1 or 1!, or containing "future");
+    an exact stock match from Yahoo still stays above a bare root. For every other query, Yahoo's
+    order is preserved and missing futures are appended after. */
 export function mergeFutureResults(query, quotes, limit = 25){
   const list = Array.isArray(quotes) ? quotes : [];
   const enriched = [];
@@ -325,17 +367,26 @@ export function mergeFutureResults(query, quotes, limit = 25){
   const futs = searchFutures(query);
   if(!futs.length) return enriched.slice(0, limit);
   const q = up(query);
-  const futSpecific = !!resolveFutureInput(q)
-    || (/(?:1!?|=F?)$/i.test(q) && (futs[0].display.startsWith(q) || futs[0].symbol.startsWith(q)))
-    || /FUTURE/i.test(q);
-  const fresh = futs.filter(f => !seen.has(up(f.symbol)));
-  if(futSpecific){
+  const kind = futureQueryKind(q);
+  if(kind === "explicit"){
     const futSet = new Set(futs.map(f => up(f.symbol)));
     const rest = enriched.filter(r => !futSet.has(up(r.symbol)));
     return [...futs, ...rest].slice(0, limit);
   }
-  if(!fresh.length) return enriched.slice(0, limit);
-  const exactIdx = enriched.findIndex(r => up(r.symbol) === q);
-  if(exactIdx === 0) return [enriched[0], ...fresh, ...enriched.slice(1)].slice(0, limit);
-  return [...fresh, ...enriched].slice(0, limit);
+  if(kind === "root"){
+    const rootSym = FUTURE_BY_ROOT.get(q).yahoo;
+    const rootItem = enriched.find(r => up(r.symbol) === rootSym) || futureSearchItem(rootSym);
+    const rest = enriched.filter(r => up(r.symbol) !== rootSym);
+    const extra = futs.filter(f => up(f.symbol) !== rootSym && !seen.has(up(f.symbol)));
+    const exactIdx = rest.findIndex(r => up(r.symbol) === q && !YAHOO_FUTURE.test(up(r.symbol)));
+    if(exactIdx >= 0){
+      const rootWasBefore = enriched.findIndex(r => up(r.symbol) === rootSym);
+      if(rootWasBefore >= 0 && rootWasBefore < enriched.findIndex(r => up(r.symbol) === q))
+        return [...enriched, ...extra].slice(0, limit);
+      return [...rest.slice(0, exactIdx + 1), rootItem, ...rest.slice(exactIdx + 1), ...extra].slice(0, limit);
+    }
+    return [rootItem, ...rest, ...extra].slice(0, limit);
+  }
+  const fresh = futs.filter(f => !seen.has(up(f.symbol)));
+  return [...enriched, ...fresh].slice(0, limit);
 }

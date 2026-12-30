@@ -20,7 +20,7 @@ import { showChartView, closeMore } from "./layout.js";
 import { modalOpened, modalClosed } from "./modal.js";
 import { announceSoon, cancelAnnounce } from "./announce.js";
 import { activeColumn } from "./chart-instance.js";   // item 39 part 2: focus goes back to the active chart's column
-import { displaySymbol, resolveFutureInput, searchFutures, mergeFutureResults, futureSearchItem } from "./tv-symbols.js";
+import { displaySymbol, resolveFutureInput, searchFutures, offlineFutures, mergeFutureResults, futureSearchItem } from "./tv-symbols.js";
 
 let wrap = null, input = null, list = null, note = null, opener = null;
 let items = [], rows = [], sel = -1, selId = null, moved = false;
@@ -122,13 +122,14 @@ function ask(q, rq, delay){
   askNow = delay ? () => ask(q, rq, 0) : null;
   const done = (quotes, failed) => {
     searching = false; askNow = null;
-    symbols = (rq.ratio ? ratioResults(rq, quotes) : mergeFutureResults(q, quotes)).map(symbolOf);
+    const merged = rq.ratio ? ratioResults(rq, quotes) : failed ? offlineFutures(q) : mergeFutureResults(q, quotes);
+    symbols = merged.map(symbolOf);
     const waited = enterFor === q;
     enterFor = null;
     render();
     if(!waited || sel < 0) return;
-    if(runsAfterSearch(choices(rows)[sel], quotes.length > 0)){ choose(sel); return; }
-    held = `${failed ? "The symbol search isn't answering" : quotes.length ? `“${q}” may be a symbol` : `No symbol found for “${q}”`}: Enter again runs the selected command.`;
+    if(runsAfterSearch(choices(rows)[sel], merged.length > 0)){ choose(sel); return; }
+    held = `${failed && !merged.length ? "The symbol search isn't answering" : merged.length ? `“${q}” may be a symbol` : `No symbol found for “${q}”`}: Enter again runs the selected command.`;
     render();
   };
   search.ask(rq.cls || q, delay, { sent: () => { askNow = null; }, answer: quotes => done(quotes, false), failed: () => done([], true) });

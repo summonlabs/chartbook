@@ -42,7 +42,8 @@ export function names(q, symbol){
   if(!t) return false;
   if(s === t || /^\^?([a-z]+?)(?:\d*-usd|=[fx])?$/.exec(s)?.[1] === t) return true;
   const fut = resolveFutureInput(q);
-  return !!fut && norm(fut) === s;
+  if(fut && norm(fut) === s) return true;
+  return /^[a-z0-9]+1!?$/i.test(t) && s === t.replace(/1!?$/, "") + "=f";
 }
 /** Does the text start a word of the command's group or keywords? (Else a related one has it inside a word.) */
 const startsKeyword = (q, item) => norm(`${item.group} ${item.keywords || ""}`).split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(norm(q)));

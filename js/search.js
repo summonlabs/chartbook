@@ -18,7 +18,7 @@ import { showChartView } from "./layout.js";
 import { parseRatio, ratioQuery, ratioResult, ratioResults } from "./compare-model.js";
 import { parseFred } from "./userdata.js";              // item 25
 import { fredResults } from "./fred-model.js";
-import { displaySymbol, resolveFutureInput, searchFutures, mergeFutureResults, futureSearchItem } from "./tv-symbols.js";
+import { displaySymbol, resolveFutureInput, searchFutures, offlineFutures, mergeFutureResults, futureSearchItem } from "./tv-symbols.js";
 
 /* Item 20: other modes the search opens in (js/compare.js: "compare"), each {title, pick(sym),
    ratio: a typed "AAPL/SPY" is offered too}. "set" (Change symbol) offers ratios as well; "add"
@@ -248,7 +248,7 @@ function startSearch(delay){
     },
     failed: () => {
       askedQuery = null;
-      const futs = !ratio && !own ? searchFutures(q) : [];
+      const futs = !ratio && !own ? offlineFutures(q) : [];
       if(ratio || own || futs.length){                                    // fix round 2: no check: the ratio stays the result
         searchResults = own ? [own] : ratio ? [ratioResult(ratio)] : futs;
         searchSel = 0; shownQuery = q;

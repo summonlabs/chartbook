@@ -4,7 +4,7 @@
    (with and without the EXCHANGE: prefix, TradingView's other sources), that a Yahoo spelling is never changed by the
    reverse map, idempotence both ways, and the round trip. Fixed data, no clock, no network. */
 import { toTradingView, tvSymbol, fromTradingView, isTradingViewSpelling, displaySymbol, resolveFutureInput,
-         searchFutures, mergeFutureResults, futureSearchItem, FUTURES_CATALOG, TV_NAMES, TV_SUFFIX } from "../js/tv-symbols.js";
+         searchFutures, offlineFutures, mergeFutureResults, futureSearchItem, FUTURES_CATALOG, TV_NAMES, TV_SUFFIX } from "../js/tv-symbols.js";
 import { DEFAULT_WATCH } from "../js/state.js";
 import { STRIP_DEFAULT, SHORT_NAMES } from "../js/markets-model.js";
 
@@ -156,5 +156,75 @@ export default function(t){
     a.eq(mergedCL[0].symbol, "CL", "exact stock ticker stays first");
     a.eq(mergedCL[1].symbol, "CL=F", "matching future follows right after");
     a.eq(mergedCL[1].display, "CL1!");
+  });
+
+  t.test("2.3.1: mergeFutureResults keeps Yahoo order for ordinary words, matches names at word starts only, and prioritizes clearly-future queries", a => {
+    const syms = list => list.map(r => r.symbol);
+    // "me": Yahoo's META/CRML stay first; matching futures append after
+    const me = mergeFutureResults("me", [{ symbol: "META" }, { symbol: "CRML" }]);
+    a.eq(syms(me).slice(0, 2).join(), "META,CRML", "me keeps Yahoo results ahead of futures");
+    a.ok(syms(me).indexOf("MES=F") > 1, "me appends MES=F after Yahoo results");
+
+    // "sol": never matches inside "gasoline" (RB=F); bare root SOL puts SOL=F first unless exact stock SOL exists
+    const solFuts = syms(searchFutures("sol"));
+    a.ok(!solFuts.includes("RB=F"), "sol must not match RB=F (gasoline)");
+    const sol = mergeFutureResults("sol", [{ symbol: "SOL-USD" }, { symbol: "SOL=F" }]);
+    a.eq(syms(sol).join(), "SOL=F,SOL-USD", "bare root sol puts SOL=F first without RB=F");
+    a.eq(sol[0].display, "SOL1!");
+    const solExact = mergeFutureResults("sol", [{ symbol: "SOL", quoteType: "EQUITY" }, { symbol: "SOL-USD" }]);
+    a.eq(syms(solExact).slice(0, 2).join(), "SOL,SOL=F", "exact stock SOL stays ahead of bare root SOL=F");
+    a.ok(!syms(solExact).includes("RB=F"));
+
+    // "euro": EURUSD=X stays ahead of 6E=F; missing euro futures append after
+    const euro = mergeFutureResults("euro", [{ symbol: "EURUSD=X" }, { symbol: "6E=F" }]);
+    a.eq(syms(euro).slice(0, 2).join(), "EURUSD=X,6E=F", "euro keeps EURUSD=X before 6E=F");
+    a.eq(euro[1].display, "6E1!");
+    a.ok(syms(euro).indexOf("M6E=F") > 1, "euro appends missing M6E=F after Yahoo results");
+
+    // "energy": Yahoo's stocks stay ahead of CL=F
+    const energy = mergeFutureResults("energy", [{ symbol: "BE" }, { symbol: "UUUU" }, { symbol: "ET" }]);
+    a.eq(syms(energy).slice(0, 3).join(), "BE,UUUU,ET", "energy keeps Yahoo results ahead of futures");
+    a.ok(syms(energy).indexOf("CL=F") > 2, "energy appends energy futures after Yahoo results");
+
+    // "gold": Yahoo's order stays intact (no QO=F jumped to index 0)
+    const gold = mergeFutureResults("gold", [{ symbol: "GC=F" }, { symbol: "GOLD" }, { symbol: "MGC=F" }, { symbol: "GLD" }]);
+    a.eq(syms(gold).slice(0, 4).join(), "GC=F,GOLD,MGC=F,GLD", "gold keeps Yahoo order");
+    a.ok(syms(gold).indexOf("QO=F") > 3, "gold appends missing QO=F after Yahoo results");
+    const goldStock = mergeFutureResults("gold", [{ symbol: "GOLD" }, { symbol: "GLD" }]);
+    a.eq(syms(goldStock).slice(0, 2).join(), "GOLD,GLD", "gold keeps GOLD/GLD ahead of futures");
+    a.ok(syms(goldStock).indexOf("GC=F") > 1, "gold appends missing GC=F after Yahoo results");
+
+    // "micro": Yahoo's stocks stay ahead of micro futures
+    const micro = mergeFutureResults("micro", [{ symbol: "MU" }, { symbol: "MSFT" }, { symbol: "SMCI" }]);
+    a.eq(syms(micro).slice(0, 3).join(), "MU,MSFT,SMCI", "micro keeps Yahoo results ahead of futures");
+    a.ok(syms(micro).indexOf("MES=F") > 2, "micro appends micro futures after Yahoo results");
+
+    // Clearly-future queries: ES, ES1, ES1!, ES=F, "gold futures"
+    const esStock = mergeFutureResults("ES", [{ symbol: "ES", quoteType: "EQUITY" }, { symbol: "ESS" }]);
+    a.eq(syms(esStock).slice(0, 3).join(), "ES,ES=F,ESS", "exact stock ES stays above bare root ES=F");
+    const esNoExact = mergeFutureResults("ES", [{ symbol: "ESS" }, { symbol: "ESLT" }]);
+    a.eq(syms(esNoExact).slice(0, 3).join(), "ES=F,ESS,ESLT", "bare root ES without exact stock puts ES=F first");
+    const es1 = mergeFutureResults("ES1", [{ symbol: "ES15.L" }]);
+    a.eq(syms(es1).slice(0, 2).join(), "ES=F,ES15.L", "ES1 puts ES=F first");
+    const es1Bang = mergeFutureResults("ES1!", [{ symbol: "ES15.L" }]);
+    a.eq(syms(es1Bang).slice(0, 2).join(), "ES=F,ES15.L", "ES1! puts ES=F first");
+    const esEq = mergeFutureResults("ES=F", [{ symbol: "SPY" }]);
+    a.eq(syms(esEq).slice(0, 2).join(), "ES=F,SPY", "ES=F puts ES=F first");
+    const goldFut = mergeFutureResults("gold futures", [{ symbol: "GLD" }]);
+    a.eq(goldFut[0].symbol, "GC=F", "gold futures puts GC=F ahead of GLD");
+    a.ok(syms(goldFut).indexOf("GLD") > 0);
+
+    // Word-start matching only
+    a.eq(searchFutures("bean").length, 0, "bean must not match inside Soybean");
+    a.ok(syms(searchFutures("oil")).includes("CL=F"), "oil matches word start in Crude Oil");
+
+    // offlineFutures: only clearly-future queries fall back offline
+    for(const w of ["me", "euro", "energy", "gold", "micro"]) a.eq(offlineFutures(w).length, 0, `offlineFutures(${w}) is empty`);
+    a.eq(syms(offlineFutures("ES")).join(), "ES=F");
+    a.eq(syms(offlineFutures("ES1")).join(), "ES=F");
+    a.eq(syms(offlineFutures("ES1!")).join(), "ES=F");
+    a.eq(syms(offlineFutures("ES=F")).join(), "ES=F");
+    a.eq(syms(offlineFutures("sol")).join(), "SOL=F", "offline sol returns SOL=F only, never RB=F");
+    a.eq(offlineFutures("gold futures")[0]?.symbol, "GC=F");
   });
 }

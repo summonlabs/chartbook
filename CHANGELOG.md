@@ -1,5 +1,11 @@
 # Chartbook changelog
 
+## 2.3.1 (Summon Labs' fork of ChartDesk 2.1.0)
+
+- Fixed futures search ranking: catalog futures now go ahead of Yahoo Finance's results only when the query is clearly a future (an exact `1!` label, bare root, or `=F` symbol, a query ending in `1` or `1!`, or containing `"future"`). Exact stock matches from Yahoo still stay above a bare root. For all other queries Yahoo's order is preserved and missing futures are appended after.
+- Matched futures catalog names and groups at word starts only (no longer matching `"sol"` inside `"gasoline"` or `"bean"` inside `"soybean"`).
+- Applied the same clearly-future rule to the command palette and offline search fallback.
+
 ## 2.3.0 (Summon Labs' fork of ChartDesk 2.1.0)
 
 - Continuous futures tickers in TradingView `1!` notation: `ES1!`, `NQ1!`, `YM1!`, micros, Treasuries/rates, energy, metals, agriculture, livestock, softs, FX, and CME crypto futures are all shown and accepted in `1!` form across search, the command palette, the top bar, chart legend/watermark, watchlists, the watchlist table/heatmap, compare mode, and the market strip, while fetching live prices from Yahoo Finance's `=F` feeds.
