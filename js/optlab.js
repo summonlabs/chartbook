@@ -143,10 +143,12 @@ function chartSymbol(){
   const m = activeChart()?.model;
   return K(m?.symbol || "SPY");
 }
+/** Whose bars chart model `m` holds: while a new symbol's load is out, still the one's before it. */
+const barsOf = m => m.shownView?.symbol ?? m.meta?.symbol ?? null;
 /** The price the chart or a quote has of `sym` itself (a perp: the perp's), or null. */
 function ownPrice(sym){
   const m = activeChart()?.model;
-  if(m && K(m.symbol) === sym){
+  if(m && K(m.symbol) === sym && K(barsOf(m) ?? sym) === sym){
     const last = m.candles?.length ? m.candles[m.candles.length - 1]?.close : null;
     if(fin(last) && last > 0) return last;
     if(fin(m.meta?.regularMarketPrice) && m.meta.regularMarketPrice > 0) return m.meta.regularMarketPrice;
@@ -297,7 +299,7 @@ function useSynthetic(sym, exp = null){
   chainCache.set(chainKey(sym, ch.expiry), { chain: ch, at: Date.now(), inflight: false, failed: false });
   if(sym === labSym){
     if(activeExpiry == null || !ch.expiries.includes(activeExpiry)) activeExpiry = ch.expiry;
-    ensureDefaultStrategy(sym);
+    ensureStrategy(sym);
     levelsChanged();
   }
   paintAllSoon();
@@ -390,7 +392,7 @@ function loadChain(sym, date = null, { force = false } = {}){
     if(sym === labSym){
       if(activeExpiry == null || !ch.expiries.includes(activeExpiry)) activeExpiry = nearMonth(ch.expiries);
       if(activeExpiry !== ch.expiry && (date == null || !chainFor(sym, activeExpiry))) loadChain(sym, activeExpiry);
-      ensureDefaultStrategy(sym);
+      ensureStrategy(sym);
       levelsChanged();
     }
     if(date != null && ch.expiry !== date) return fail();              // Yahoo answered with another expiration
@@ -502,15 +504,12 @@ function openStrategy(st){
   for(const e of exps.slice(1)) askChain(st.symbol, e);
   levelsChanged();
 }
-/** A Long Call of the selected expiration, once that one's own chain is here; no legs when it lists none. */
-function ensureDefaultStrategy(sym){
+/** The strategy the lab works on, once the selected expiration's own chain is here: without legs until the user adds, picks or opens one. */
+function ensureStrategy(sym){
   if(strategy && strategy.symbol === sym) return;
   const ch = getActiveChain(sym);
   if(!ch) return;
-  const nominal = chartSpotFor(sym) == null;
-  strategy = buildTemplate("long-call", new Map([[activeExpiry, ch]]), { primaryExpiry: activeExpiry, spot: labSpot(sym), rate: rateNow })
-    || { id: newStrategyId(), symbol: sym, name: "Custom Strategy", templateId: "custom", legs: [], fillMode: "mid", commission: 0, rate: rateNow, divYield: ch.divYield ?? 0, showOnChart: false };
-  if(nominal) strategy.nominal = true;                       // made at a simulated chain's nominal price: made again once there is a real one
+  strategy = { id: newStrategyId(), symbol: sym, name: "Custom Strategy", templateId: "custom", legs: [], fillMode: "mid", commission: 0, rate: rateNow, divYield: ch.divYield ?? 0, showOnChart: false };
 }
 /** Replace the strategy by a template's at the selected expiration, at once or when the chains it needs are here. */
 function applyTemplate(templateId){
@@ -600,7 +599,7 @@ function relistLeg(leg, { expiry = leg.expiry, kind = leg.kind } = {}, { follow 
 }
 function markCustom(){
   editSeq++;
-  if(strategy){ strategy.templateId = "custom"; delete strategy.nominal; }
+  if(strategy) strategy.templateId = "custom";
 }
 /** Something the payoff depends on changed: the chart's lines and the pages follow. */
 function payoffChanged(){
@@ -727,7 +726,6 @@ export function optlabTick(){
   // A simulated chain made before the symbol had a price is made again at it
   const se = symExpiries.get(cSym);
   if(se?.synthetic && se.spot == null && chartSpotFor(cSym) != null){
-    if(strategy?.nominal && strategy.symbol === cSym) strategy = null;
     useSynthetic(cSym, labSym === cSym ? activeExpiry : null);
     refreshSyntheticChains(cSym);
   }
@@ -1120,7 +1118,6 @@ function buildSaveForm(){
     const name = inp.value.trim().slice(0, 60) || strategy.name || "Custom Strategy", kept = savedMap()[strategy.id];
     // under another name it is another strategy: the one saved before stays as it is
     const next = { ...strategy, name, ...(kept && kept.name !== name ? { id: newStrategyId() } : {}) };
-    delete next.nominal;
     if(!saveStrategyToDoc(next)) return;
     strategy = next;
     savePopOpen = false;
@@ -1144,7 +1141,7 @@ function selectExpiry(exp){
 }
 function paintBuildPage(prec){
   ensureChain(labSym, activeExpiry);
-  ensureDefaultStrategy(labSym);
+  ensureStrategy(labSym);
   preview = null;                                            // (the chip being dragged goes with the old rail)
   const se = symExpiries.get(labSym);
   const spot = labSpot(labSym);
@@ -1166,7 +1163,7 @@ function paintBuildPage(prec){
     }
     sel.append(og);
   }
-  const cust = el("option", null, "Custom"); cust.value = "custom"; sel.append(cust);
+  const cust = el("option", null, strategy.legs.length ? "Custom" : "Choose a strategy"); cust.value = "custom"; sel.append(cust);
   sel.value = STRATEGIES.some(x => x.id === strategy.templateId) ? strategy.templateId : "custom";
   sel.addEventListener("change", () => { if(sel.value !== "custom"){ closeLegPopover(); applyTemplate(sel.value); } });
 

@@ -3266,8 +3266,10 @@ export default function(t){
         const dr = env.$("#drawer");
         a.ok(!!dr, "options lab drawer mounted");
         const findBtn = text => [...dr.querySelectorAll("button")].find(b => b.textContent === text);
+        a.ok(findBtn("Positions (0)"), "opens without a position"); a.eq(findBtn("Save").disabled, true);
+        const tplSel = dr.querySelector(".olab-tpl-sel"); tplSel.value = "long-call"; fire(tplSel, "change"); RAF.flush();
         const posBtn = findBtn("Positions (1)");
-        a.ok(!!posBtn, "default Long Call mounted (1 leg)");
+        a.ok(!!posBtn, "the Long Call chosen (1 leg)");
         const saveBtn = findBtn("Save");
         a.ok(!!saveBtn && !saveBtn.disabled, "Save enabled with 1 leg");
 
@@ -19277,8 +19279,9 @@ async function labPage(fn){
       await fn({ env, lab, OL, S, OM, app, DAY, drain, root, all, button, press, change, field, legs, strikes, pick, nowPnl, day: fmtDay,
         toasts: () => env.$("#toasts").textContent,
         open: async (page = "build", symbol = "SPY") => { OL.openOptLab(page, { symbol }); await drain(); },
-        /** Build with the legs' table shown. */
-        openLegs: async (symbol = "SPY") => { OL.openOptLab("build", { symbol }); await drain(); if(!all(".olab-legs-wrap").length){ click(all("button").find(b => b.textContent.startsWith("Positions"))); RAF.flush(); } } });
+        /** Build with the legs' table shown, on a Long Call chosen here when nothing was. */
+        openLegs: async (symbol = "SPY") => { OL.openOptLab("build", { symbol }); await drain(); if(!all(".olab-legs-wrap").length){ click(all("button").find(b => b.textContent.startsWith("Positions"))); RAF.flush(); }
+          if(!legs().length){ pick("long-call"); await drain(); } } });
     }finally{
       for(const k of [...lab.held.keys()]) lab.held.delete(k);
       OL.closeOptLabFullscreen(); DR.closeDrawer();
@@ -19289,6 +19292,22 @@ async function labPage(fn){
   });
 }
 function optLabPage(t){
+  t.test("options lab: it holds no option the user did not add: a stock, its perp, another symbol and back, a simulated chain, a cleared strategy", async a => {
+    await labPage(async ({ env, lab, OL, open, drain, all, button, press, legs, pick }) => {
+      const none = why => { a.ok(button("Positions (0)"), why); a.ok(/No active positions/.test(all(".olab-vis")[0].textContent), why); a.eq(button("Save").disabled, true, why);
+        for(const s of ["SPY", "NVQX", "NVQXUSDC.P", "NOPX"]) a.eq(OL.optlabChartLevels(s).length, 0, `${why}: no line on ${s}`); };
+      await open(); none("SPY"); a.eq(all(".olab-tpl-sel option").find(o => o.value === "custom").textContent, "Choose a strategy");
+      const perp = "NVQXUSDC.P"; Object.assign(state, { symbol: perp, candles: [{ time: lab.at, close: 181 }] });
+      await open("build", perp); none("the perp");
+      await open("optimizer", perp); await open("build", perp); none("after the Optimizer");
+      click(all(".olab-mday")[2]); await drain(); none("another expiration");
+      pick("long-call"); await drain(); a.ok(button("Positions (1)"), "the user's own");
+      press("▾ More"); press("Clear"); await drain(); none("cleared");
+      await open("build", "SPY"); none("SPY again"); await open("build", perp); none("the perp again");
+      lab.none.add("NOPX"); Object.assign(state, { symbol: "NOPX", candles: [] }); await open("build", "NOPX"); none("simulated");
+    });
+  });
+
   t.test("options lab: on a stock's perp the stock's options are worked out at the stock's own price, never the perp's", async a => {
     await labPage(async ({ lab, OL, open, openLegs, drain, all, field }) => {
       const perp = "NVQXUSDC.P"; Object.assign(state, { symbol: perp, candles: [{ time: lab.at, close: 165 }] }); lab.market = "CLOSED";
@@ -19331,6 +19350,20 @@ function optLabPage(t){
     });
   });
 
+  t.test("options lab: opened on a perp while the chart still holds the bars of the symbol before it, it keeps the stock's real options", async a => {
+    await labPage(async ({ lab, open, drain, all }) => {
+      const perp = "NVQXUSDC.P", kept = state.shownView;
+      try{
+        Object.assign(state, { symbol: perp, candles: [{ time: lab.at, close: 736 }], meta: { symbol: "SPY", regularMarketPrice: 736 }, shownView: { symbol: "SPY" } });
+        await open("build", perp);
+        const tag = () => all(".olab-status-tag")[0].textContent, head = () => all(".olab-top")[0].textContent;
+        a.ok(/^NVQX options/.test(tag()), "real ones (was: simulated): " + tag()); a.ok(!/736/.test(head()), "never the other symbol's price: " + head());
+        Object.assign(state, { candles: [{ time: lab.at, close: 181 }], meta: { symbol: perp, regularMarketPrice: 181 }, shownView: { symbol: perp } });
+        await open("build", perp); a.ok(/^NVQX options/.test(tag())); a.ok(/181/.test(head()) && /180/.test(head()), head());
+      }finally{ state.shownView = kept; }
+    });
+  });
+
   t.test("options lab: a coin's perp named like a listed fund is not worked with the fund's options", async a => {
     await labPage(async ({ lab, open, all }) => {
       const perp = "NVQXUSDC.P"; Object.assign(state, { symbol: perp, candles: [{ time: lab.at, close: 95000 }] });
@@ -19354,7 +19387,7 @@ function optLabPage(t){
     });
   });
 
-  t.test("options lab: the default Long Call waits for the selected expiration's own chain, and while another one loads or has failed no contract can be added; an added one has that chain's price and date", async a => {
+  t.test("options lab: a strategy waits for the selected expiration's own chain, and while another one loads or has failed no contract can be added; an added one has that chain's price and date", async a => {
     await labPage(async ({ lab, open, openLegs, drain, all, press, legs }) => {
       let free = lab.hold("SPY", lab.exps[1]);
       await open();
@@ -19385,7 +19418,7 @@ function optLabPage(t){
       a.eq(tag(), "Not loaded"); a.ok(/did not load/.test(all(".olab-chain-note")[0].textContent) && button("Retry"));
       a.eq(lab.count("SPY"), 1, "asked once");
       lab.fail.clear(); press("Retry"); await drain();
-      a.eq(tag(), "Delayed 15 min", "the real chain (was: simulated for the rest of the session)"); a.ok(button("Positions (1)"));
+      a.eq(tag(), "Delayed 15 min", "the real chain (was: simulated for the rest of the session)"); a.ok(button("Positions (0)"));
       lab.none.add("NOPX"); await open("build", "NOPX");
       a.eq(tag(), "Simulated");
     });
@@ -19469,7 +19502,7 @@ function optLabPage(t){
       free(); await drain();
       a.eq(field("Rate").value, "3.6"); a.ok(Math.abs(nowPnl()) <= 1, "at 3.6 %: " + nowPnl());
       lab.at -= 2 * 86400; lab.market = "CLOSED";
-      await open("build", "AAPL");
+      await open("build", "AAPL"); pick("long-call"); await drain();
       a.eq(all(".olab-status-tag")[0].textContent, "Closed"); a.ok(Math.abs(nowPnl()) <= 1, "closed: " + nowPnl());
     });
   });

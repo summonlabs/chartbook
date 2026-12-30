@@ -1,8 +1,10 @@
 # Chartbook changelog
 
-## 2.2.3 (Summon Labs' fork of ChartDesk 2.1.0)
+## 2.2.4 (Summon Labs' fork of ChartDesk 2.1.0)
 
 - Renamed, with its own logo and six themes: Ember Gold (the default), Bone & Ink, Midnight Blue, Amethyst Night, Lantern Green and Light.
+- Options Lab: it opens without a position. It used to put a Long Call near the price there by itself, again on every symbol.
+- Options Lab: opened right after a change of symbol, a stock's perp keeps the stock's real options; it could show simulated ones, taking the last symbol's price for the perp's.
 - Options Lab: builder, optimizer, flow and saved strategies, with American pricing.
 - Options Lab prices: a stock's options always at the stock's own price and time; while the market is closed one volatility curve per expiration in place of old last trades, and cards say they are estimates; one distribution behind every % Chance; no trade that cannot exist.
 - Options Lab in an open market: the Optimizer prices a trade of several options at the ask it buys at and the bid it sells at, leaves out what has nothing to gain there, and says that option quotes are 15 minutes old.
