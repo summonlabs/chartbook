@@ -62,6 +62,37 @@ export default t => {
     a.ok(withLevels(info, [216]) === info, "an auto level that far stays off screen"); a.eq(withLevels(info, [216], [216]).priceRange.minValue, 216, "the fair value is taken in");
     a.eq(withLevels(info, null, [500]).priceRange.maxValue, 500); a.ok(withLevels(info, null, null) === info); a.eq(R.fairLine({ A: { line: false, value: 12.5 } }, "A"), null); a.eq(R.fairLine({}, "constructor"), null);
   });
+  t.test("2026-12-31: a debt that is not given is not 0: the last one filed within 400 days with its day, else no EV / EBITDA, return on capital or cash-flow value", a => {
+    const at = { price: 200, marketCap: 2000 }, of = (o, more) => R.companyFigures({ ...company(), annual: [...company().annual.slice(0, 5), year(2024, o)], ...more }, at), as = f => ({ ...R.defaultAssumptions(f), pe: 10, pfcf: 10 });
+    const full = of({}), none = of({ debt: undefined }, { annual: [year(2024, { debt: undefined })] });
+    a.eq(r(full.now.evebitda), r((2000 + 200 - 50) / 250)); a.eq(full.last.debtEnd, undefined);
+    a.eq(none.now.evebitda, null, "was (2000 - 50) / 250"); a.eq(none.now.roic, null); a.eq(none.now.ndebitda, null); a.eq(none.past[0].roic, null);
+    const v = R.fairValues(none, as(none)); a.eq(v.dcf, null, "was the value without any debt"); a.ok(v.multiples > 0, "the multiples need none"); a.eq(R.impliedGrowth(none, as(none)), null);
+    const held = of({ debt: undefined });              // 2023's 200, a year before
+    a.eq(held.last.debt, 200); a.eq(held.last.debtEnd, "2023-12-31"); a.eq(held.now.evebitda, full.now.evebitda);
+    const old = of({ debt: undefined }, { annual: [year(2021), year(2022, { debt: undefined }), year(2023, { debt: undefined }), year(2024, { debt: undefined })] });
+    a.eq(old.now.evebitda, null, "three years old: none");
+    a.eq(R.companyFigures({ annual: [year(2024, { cash: undefined })], quarterly: [] }, at).now.evebitda, null, "nor is an unknown cash 0");
+    a.eq(R.debtWords(held.last), "debt of Dec 2023"); a.eq(R.debtWords(full.last), "");
+  });
+  t.test("2026-12-31: a last year without a share count (from Yahoo): the past years' multiples still count that year's shares", a => {
+    const bars = days("2019-12-01", 2300, () => 100), list = [2022, 2023, 2024].map((y, i) => year(y, { shares: [20, 15, 10][i] })), at = { price: 100, marketCap: 1000 };
+    const pe = annual => R.companyFigures({ annual, quarterly: [] }, at, { bars }).past.map(p => p.pe).join();
+    a.eq(pe(list), "20,15,10"); a.eq(pe([...list, { ...year(2025), shares: undefined, from: "yahoo" }]), "20,15,10,10", "was 10,10,10,10");
+  });
+  t.test("2026-12-31: what the figures cover is named: 12 months to the last quarter, or the year", a => {
+    a.eq(R.coversText({ end: "2026-09-30", annual: false }), "12 months to Sep 2026"); a.eq(R.coversText({ end: "2025-12-31", annual: true }), "Year to Dec 2025"); a.eq(R.coversText(null), "");
+    a.eq(R.fromYahoo({ annual: [year(2024), { ...year(2025), from: "yahoo" }] }, "annual"), "Dec 2025"); a.eq(R.fromYahoo({ annual: [year(2024)] }, "annual"), "");
+  });
+  t.test("2026-12-31: the screener's rows never contradict its filters or its order: P/E 22.6 is no answer to below 15, BP's P/B is a share's over an ADR's price, a preferred share is no company", a => {
+    const q = (symbol, trailingPE, priceToBook, o = {}) => ({ symbol, trailingPE, priceToBook, marketCap: 1e10, ...o });
+    const raw = [q("OLED", 14.8, 1.97), q("ST", 14.6, 1.7), q("KRG", 14.9, 1.7), q("VC", 22.6, 1.5), q("BP", 13.1, 7.4), q("RNR-PF", undefined, 0.07), q("BF-B", 12, 1), q("NEW", undefined, 1)];
+    const f = R.SCREEN_PRESETS.find(p => p.id === "value").filters, v = R.screenRows(raw, f, "trailingPE", "asc");
+    a.eq(v.rows.map(x => x.symbol).join(), "BF-B,BP,ST,OLED,KRG,NEW", "by the P/E shown, one without last"); a.eq(v.left, 2, "VC and the preferred share");
+    a.eq(v.rows.find(x => x.symbol === "BP").priceToBook, null, "no figure rather than one that says the filter failed"); a.eq(raw[4].priceToBook, 7.4, "the answer itself is not changed");
+    a.eq(R.screenRows(raw, [], "trailingPE", "desc").rows.map(x => x.symbol).join(), "VC,KRG,OLED,ST,BP,BF-B,NEW"); a.eq(R.screenRows(raw, [], null, "desc").rows[0].symbol, "OLED", "another sort: as the server gives it");
+    a.ok(f.some(x => x.join() === "pb,gt,0"), "Value: a negative book value is not a low one");
+  });
   t.test("research: filings in words, what is new, insiders' trades and the screener's filters", a => {
     a.eq(R.formWords("10-K"), "Annual report"); a.eq(R.itemWords("2.02,9.01,5.02"), "Results, Directors or officers changed");
     const l = [{ id: "c", date: "2025-03-01", form: "8-K", items: "2.02" }, { id: "b", date: "2025-02-01", form: "4" }, { id: "a", date: "2025-01-01", form: "10-K" }];

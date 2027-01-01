@@ -34,7 +34,7 @@
 import { $, toast } from "./dom.js";
 import { state, viewOnScreen } from "./state.js";
 import { getDoc, commit } from "./sync.js";
-import { registerSidebarTab, selectTab } from "./sidebar.js";
+import { registerSidebarTab, selectTab, sidebarMode, setSidebarOpen } from "./sidebar.js";
 import { registerSettingsSection, registerSetting, closeSettings } from "./settings.js";
 import { setPref } from "./toolbar.js";
 import { normPrefs, PREF_DEFAULTS } from "./prefs.js";
@@ -64,7 +64,7 @@ import { syncHoldingsList, activeOf } from "./watchlists-model.js";
 import { flatSymbols } from "./userdata.js";
 import { announceSoon } from "./announce.js";
 import { initPortfolioForms, openTxDialog, openImportDialog, isPortfolioDialogOpen, closePortfolioDialog } from "./portfolio-forms.js";
-import { buildBook, portfolioView, convertTxs, sortRows, parseSort, nextSort, POSITION_COLUMNS, allocation, donutPaths, ALLOC_VIEWS,
+import { buildBook, portfolioView, convertTxs, rateOnDay, sortRows, parseSort, nextSort, POSITION_COLUMNS, allocation, donutPaths, ALLOC_VIEWS,
          equityCurve, tradeItems, tradeTip, avgCostLine, positionReadout, money, signedPct, trimNum, TX_LABEL, TAX_NOTE,
          sortTxs, cashOf, newId, openSymbols, normTx, missingSplits, rememberMapping, typeWord, cleanAccountName, sameAccount, ACCOUNT_NAME_MAX,
          txErrors } from "./portfolio-model.js";
@@ -150,6 +150,11 @@ function currencyOf(sym){
   const k = K(sym), m = activeChart()?.model ?? state;
   return heldQuote(k)?.q?.currency || (m.meta && K(m.meta.symbol) === k ? m.meta.currency : null) || dailyHistory(k)?.meta?.currency || null;
 }
+/** The same for a symbol just typed in the form, asked when nothing held says. */
+async function findCurrency(sym){
+  const k = K(sym);
+  return currencyOf(k) || (await fetchQuote([k], { channel: "portfolio-cur" })).data?.quoteResponse?.result?.find(q => K(q?.symbol) === k)?.currency || null;
+}
 const fxRates = new Map();      // "JPY" -> {rate (dollars for one), at, tried, busy}
 /** What one unit of `cur` is worth in dollars, or null while not known (asked when due: a failure again after RETRY_MS). */
 function fxOf(cur){
@@ -168,23 +173,29 @@ function fxOf(cur){
 }
 /** What one unit of `sym`'s own currency is worth in dollars (1: dollars, or not known to be another), or null without a rate. */
 function rateOf(sym){ const c = currencyOf(sym); return !c || c === BASE ? 1 : fxOf(c); }
+/** The same on `day`, from the pair's daily history (kept on disk as any history); without that day's: today's rate. */
+function rateOn(sym, day){
+  const now = rateOf(sym);
+  if(now == null || now === 1 || day >= todayStr()) return now;
+  const c = currencyOf(sym), pair = `${MINOR.get(c) || c}${BASE}=X`, h = dailyHistory(pair);
+  if(!h?.bars?.length) ensureDailyHistory(pair, "portfolio-fxd:" + pair);
+  const r = rateOnDay(h?.bars, day);
+  return r == null ? now : r * (MINOR.has(c) ? 0.01 : 1);
+}
 const figOrCurrency = sym => figuresOf(sym) || { currency: currencyOf(sym) };      // one sold: no price, but its gains have a currency
-let dollarCache = new Map();    // account -> {book, sig, cash}
-/** The account's book with its cash in dollars (the positions and gains stay in their own currency: portfolioView converts them). */
+let dollarCache = new Map();    // account -> {book, sig, dollars}
+/** The account's book in dollars, each transaction at its own day's rate; null when all of it is in dollars already. */
 function dollarBook(acc){
-  const book = bookOf(acc), rates = new Map();
-  for(const s of new Set([...book.positions.map(p => p.sym), ...book.closed, ...book.dividends.map(d => d.sym)])){ const r = rateOf(s); if(r !== 1) rates.set(s, r); }
-  if(!rates.size) return book;
-  const sig = JSON.stringify([...rates]);
+  const book = bookOf(acc), rates = [];
+  const list = convertTxs(txsOf(acc), (s, day) => { const r = rateOn(s, day); if(r !== 1) rates.push(r); return r; });
+  if(!rates.length) return null;
+  const sig = rates.join();
   let c = dollarCache.get(acc);
-  if(!c || c.book !== book || c.sig !== sig){
-    c = { book, sig, cash: buildBook(convertTxs(txsOf(acc), s => rates.has(s) ? rates.get(s) : 1)).cash };
-    dollarCache.set(acc, c);
-  }
-  return { ...book, cash: c.cash };
+  if(!c || c.book !== book || c.sig !== sig){ c = { book, sig, dollars: buildBook(list) }; dollarCache.set(acc, c); }
+  return c.dollars;
 }
 /** portfolio-model.js portfolioView of one account ("all": every one), in dollars. */
-const viewOf = acc => portfolioView(dollarBook(acc), figOrCurrency, { year: todayStr().slice(0, 4), baseCurrency: BASE, fxOf });
+const viewOf = acc => portfolioView(bookOf(acc), figOrCurrency, { year: todayStr().slice(0, 4), baseCurrency: BASE, fxOf, dollars: dollarBook(acc) });
 const typeOf = sym => heldQuote(sym)?.q?.quoteType || dailyHistory(sym)?.meta?.instrumentType || ((activeChart()?.model ?? state).meta && K((activeChart()?.model ?? state).meta.symbol) === K(sym) ? (activeChart()?.model ?? state).meta.instrumentType : null) || null;
 
 /* ---------------- sectors (the allocation's Sector view) ---------------- */
@@ -279,14 +290,15 @@ function model(){
   }
   const bh = dailyHistory(bench);
   const benchArg = bh?.bars?.length ? { sym: bench, bars: liveBars(bench, bh) } : null;
-  // in dollars: a symbol of another currency at today's rate on every day, left out without one
+  // in dollars: a symbol of another currency at each day's rate, left out without one
   const rates = new Map(syms.map(s => [s, rateOf(s)])), noRate = syms.filter(s => rates.get(s) == null), foreign = syms.filter(s => rates.get(s) !== 1);
-  const sig = [txVersion, txs().length, acc, bench, ...foreign.map(s => s + "@" + rates.get(s)), ...syms.map(s => { const p = prices.get(s); return p ? s + ":" + p.bars.length + ":" + p.bars[p.bars.length - 1].close : s; }),
+  const sig = [txVersion, txs().length, acc, bench, ...foreign.map(s => s + "@" + rates.get(s) + "@" + rateOn(s, txFirstDay(s))), ...syms.map(s => { const p = prices.get(s); return p ? s + ":" + p.bars.length + ":" + p.bars[p.bars.length - 1].close : s; }),
                benchArg ? benchArg.bars.length + ":" + benchArg.bars[benchArg.bars.length - 1].close : "-"].join("|");
   if(curveCache.key !== sig){
     const inDollars = new Map(prices);
-    for(const s of foreign){ const p = prices.get(s), r = rates.get(s); if(p && r != null) inDollars.set(s, { ...p, bars: p.bars.map(b => ({ ...b, close: fin(b.close) ? b.close * r : b.close })) }); }
-    curveCache = { key: sig, val: txs().length ? equityCurve(foreign.length ? convertTxs(txs(), rateOf) : txs(), { account: acc, prices: inDollars, bench: benchArg }) : null };
+    for(const s of foreign){ const p = prices.get(s), r = rates.get(s); if(p && r != null){ const first = txFirstDay(s), end = p.bars.length - 1;
+      inDollars.set(s, { ...p, bars: p.bars.map((b, i) => i < end && b.time < first ? b : { ...b, close: fin(b.close) ? b.close * (i === end ? r : rateOn(s, b.time)) : b.close }) }); } }
+    curveCache = { key: sig, val: txs().length ? equityCurve(foreign.length ? convertTxs(txs(), rateOn) : txs(), { account: acc, prices: inDollars, bench: benchArg }) : null };
     portfolioStats.curves++;
   }
   const pending = syms.filter(s => !prices.has(s) && !(dailyHistory(s)?.status === "nodata" || dailyHistory(s)?.last === "failed"));
@@ -302,11 +314,12 @@ function model(){
   return { acc, book, view, slices, curve: curveCache.val, syms, have, pending, failed, retry, noRate: lacking, bench, benchState, splitsHint, div };
 }
 const txsOf = acc => txs().filter(t => acc === "all" || t.account === acc);
+const txFirstDay = sym => txs().reduce((d, t) => K(t.symbol) === K(sym) && t.date < d ? t.date : d, todayStr());
 function divModelFor(acc){
   const list = txsOf(acc), today = todayStr();
   return dividendModel({ book: bookOf(acc), txs: list, accountIds: [...new Set(list.map(t => t.account || ""))], infoOf: divInfo,
                          priceOf: s => { const f = figuresOf(s); return f && fin(f.price) ? f.price : null; }, today, year: today.slice(0, 4),
-                         rateOf, currencyOf });
+                         rateOf, currencyOf, dollars: dollarBook(acc) });
 }
 /** Item 29: what the dividend section knows of `sym`: the history's dividends (null while it is
     not in; [] when Yahoo has no data for it) and splits, the held quote and summary (no request). */
@@ -419,7 +432,7 @@ function mount(panel){
   vg.sec.insertBefore(vhost, vg.sec.querySelector(".dt-rows"));
   vg.sec.insertBefore(vkey, vg.sec.querySelector(".dt-rows"));
   const vsplit = el("div", "pfo-splits");
-  vg.sec.append(vnote, vsplit);
+  vg.sec.append(vnote);
   // transactions
   const tg = group(scroll, "pfo-txg", "Transactions");
   const tlist = el("ul", "pfo-txs");
@@ -428,7 +441,7 @@ function mount(panel){
   const tempty = el("div", "pfo-empty");
   tg.sec.append(tlist, tmore, tempty);
   const foot = el("p", "pf-rf pfo-foot", "Kept in this computer's data folder (userdata.json). Only symbol lookups go to Yahoo, as for the watchlist. Not tax advice and no recommendations.");
-  scroll.prepend(bar, note);
+  scroll.prepend(bar, note, vsplit);                 // above the figures a missing split makes wrong
   scroll.append(foot);
   panel.append(head, scroll);
   dom = { panel, acct, eye, add, tbl, note, sum, tax, ptable, pbody, pempty, sorts, allocBtns, svg, alist, div, vnote, vhost, vkey, vrows, vsplit,
@@ -561,14 +574,15 @@ function paintPositions(rows){
       dom.rows.set(r.sym, x);
     }
     if(dom.pbody.children[i] !== x.tr) dom.pbody.insertBefore(x.tr, dom.pbody.children[i] || null);
-    setText(x.sh, `${trimNum(r.shares, 4)} sh @ ${fmtPrice(r.avgCost, pricePrec(r.avgCost))}` + (r.unconverted ? ` ${r.currency}` : ""));
+    const own = r.currency !== BASE ? ` ${r.currency}` : "", avg = fmtPrice(r.ownAvgCost, pricePrec(r.ownAvgCost)) + own;
+    setText(x.sh, `${trimNum(r.shares, 4)} sh @ ${avg}`);
     const [cv, cd, ct] = x.cells;
     setText(cv.a, r.value != null ? fmtMoneyShort(r.value) : "—"); setText(cv.b, r.weight != null ? r.weight.toFixed(1) + "%" : "");
     setText(cd.a, r.dayPL != null ? fmtMoneyShort(r.dayPL, { sign: true }) : "—"); setText(cd.b, r.dayPct != null ? signedPct(r.dayPct, 2) : "");
     setCls(cd.td, "num " + signCls(r.dayPL));
     setText(ct.a, r.totalPL != null ? fmtMoneyShort(r.totalPL, { sign: true }) : "—"); setText(ct.b, r.totalPct != null ? signedPct(r.totalPct) : "");
     setCls(ct.td, "num " + signCls(r.totalPL));
-    const label = `${r.sym}: ${trimNum(r.shares, 4)} shares at an average ${fmtPrice(r.avgCost, pricePrec(r.avgCost))}` + (r.unconverted ? ` ${r.currency}` : "") +
+    const label = `${r.sym}: ${trimNum(r.shares, 4)} shares at an average ${avg}` +
       (r.last != null ? `, last ${fmtPrice(r.last, pricePrec(r.last))}, value ${fmtMoney(r.value)}` : r.unconverted ? `, no ${r.currency} to ${BASE} rate just now` : ", no price yet") +
       (r.fx != null && r.fx !== 1 ? ` (in ${BASE}, at today's ${r.currency} rate)` : "") +
       (r.dayPL != null ? `, day ${fmtMoney(r.dayPL, { sign: true })}` : "") + (r.totalPL != null ? `, total ${fmtMoney(r.totalPL, { sign: true })}` : "") + ". Open its chart";
@@ -661,7 +675,7 @@ function paintTxs(m){
   const shownList = txAll ? list : list.slice(0, TX_SHOWN);
   // fix round 1: the number format too (the amounts are grouped by settings.thousands)
   const sig = shownList.map(t => t.id + ":" + JSON.stringify([t.date, t.type, t.symbol, t.qty, t.price, t.fees, t.account, t.note])).join(",") + "|" + m.book.issues.size + "|" + accounts().map(a => a.name).join()
-              + "|" + pref("thousands");
+              + "|" + pref("thousands") + "|" + [...new Set(shownList.map(t => t.symbol ? currencyOf(t.symbol) : ""))].join();
   if(sig !== dom.txSig){
     dom.txSig = sig;
     dom.tlist.textContent = "";
@@ -703,7 +717,7 @@ function txRow(t, issue){
   top.append(el("span", "pfo-txd num", t.date), el("span", "pfo-badge " + t.type, TX_LABEL[t.type]));
   if(t.symbol) top.append(el("b", "pfo-txs", t.symbol));
   const c = cashOf(t);
-  const amt = el("span", "pfo-txa num " + (c > 0 ? "up" : c < 0 ? "" : ""), t.type === "split" ? "" : fmtMoney(c, { sign: true }));
+  const amt = el("span", "pfo-txa num " + (c > 0 ? "up" : c < 0 ? "" : ""), t.type === "split" ? "" : fmtMoney(c, { sign: true, currency: t.symbol ? currencyOf(t.symbol) : null }));
   top.append(amt);
   const det = el("div", "pfo-txx");
   const words = t.type === "buy" || t.type === "sell" ? `${trimNum(t.qty)} × ${fmtPrice(t.price, pricePrec(t.price))}` + (t.fees ? ` · fees ${fmtNum(t.fees, 2)}` : "")
@@ -929,7 +943,7 @@ function syncChartOf(inst){
     if(tk !== L.sentTrades){ L.sentTrades = tk; inst.view.setTrades(sym, items); }
   }
   // the legend's line, kept here (the legend asks on every crosshair frame: no work there)
-  L.readout = pos ? positionReadout(pos, last, { fmt: (x, d) => fmtNum(x, d), prec: pricePrec(pos.avgCost, hint) }) : null;
+  L.readout = pos ? positionReadout(pos, last, { fmt: (x, d) => fmtNum(x, d), prec: pricePrec(pos.avgCost, hint), currency: m.meta?.currency }) : null;
   renderPositionLine(inst);
 }
 /** Every chart: the average-cost line, the trades and the legend's position line of its symbol. */
@@ -951,6 +965,8 @@ const TABLE_ID = "pftable";
 let tableEls = null;
 function toggleTable(){
   if(drawerOpen() === TABLE_ID){ closeDrawer(TABLE_ID); return; }
+  showChartView();
+  if(sidebarMode() === "overlay") setSidebarOpen(false, { save: false });      // a phone: the tab lies over the drawer
   openDrawer({ id: TABLE_ID, title: "Portfolio: positions", mount: mountTable, onClose: () => {
     tableEls = null;
     if(dom) dom.tbl.setAttribute("aria-expanded", "false");
@@ -1125,7 +1141,7 @@ export function initPortfolio(){
   if(started) return;
   started = true;
   initPortfolioForms({ save: saveTx, importTxs, accounts, addAccount, existing: () => txs(), mappings: () => pf().importMappings,
-                       today: () => todayStr(), lastAccount: () => lastAccount,
+                       today: () => todayStr(), lastAccount: () => lastAccount, currencyOf, findCurrency,
                        // item 29 fix round 2: a dividend row whose ex-date one added here already records
                        // (a dividend taken back is not that receipt: it neither replaces nor repeats one)
                        dividendCheck: list => recordedBefore(txs(), list.map(t => t && cashOf(t) < 0 ? null : t), s => divInfo(s).divs, { today: todayStr() }) });

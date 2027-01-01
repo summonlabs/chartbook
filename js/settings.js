@@ -52,7 +52,7 @@ import { MAX_SYMBOLS } from "./bar-store-model.js";
 import { modalOpened, modalClosed } from "./modal.js";
 import { clockOffText } from "./clock.js";                 // final audit A3
 
-const IMPORT_MAX_BYTES = 12 * 1024 * 1024;
+const IMPORT_MAX_BYTES = 40 * 1024 * 1024;
 let opener = null;
 let keyProviders = [];
 
@@ -421,9 +421,6 @@ export function registerBuiltIns(){
     defaultValue: PREF_DEFAULTS.grid });
   A("candleWicks", 70, { label: "Candle wicks", kind: "toggle", hint: "The high-low line of each candle",
     get: () => pref("candleWicks"), set: v => setPref("candleWicks", v), defaultValue: PREF_DEFAULTS.candleWicks });
-  A("candleBorders", 80, { label: "Candle borders", kind: "toggle",
-    hint: () => normScheme(state.scheme) === "mono" ? "Always drawn with Monochrome: its up candles are hollow" : "An outline in the candle's colour",
-    get: () => pref("candleBorders"), set: v => setPref("candleBorders", v), defaultValue: PREF_DEFAULTS.candleBorders });
   A("thousands", 90, { label: "Thousands separators", kind: "toggle",
     hint: () => pref("thousands") ? "Prices read 65,178.32 (the price axis never groups digits)" : "Prices read 65178.32",
     get: () => pref("thousands"), set: v => setPref("thousands", v), defaultValue: PREF_DEFAULTS.thousands });
@@ -708,7 +705,7 @@ function paintAbout(){
   const v = $("#setVersion"), host = $("#setDesktopRow");
   if(!v || !host) return;
   const i = health || serverInfo();
-  v.textContent = "ChartBook" + (i && i.version ? ` · server ${i.version}` : "") + (i && i.edition === "guest" ? " · Guest edition" : "");
+  v.textContent = "ChartBook" + (i && i.version ? ` · server ${i.version}` : "");
   if(!desktopOffered().entry){              // a browser-installed window: the browser manages it
     host.replaceChildren(el("div", { class: "set-row" }, el("div", { class: "txt" }, el("b", {}, "Desktop app"),
       el("span", {}, "You are using ChartBook in its own window."))));

@@ -96,22 +96,38 @@ def _decimals(text):
 
 
 def place_perps(text, perps, quotes):
-    """The search's list: each perp right under the ticker it follows (MU, then MUUSDC.P; BTC-USD, then BTCUSDC.P).
-    A perp typed as one (MUUSDC), or whose exact name Yahoo does not list, comes first; the others last."""
+    """The search's list: each perp right under the market it follows (MU, then MUUSDC.P; BTC-USD, then BTCUSDC.P;
+    EURUSD=X, then EURUSDC.P; silver: SI=F, then SILVERUSDC.P). A perp typed as one (MUUSDC), or whose exact name
+    Yahoo lists no market for, comes first; the others last."""
     t = text.strip().upper()
     mine = {r["symbol"] for r in perps}
     rest = [x for x in quotes if x.get("symbol") not in mine]
-    if len(t) > 3 and any(r["symbol"].startswith(t) and len(t) > len(r["symbol"]) - 6 for r in perps):
+    listed = {str(x.get("symbol") or "") for x in rest}
+    pair = t + "=X" in listed or (t.endswith("USD") and t[:-3] + "-USD" in listed)      # EURUSD, BTCUSD: no perp typed
+    if not pair and typed_as_perp(t, perps):
         return perps + rest
     out, left = [], {r["symbol"][:-6]: r for r in perps}          # (the base: without USDC.P)
     for x in rest:
         out.append(x)
         s = str(x.get("symbol") or "")
-        r = left.pop(s, None) or (left.pop(s[:-4], None) if s.endswith("-USD") else None)
-        if r:
-            out.append(r)
+        for base in (s, s[:-4] if s.endswith("-USD") else "", s[:-5] if s.endswith("USD=X") else "", s[:-2] if s.endswith("=X") else ""):
+            if base in left:
+                out.append(left.pop(base))
+                break
     first = left.pop(t, None)
-    return ([first] if first else []) + out + list(left.values())
+    if first:
+        # the perp of a metal is named by its word: the future of that name is the usual market
+        usual = next((x for i, x in enumerate(rest) if str(x.get("symbol") or "").endswith("=F")
+                      and (i == 0 or t in str(x.get("shortname") or t).upper())), None)
+        if usual:
+            out.remove(usual)
+        out = ([usual] if usual else []) + [first] + out
+    return out + list(left.values())
+
+
+def typed_as_perp(t, perps):
+    """Is the text `t` (upper case) a perp's own spelling, into its USDC.P (MUUSDC), not only its base (MU)?"""
+    return len(t) > 3 and any(r["symbol"].startswith(t) and len(t) > len(r["symbol"]) - 6 for r in perps)
 
 
 Keep = collections.namedtuple("Keep", "value ttl")       # Hyperliquid._cached: a value kept `ttl` seconds
@@ -601,6 +617,14 @@ def handle(app, route, qs, yahoo):
                 d = json.loads(body) if 200 <= st < 300 else {"quotes": []}
             except ValueError:
                 d = {"quotes": []}
+            # Yahoo failed, or had nothing for a ticker it knows (it does at times): a perp that only starts like the text
+            # would be the whole list, and Enter would open it (ko: KORUUSDC.P)
+            if not d.get("quotes"):
+                t = text.strip().upper()
+                own = [r for r in rows if typed_as_perp(t, [r])]
+                if not 200 <= st < 300 and not own:
+                    return st, body, headers
+                rows = own or [r for r in rows if r["symbol"][:-6] == t]
             d["quotes"] = place_perps(text, rows, d.get("quotes") or [])
             d["count"] = len(d["quotes"])
             return 200, json.dumps(d).encode("utf-8"), headers if 200 <= st < 300 else {}

@@ -120,7 +120,8 @@ export function fakeLwc({ raf = frames(), priceModel = false } = {}){
       for(const f of [...subs.cross]) f({ time: t, point: { x: chart.cross.index, y: chart.cross.y ?? 10 }, paneIndex: chart.cross.pane ?? 0 });
     };
     const hasValue = d => d.some(p => "value" in p || "close" in p);
-    const box = { className: "tv-lightweight-charts", style: { width: "100%", height: "100%" } };
+    const box = { className: "tv-lightweight-charts", style: { width: "100%", height: "100%" }, heard: {},
+      addEventListener(k, f){ (this.heard[k] ||= []).push(f); }, removeEventListener(k, f){ this.heard[k] = (this.heard[k] || []).filter(x => x !== f); } };
     const chart = {
       el, options: clone(opts), applied: [], series: [], removed: false, subs, fits: 0, rangeSets: 0,
       cross: null, mirrored: null,
@@ -693,7 +694,8 @@ export default function(t){
     assert.eq(main0()[0].data.length, 300, "the bars on screen");
     assert.eq(JSON.stringify(main0()[0].data[5]), JSON.stringify({ time: m.candles[5].time, value: m.candles[5].close }), "line points");
     assert.eq(v.linePriceInfo().map(l => l.price).join(), "150,160", "item 37: the drawings' axis labels kept (their lines are the overlay's)");
-    assert.eq(main0()[0].lines.length, 0, "no library price line for them");
+    assert.eq(main0()[0].lines.filter(l => !(l.options.axisLabelVisible && l.options.price === m.candles[299].close)).length, 0, "no library price line for them (the last price's own is there: the last bar is out of view)");
+    assert.eq(main0()[0].options.lastValueVisible, false, "on the new series too");
     assert.eq(main0()[0].markers.length, markers, "markers re-applied");
     assert.eq(main0()[0].options.priceFormat.precision, 2, "price format kept");
     assert.ok(main0().slice(1).every((s, i) => s.data.length > 0 && JSON.stringify(s.data) === restData[i]),
@@ -1056,6 +1058,37 @@ export default function(t){
     assert.eq(sets, 1, "one setData for the batch"); assert.eq(m.candles[m.candles.length - 1].time, T + n + SUBMIN_TRIM + 1);
     const want = smaOf(m.candles, 20), got = v.indCache().sma20;
     assert.eq(got.length, want.length); assert.near(got[got.length - 1].value, want[want.length - 1].value, 1e-9);
+  });
+
+  t.test("local: scrolled back, the price axis still names the last price, and the library's own label comes back with the last bar", assert => {
+    const B = i => ({ time: 1794000000 + i * 60, ts: 1794000000 + i * 60, open: 100 + i, high: 101 + i, low: 99 + i, close: 100.5 + i, volume: 5 });
+    const { f, raf, m, v } = setup({ interval: "1m", candles: Array.from({ length: 300 }, (_, i) => B(i)) });
+    v.setData({ prec: 2, range: { from: 200, to: 303 } }); raf.flush();
+    const main = () => mainOf(f).series[0], own = () => main().lines.filter(l => l.options.axisLabelVisible).map(l => l.options.price).join();
+    assert.ok(main().options.lastValueVisible !== false); assert.eq(own(), "", "the library's");
+    mainOf(f).userRange({ from: 50, to: 150 }); raf.flush();
+    assert.eq(main().options.lastValueVisible, false); assert.eq(own(), "399.5", "the last close (was: bar 150's 250.5)");
+    v.tickBars(mergeLive(m.candles, [{ ...B(299), close: 412 }])); raf.flush(); assert.eq(own(), "412", "it follows the price");
+    mainOf(f).userRange({ from: 200, to: 303 }); raf.flush();
+    assert.eq(main().options.lastValueVisible, true); assert.eq(own(), "");
+  });
+
+  t.test("local: a second click soon after the first, somewhere else, is a click (the library keeps it); a real double click is not two", assert => {
+    const { f, raf, m, v, calls } = setup({ candles: bars(50) });
+    v.setData({ prec: 2, range: "fit" }); raf.flush();
+    const c = mainOf(f), box = c.chartElement(), on = box.heard || {};
+    c.plot = { width: 800, height: 400 };
+    box.getBoundingClientRect = () => ({ left: 10, top: 20, width: 860, height: 430, right: 870, bottom: 450 });
+    const press = (x, y, library) => { for(const h of on.pointerdown || []) h({ clientX: x, clientY: y }); if(library) for(const h of [...c.subs.click]) h({ point: { x: x - 10, y: y - 20 }, paneIndex: 0 }); for(const h of on.click || []) h({ clientX: x, clientY: y }); };
+    press(110, 120, true); assert.eq(calls.click, 1, "the library's own click, once");
+    press(310, 220, false); assert.eq(calls.click, 2, "(was: lost)");
+    press(310, 220, false); assert.eq(calls.click, 2, "the second half of a double click");
+    press(850, 220, false); assert.eq(calls.click, 2, "on the price axis");
+    // a finger: the library cancels the page's clicks, its touchend is what is left
+    const tap = (x, y, ms, library) => { for(const h of on.pointerdown || []) h({ clientX: x, clientY: y, pointerType: "touch", isPrimary: true, timeStamp: 1000 }); if(library) for(const h of [...c.subs.click]) h({ point: { x: x - 10, y: y - 20 }, paneIndex: 0 });
+      for(const h of on.touchend || []) h({ changedTouches: [{ clientX: x, clientY: y }], touches: [], timeStamp: 1000 + ms }); };
+    tap(120, 130, 60, true); assert.eq(calls.click, 3); tap(330, 240, 60, false); assert.eq(calls.click, 4, "the second tap (was: lost)");
+    tap(500, 240, 600, false); assert.eq(calls.click, 4, "a long press is the crosshair's");
   });
 
   t.test("local: trades that come while a window is being placed: a window on the last bar goes along, one in the past stays", assert => {

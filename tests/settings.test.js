@@ -193,7 +193,7 @@ export default function(t){
     const bad = Object.fromEntries(healthRows({ ok: true, crumbState: "crumbless", crumbReason: "429", crumbRetryIn: 120, userdata: false, edition: "guest" }).map(([k, v, w]) => [k, { v, w: !!w }]));
     a.ok(/Not available \(429\); trying again in 120 s/.test(bad["Yahoo session"].v) && bad["Yahoo session"].w, "crumbless: a warning");
     a.ok(/Off/.test(bad["Data folder"].v) && bad["Data folder"].w);
-    a.ok(/guest edition/.test(bad.Server.v));
+    a.ok(!/edition/.test(bad.Server.v), "no edition named: there is one app");
     a.eq(healthRows(null)[0][0], "Server"); a.ok(healthRows(null)[0][2], "not answering: a warning");
   });
 

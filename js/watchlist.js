@@ -1698,12 +1698,18 @@ async function pollQuotes(list, now, poll){
     return { stop: true };
   }finally{ settled(); }
 }
-/** One /api/spark call (the server splits it into Yahoo's 20-symbol chunks). `prices`: the spark
+/** The most symbols one /api/spark call may name (= server/api.py SPARK_MAX: it refuses more). */
+const SPARK_MAX = 100;
+/** One /api/spark call per SPARK_MAX symbols (the server splits it into Yahoo's 20-symbol chunks). `prices`: the spark
     closes are the prices of the members in `priced` (no quotes), and its outcome is the watchlist
     feed's ("watch" channel); otherwise it draws the sparklines only (its own "spark" channel: a
     failure leaves the lines as they are and the feed's state alone), and gives a price only to a
     row that has none from a quote. */
-async function pollSpark(syms, { prices, channel, poll, priced = new Set(), missing = [] }){
+async function pollSpark(syms, opts){
+  for(let i = 0; i < syms.length; i += SPARK_MAX) if(!await pollSparkPart(syms.slice(i, i + SPARK_MAX), opts)) return;
+}
+/** At most SPARK_MAX of them. False when it was aborted or skipped (the rest is not asked either). */
+async function pollSparkPart(syms, { prices, channel, poll, priced = new Set(), missing = [] }){
   try{
     const ans = await fetchSpark(syms, "1d", "5m", { channel, poll });
     const d = ans.data, stale = ans.cache === "stale", now = Date.now(), at = answerAt(ans, now);
@@ -1754,18 +1760,19 @@ async function pollSpark(syms, { prices, channel, poll, priced = new Set(), miss
     if(pricedNow.length) for(const fn of [...sparkPriceListeners.values()]){ try{ fn(pricedNow); }catch(e){ /* a listener must not stop the others */ } }
     if(blank.length) await fillBlankSparks(blank, poll);
   }catch(e){
-    if(isAbortError(e)) return;
+    if(isAbortError(e)) return false;
     if(!prices){
       // a sparkline that failed stays as it is; a 404 (Yahoo has none for any symbol asked) was an
       // answer: those are not asked again every poll
       if(e && e.status === 404){ const now = Date.now(); for(const sym of syms) sparkAt.set(sym, now); }
-      return;
+      return true;
     }
     // feed error (pill shows feed state). A 404 means Yahoo has no data for any symbol asked (fix
     // round 3): they were answered, so they wait for the closed-market pace.
     if(e && e.status === 404){ const now = Date.now(); for(const sym of syms){ if(!priced.has(sym)) continue; fetchedAt.set(sym, now); noteNoData(sym); markNoData(sym); } }
     else paintFeedDown(true);
   }
+  return true;
 }
 /** Row `sym` after its spark data `sp` (sparkRow), painted. */
 function commitSpark(sym, sp, { pricing = false, at, now, name = "" }){

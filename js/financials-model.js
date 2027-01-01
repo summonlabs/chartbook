@@ -49,7 +49,10 @@ export const PE_TYPE = "trailingPeRatio";
     Yahoo".) */
 export const PE_QUARTER_TYPE = "quarterlyPeRatio";
 /** Every type the tab asks for, in ONE request per symbol (the server sorts them for its key). */
-export const FIN_TYPES = [...FIN_PERIODS.flatMap(p => FIN_SERIES.map(s => p.prefix + s.type)), PE_TYPE, PE_QUARTER_TYPE];
+/* 2026-12-31: Yahoo answers TotalRevenue with nothing. OperatingRevenue still comes: the same for most companies, less for
+   some (Exxon 2024: 339.2 of 349.6 billion), so it stands in until the company's own filings are in (`standIn`). */
+const REVENUE_ALSO = "OperatingRevenue";
+export const FIN_TYPES = [...FIN_PERIODS.flatMap(p => [...FIN_SERIES.map(s => p.prefix + s.type), p.prefix + REVENUE_ALSO]), PE_TYPE, PE_QUARTER_TYPE];
 /** A year-earlier point may end this many days before or after exactly 365 days back. */
 export const YOY_SLACK_DAYS = 20;
 /** The tab's request timing: a symbol's answer is kept this long (the server's own TTL), a failure
@@ -102,7 +105,24 @@ export function parseTimeseries(data){
     const pts = [...byEnd.values()].sort((a, b) => (a.end < b.end ? -1 : a.end > b.end ? 1 : 0));
     if(pts.length){ types[type] = pts; count += pts.length; }
   }
-  return { types, count };
+  const standIn = [];
+  for(const p of FIN_PERIODS){ const t = p.prefix + "TotalRevenue", also = types[p.prefix + REVENUE_ALSO]; if(!types[t] && also){ types[t] = also; standIn.push(t); } }
+  return { types, count, standIn };
+}
+/** The charts the SEC's statements can fill when Yahoo sends nothing for them: [the series' type, the statement line]. */
+const FROM_COMPANY = [["TotalRevenue", "revenue"], ["DilutedEPS", "eps"]];
+/** Is one of them empty, or a stand-in? */
+const wants = (parsed, type) => !parsed.types[type] || !!parsed.standIn?.includes(type);
+export const lacksCompany = parsed => !!parsed?.count && FIN_PERIODS.some(p => FROM_COMPANY.some(([type]) => wants(parsed, p.prefix + type)));
+/** `parsed` with those from `company` (/api/company: {currency, annual, quarterly}). */
+export function withCompany(parsed, company){
+  if(!parsed || !company) return parsed;
+  const types = { ...parsed.types };
+  for(const p of FIN_PERIODS) for(const [type, line] of FROM_COMPANY){
+    const pts = !wants(parsed, p.prefix + type) ? [] : (company[p.id] || []).filter(x => fin(x[line])).map(x => ({ end: x.end, value: x[line], currency: str(company.currency) }));
+    if(pts.length) types[p.prefix + type] = pts;
+  }
+  return { ...parsed, types };
 }
 /** The points of one chart: `period` "quarterly" | "annual", `series` an FIN_SERIES id. */
 export function seriesPoints(parsed, period, series){

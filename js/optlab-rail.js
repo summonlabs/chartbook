@@ -25,7 +25,7 @@ const btn = (cls, text, onClick, title = "") => {
   return b;
 };
 
-let lastCenteredKey = "";
+let centredOn = "", trackCentre = 0;      // the strikes shown, and the middle of what is seen of them: the ruler is made again on every repaint
 let selectedLegId = null;
 let quickAddStrike = null;
 let dragTipEl = null;
@@ -446,15 +446,25 @@ export function renderStrikeRail(host, opts){
     host.append(rulerRow);
 
     const centerKey = `${chain.symbol}|${activeExpiry}`;
-    if(centerKey !== lastCenteredKey){
-      lastCenteredKey = centerKey;
-      if(typeof requestAnimationFrame === "function"){
-        requestAnimationFrame(() => {
-          const w = trackWrap.clientWidth || 600;
-          trackWrap.scrollLeft = Math.max(0, (spotSlot + 0.5) * COL_W - w / 2);
-        });
-      }
+    if(centerKey !== centredOn){
+      centredOn = centerKey;
+      trackCentre = (spotSlot + 0.5) * COL_W;
     }
+    const half = () => (trackWrap.clientWidth || 600) / 2;
+    // a ruler not on the page yet, or without its size, keeps no scroll position, and its width may still change (the phone
+    // on its side): placed again when it has one or gets another, and only a scroll at the width it was placed at is the user's
+    let placed = false, placedW = 0;
+    const place = tries => {
+      const want = Math.max(0, trackCentre - half());
+      trackWrap.scrollLeft = want;
+      placed = trackWrap.isConnected && trackWrap.clientWidth > 0
+               && Math.abs(trackWrap.scrollLeft - Math.min(want, Math.max(0, trackWrap.scrollWidth - trackWrap.clientWidth))) < 2;
+      placedW = trackWrap.clientWidth;
+      if(!placed && tries > 0 && typeof requestAnimationFrame === "function") requestAnimationFrame(() => place(tries - 1));
+    };
+    place(10);
+    if(typeof ResizeObserver === "function") new ResizeObserver(() => { if(trackWrap.isConnected && trackWrap.clientWidth !== placedW) place(3); }).observe(trackWrap);
+    trackWrap.addEventListener("scroll", () => { if(placed && trackWrap.isConnected && trackWrap.clientWidth === placedW) trackCentre = trackWrap.scrollLeft + half(); });
   }
 
   // 3. Inline quick-add bar (when clicking an empty strike tick on the ruler)

@@ -45,7 +45,7 @@ import { renderIntervalButtons, renderRangeButtons, renderTypeBtn,
          closeMenus, isMenuOpen, applyTheme, followThemeColor, renderTrBtn, showTotalReturn,
          toggleExtended, setThemeAttrs, initThemeMenu, initIntervalMenu, initTzMenu, renderClock, renderTzBtn,
          applyTimezone, initWatchOptionsMenu, syncWatchOptionsMenu, toggleTotalReturn, applyPrefs,
-         initChartMenus, initRangeMenu } from "./toolbar.js";
+         initChartMenus, initRangeMenu, rangeViewMoved } from "./toolbar.js";
 import { initTooltips } from "./tooltip.js";
 import { initLayout, presentSidebar, isMoreOpen } from "./layout.js";
 import { initTopbarFit } from "./topbar-fit.js";            // final audit A5: the top bar measured, never past the window
@@ -216,7 +216,7 @@ export const pageChartHandlers = () => ({
   // item 18: older bars when few are left of the view (an O(1) test; the chunk is asked off this path)
   // item 37: the overlay once in the next frame (the pane's own paint, which follows, usually draws it first)
   // item 39 part 2: with the layout's time sync on, the cell the user moves leads the others
-  rangeChange: inst => { requestRedraw(inst); legendRangeChanged(inst); historyRangeChanged(inst); cellsRangeChanged(inst); },
+  rangeChange: inst => { requestRedraw(inst); legendRangeChanged(inst); historyRangeChanged(inst); cellsRangeChanged(inst); rangeViewMoved(inst); },
   // item 44: a sub-pane shown or hidden gets its height and splitter at once; when the
   // library makes its size observers (chart made, autoSize back on) the overlay's is
   // created again after them, so its redraw comes after the chart's repaint
@@ -405,7 +405,7 @@ async function boot(){
   renderTypeBtn();
   applyScaleMode(activeChart());        // log / % buttons (the chart takes the mode when it is built)
   renderWatchRows();
-  loadChart(false);                     // local: opens as Alt+R shows it (the library's own bar width, the latest bar), not the whole range
+  loadChart(!!startView(state.prefs));  // local: opens as Alt+R shows it (the library's own bar width, the latest bar); the range chosen under Settings > Chart > On start, when it is
   refreshWatchlist();
   startFeed();                          // item 7: pill, stale banner, backoff scheduler, wake/visibility catch-up
   registerOfflineWorker();              // item 53: sw.js shows offline.html while the server is down

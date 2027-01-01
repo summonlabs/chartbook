@@ -118,10 +118,12 @@ function isLiquid(c, synthetic, spot){
   return true;
 }
 
-/** A trade that can exist: something to lose and something to win at expiration, and a spread (as much bought as sold of one
+/** A trade that can exist: no option costs less than exercising it pays now (a bid can be lower: nobody need take it),
+    something to lose and something to win at expiration, and a spread (as much bought as sold of one
     kind) that costs or pays less than its strikes are apart. Prices that say otherwise are wrong, however good the trade
     looks. `sum` = strategySummary's. */
-export function canBe(strategy, sum){
+export function canBe(strategy, sum, spot){
+  if(strategy.legs.some(l => l.strike && l.price < (l.kind === "call" ? spot - l.strike : l.strike - spot) - 0.51 * 10 ** -priceDecimals(l.strike, 4))) return false;
   const cent = 100 * 10 ** -priceDecimals(Math.max(...strategy.legs.map(l => l.strike || 0)));      // one tick of one contract
   if(!(sum.maxLoss <= -cent) || !(sum.maxProfit >= cent)) return false;
   const [a, b] = strategy.legs;
@@ -403,7 +405,7 @@ export function optimizeStrategies(chainsByExpiry, opts = {}){
       showOnChart: false,
     };
     const sum = strategySummary(strategy, { spot, chanceIv: primary.atmIv, nowTs, evalTs: nowTs, r, q, off });
-    if(!(sum.collateral > 0) || !canBe(strategy, sum)) continue;
+    if(!(sum.collateral > 0) || !canBe(strategy, sum, spot)) continue;
     if(budget != null && sum.collateral > budget) continue;
     const atTarget = evalStrategy(strategy, targetPrice, targetTs, { r, q, off, priceOnly: true }).pnl;
     if(goal !== "pop" && atTarget <= 0) continue;
@@ -441,9 +443,8 @@ function buildRecCurve(strategy, spot, horizonTs, r, q, off, targetLo, targetHi,
   const strikes = strategy.legs.filter(l => l.kind !== "stock" && pos(l.strike)).map(l => l.strike);
   const anchors = [spot, targetLo, targetHi, ...strikes, ...(breakevens || [])].filter(pos);
   const minA = Math.min(...anchors), maxA = Math.max(...anchors);
-  const span = Math.max(spot * 0.25, (maxA - minA) * 0.45);
-  const lo = Math.max(Math.min(0.01, spot * 0.01), Math.min(spot * 0.52, minA - span * 0.45));
-  const hi = Math.max(spot * 1.48, maxA + span * 0.45);
+  const edge = Math.max(spot * 0.01, (maxA - minA) * 0.35);      // the trade, the price and the target, and a little of what is past them
+  const lo = Math.max(Math.min(0.01, spot * 0.01), minA - edge), hi = maxA + edge;
   const pSet = new Set([lo, hi, spot]);
   for(let i = 1; i < n; i++) pSet.add(lo + ((hi - lo) * i) / n);
   for(const k of strikes) if(k >= lo && k <= hi) pSet.add(k);
@@ -469,7 +470,7 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
   const targetTs = opts.targetTs != null ? Math.min(expClose, Math.max(nowTs, opts.targetTs)) : expClose;
   const defT = defaultSentimentTarget(sentiment, spot, primary, { expiry: primaryExpiry, nowTs });
   const targetPrice = pos(opts.targetPrice) ?? defT.targetPrice;
-  const move = Math.max(spot * 0.01, pos(opts.expectedMove) ?? Math.abs(targetPrice - spot));
+  const move = pos(opts.expectedMove) ?? Math.max(spot * 0.01, Math.abs(targetPrice - spot));
   const targetLo = pos(opts.targetLo) ?? Math.max(Math.min(0.01, spot * 0.01), spot - move);
   const targetHi = pos(opts.targetHi) ?? (spot + move);
   const balance = Math.max(0, Math.min(1, fin(opts.balance) ? opts.balance : 0.5));
@@ -498,8 +499,9 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
     }
     singleStrikes = picked;
   }
-  const strikes = sentiment === "neutral" ? neutralStrikes(primary.rows, spot, impliedMove * 2)
-    : selectStrikes(primary.rows, spot, sentiment === "directional" ? targetHi : targetPrice, impliedMove * 1.25, 14);
+  // Neutral and Directional are built around the price, evenly on both sides
+  const strikes = sentiment === "neutral" || sentiment === "directional" ? neutralStrikes(primary.rows, spot, impliedMove * 2)
+    : selectStrikes(primary.rows, spot, targetPrice, impliedMove * 1.25, 14);
   const okC = c => !!c && (!liquidOnly || isLiquid(c, synth, spot));
   const stockLeg = side => ({ id: newLegId(), kind: "stock", side, qty: 100, strike: null, expiry: null, price: +spot.toFixed(priceDecimals(spot)), iv: 0, ivOffset: 0, enabled: true });
 
@@ -698,11 +700,12 @@ export function recommendStrategies(chainsByExpiry, opts = {}){
         ...(b.margin ? { margin: true } : {}),
       };
       const summary = strategySummary(strategy, { spot, chanceIv: primary.atmIv, nowTs, evalTs: nowTs, r, q, off });
-      if(!canBe(strategy, summary)) continue;
+      if(!canBe(strategy, summary, spot)) continue;
       const riskAmount = summary.collateral;
       if(budget != null && riskAmount > budget) continue;
+      // Directional: it has to win whichever way the stock goes, and shows the smaller of the two
       const pnlAtTarget = sentiment === "directional"
-        ? (evalStrategy(strategy, targetLo, targetTs, { r, q, off, priceOnly: true }).pnl + evalStrategy(strategy, targetHi, targetTs, { r, q, off, priceOnly: true }).pnl) / 2
+        ? Math.min(...[targetLo, targetHi].map(S => evalStrategy(strategy, S, targetTs, { r, q, off, priceOnly: true }).pnl))
         : evalStrategy(strategy, targetPrice, targetTs, { r, q, off, priceOnly: true }).pnl;
       if(pnlAtTarget <= 0) continue;
       const returnPct = (pnlAtTarget / riskAmount) * 100;

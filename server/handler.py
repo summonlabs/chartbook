@@ -2,7 +2,7 @@
 # redirects, errors, the localhost carry-over page, 304s and HEAD answers), item 6's guards in
 # front of everything, /api/* and /yahoo/ handed to server.api.App, static files otherwise
 # (no directory listings).
-# Final audit, part STOP: POST /api/shutdown (the app's "Stop Chartbook") answers, then stops the
+# Final audit, part STOP: POST /api/shutdown (the app's "Stop ChartBook") answers, then stops the
 # server: ChartbookServer.stop_from_app / server_close below.
 import datetime
 import email.message
@@ -34,14 +34,14 @@ JSON_CT = "application/json; charset=utf-8"
 _ROUTE = re.compile(r"[a-z]{1,20}")
 LINGER_S = 2.0                         # a closing connection waits at most this long for the client's close
 LINGER_BYTES = 32 * 1024 * 1024        # and drops at most this much of what the client still sends
-SHUTDOWN_PATH = "/api/shutdown"        # final audit STOP: POST stops this server ("Stop Chartbook" in the app)
+SHUTDOWN_PATH = "/api/shutdown"        # final audit STOP: POST stops this server ("Stop ChartBook" in the app)
 WINDOW_PATH = "/api/window"            # local: POST {id, state: open|close} from each app window (close-with-app)
 WINDOW_GRACE_S = 10.0                  # local: the last window closed this long ago, none reopened: stop
 WINDOW_MAX_BODY = 256
 LINK_PATH = "/api/open-link"           # local: POST {url, background} from an app window: the default browser opens it
 LINK_MAX_BODY = 4096
 CLOSE_WAIT_S = 2.0                     # server_close waits at most this long for the handler threads
-STOPPING_BODY = b'{"error": "stopping", "detail": "Chartbook was stopped from the app"}'
+STOPPING_BODY = b'{"error": "stopping", "detail": "ChartBook was stopped from the app"}'
 
 
 def is_shutdown_path(path):
@@ -312,7 +312,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         no_store = {"Cache-Control": "no-store"}
         if not state_change_allowed(self.headers, self.port):
             self.drop_unread_body()
-            return self.send_json_error(403, "refused: only the Chartbook page may use this route "
+            return self.send_json_error(403, "refused: only the ChartBook page may use this route "
                                              "(header X-ChartDesk: 1, same origin)", no_store)
         if parts.query:
             self.drop_unread_body()
@@ -332,7 +332,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         parts = urllib.parse.urlsplit(self.path)
         if not state_change_allowed(self.headers, self.port):
             self.drop_unread_body()
-            return self.send_json_error(403, "refused: only the Chartbook page may use this route "
+            return self.send_json_error(403, "refused: only the ChartBook page may use this route "
                                              "(header X-ChartDesk: 1, same origin)",
                                         {"Cache-Control": "no-store"})
         if self.locked():
@@ -365,7 +365,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         parts = urllib.parse.urlsplit(self.path)
         if not state_change_allowed(self.headers, self.port):
             self.drop_unread_body()
-            return self.send_json_error(403, "refused: only the Chartbook page may use this route "
+            return self.send_json_error(403, "refused: only the ChartBook page may use this route "
                                              "(header X-ChartDesk: 1, same origin)",
                                         {"Cache-Control": "no-store"})
         if self.locked():
@@ -384,17 +384,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     # ---- POST /api/shutdown (final audit STOP) --------------------------------------------------
     def shutdown_request_route(self):
-        """The app's "Stop Chartbook". The guard of every write (X-ChartDesk: 1, same origin) for
+        """The app's "Stop ChartBook". The guard of every write (X-ChartDesk: 1, same origin) for
         every method, so no other site and no plain link can reach it; then POST only (405), no
         query (400), no body (413). It answers first ({ok, stopping, platform, edition}: what the
-        page needs to say how to start Chartbook again on this computer; Connection: close), and
+        page needs to say how to start ChartBook again on this computer; Connection: close), and
         the server stops once that answer's connection is closed (ChartbookServer.stop_from_app).
         From the answer on, every other request gets 503 "stopping"."""
         parts = urllib.parse.urlsplit(self.path)
         no_store = {"Cache-Control": "no-store"}
         if not state_change_allowed(self.headers, self.port):
             self.drop_unread_body()
-            return self.send_json_error(403, "refused: only the Chartbook page may stop the server "
+            return self.send_json_error(403, "refused: only the ChartBook page may stop the server "
                                              "(header X-ChartDesk: 1, same origin)", no_store)
         if self.locked():
             return
@@ -658,7 +658,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         try:
             return self.lan_admin_post(mgr, parts.path, msg)
         except OSError as e:                    # lan.json could not be written (server/lan.py configure)
-            return self.send_json_error(500, "Chartbook could not save this change: " + str(e), no_store)
+            return self.send_json_error(500, "ChartBook could not save this change: " + str(e), no_store)
 
     def lan_admin_post(self, mgr, path, msg):
         """The POST routes of lan_admin_request, their request checked."""
@@ -1059,7 +1059,7 @@ class ChartbookServer(http.server.ThreadingHTTPServer):
             return          # a browser dropped a connection (reload, aborted fetch): routine
         if self.stopping and isinstance(exc, OSError):
             return          # final audit STOP: a connection server_close half-closed under its handler
-        sys.stderr.write("Chartbook: error while handling a request:\n")
+        sys.stderr.write("ChartBook: error while handling a request:\n")
         traceback.print_exc(file=sys.stderr)
 
 

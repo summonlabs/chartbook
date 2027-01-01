@@ -1,5 +1,6 @@
 // Item 52 part 1: the first-run welcome's rules, the guest edition's seed list, the Telegram message's
 // words (js/welcome-model.js, js/telegram-model.js), and the alerts' Telegram switch in the document.
+import { MEDIA } from "../js/responsive.js";
 import { WELCOME_SETTING, WELCOME_STEPS, GUEST_WATCH, isGuest, welcomeState, welcomeDue, prepareFreshDoc, stepAfter } from "../js/welcome-model.js";
 import { telegramText, telegramHint, TG_TEXT_MAX, TG_ROUTE } from "../js/telegram-model.js";
 import { defaultDoc, normalizeDoc, writeStateToDoc, stateFromDoc } from "../js/userdata.js";
@@ -10,7 +11,7 @@ import { cssRules } from "./a11y.test.js";
 import { modalOpened, modalClosed, topModal } from "../js/modal.js";
 
 const words = at => (at === 0 ? "8:01 AM" : "9:30 AM");
-const PHONE = "(max-width: 699.98px)";          // js/layout-model.js: the phone layout (its bottom tab bar)
+const PHONE = MEDIA.phone;          // js/responsive.js: the phone layout (its bottom tab bar)
 /** The z-index of every app.css rule whose selector list holds `sel` (any @media), in file order. */
 const zIndexes = (rules, sel) => rules.filter(r => r.sel.split(",").map(s => s.trim()).includes(sel) && /(^|[;\s])z-index:\s*\d+/.test(r.decl))
   .map(r => ({ z: Number(r.decl.match(/(?:^|[;\s])z-index:\s*(\d+)/)[1]), media: r.media.join(" / ") }));

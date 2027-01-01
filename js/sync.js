@@ -154,6 +154,7 @@ function readLocal(){
   try{ const raw = ls().getItem(LS_SYNC); if(raw) s = JSON.parse(raw); }catch{ s = null; }
   return { doc: d, sync: s && typeof s === "object" ? s : null };
 }
+let localFull = false;                       // this browser could not keep the last change (offline says so)
 function saveLocal(){
   if(!doc) return;
   const docHash = contentHash(doc);
@@ -172,7 +173,8 @@ function saveLocal(){
     ls().setItem(LS_SYNC, JSON.stringify({ etag: base?.etag ?? null, units: base?.units ?? null,
       hash: base?.hash ?? null, tab: tabId, docHash }));
     seenLocalHash = docHash;
-  }catch(e){ /* storage full or blocked: the data folder copy is still saved */ }
+    localFull = ls() === NO_STORAGE;
+  }catch(e){ localFull = true; /* storage full or blocked: the data folder copy is still saved */ }
 }
 
 /** Item 33: fn() after each commit that changed the document here (any list, transaction, alert or
@@ -203,10 +205,12 @@ function schedulePush(ms){
 /* ---------------- talking to the data folder ---------------- */
 function offline(e){
   serverOk = false;
-  setStatus("offline", "The ChartBook server is not answering. Changes are kept in this browser and saved to the data folder when it answers again.");
+  setStatus("offline", localFull ? "The ChartBook server is not answering, and this browser has no room for your changes: keep this page open until they are saved."
+    : "The ChartBook server is not answering. Changes are kept in this browser and saved to the data folder when it answers again.");
   if(!offlineToasted && dirty()){
     offlineToasted = true;
-    toast("Couldn't save to the data folder. Your changes are kept in this browser until the server answers.", 6000);
+    toast(localFull ? "Couldn't save to the data folder. Keep this page open until the server answers, or your latest changes are lost."
+      : "Couldn't save to the data folder. Your changes are kept in this browser until the server answers.", localFull ? 12000 : 6000);
   }
   scheduleRetry();
 }
@@ -232,20 +236,38 @@ function goLocalOnly(){
 }
 function broadcast(msg){ try{ chan?.postMessage({ ...msg, tab: tabId }); }catch{} }
 
+/** The data folder takes no file (read only, full): said once, tried again every NO_WRITE_MS until it does. */
+const NO_WRITE_MS = 15000;
+let noWriteToasted = false, tooBigToasted = false;
+const noWrite = r => r.status === 507 && r.data?.error === "not_writable";
+function notWritable(r){
+  serverOk = true;
+  const why = r.data.detail ? r.data.detail[0].toUpperCase() + r.data.detail.slice(1) : "The data folder can't be written to";
+  setStatus("error", `${why}. ${localFull ? "Keep this page open until they are saved." : "Your changes are kept in this browser and saved when it can."}`);
+  if(!noWriteToasted){ noWriteToasted = true; toast("The data folder can't be written to, so your changes are not saved there yet.", 9000); }
+  clearTimeout(timer);
+  timer = setTimeout(() => { timer = null; serial(() => push()); }, NO_WRITE_MS);
+}
+const tooBig = body => body.length > MAX_DOC_BYTES || (body.length * 3 > MAX_DOC_BYTES && new TextEncoder().encode(body).length > MAX_DOC_BYTES);
+
 /** PUT the document (If-Match: the version this tab agreed with). -> the server's reply or null. */
 async function push(depth = 0){
   clearTimeout(timer); timer = null;
   if(!doc || readOnly || localOnly || serverOk === false) return null;
   if(!dirty()){ setStatus("saved"); return null; }
   const body = JSON.stringify(doc);
-  if(body.length > MAX_DOC_BYTES){ setStatus("error", "Your data is larger than 5 MB, so it cannot be saved to the data folder."); return null; }
+  if(tooBig(body)){
+    setStatus("error", "Your data is larger than 25 MB, so it cannot be saved to the data folder.");
+    if(!tooBigToasted){ tooBigToasted = true; toast("Your data is too large to save (over 25 MB). Delete some notes or drawings, or your latest changes are lost when this page closes.", 15000); }
+    return null;
+  }
   const units = unitsOf(doc), hash = contentHash(doc);
   setStatus("saving");
   let r;
   try{ r = await api("PUT", API, { body, headers: { "If-Match": q(base?.etag ?? NONE_ETAG) } }); }
   catch(e){ offline(e); return null; }
   if(r.status === 200){
-    online();
+    online(); noWriteToasted = tooBigToasted = false;
     base = { etag: r.etag || r.data?.etag, units, hash };
     saveLocal();
     broadcast({ type: "saved", etag: base.etag, hash });
@@ -260,6 +282,7 @@ async function push(depth = 0){
   // other saves keep landing first: ask again shortly (a GET first, then the same merge)
   if(r.status === 412){ setStatus("pending"); scheduleRetry(); return null; }
   if(r.status === 404 || (r.status === 503 && r.data?.error === "no_userdata")){ goLocalOnly(); return null; }
+  if(noWrite(r)){ notWritable(r); return null; }
   if(r.status >= 500 || r.status === 429 || r.status === 408){ offline(new Error("HTTP " + r.status)); return null; }
   if(isLocked(r)){ locked(); return null; }
   setStatus("error", "The data folder refused the save: " + (r.data?.detail || r.data?.error || "HTTP " + r.status));
@@ -272,7 +295,8 @@ async function postBackup(body, kind = "browser"){
   try{
     const r = await api("POST", API + "/backup?kind=" + kind, { body: JSON.stringify(body) });
     if(r.status === 200 && r.data?.name) return r.data.name;
-    if(r.status >= 500 || r.status === 429 || r.status === 408) offline(new Error("HTTP " + r.status));
+    if(noWrite(r)) notWritable(r);
+    else if(r.status >= 500 || r.status === 429 || r.status === 408) offline(new Error("HTTP " + r.status));
     else setStatus("error", "The data folder refused a backup: " + (r.data?.detail || "HTTP " + r.status));
   }catch(e){ offline(e); }
   return null;
@@ -364,6 +388,29 @@ async function mergeFrom(raw, etag, depth = 0, mig = null){
   return push(depth);
 }
 
+/** Local: the data file was damaged and this browser has no copy of its own: the newest backup, one click away. */
+const LS_OFFER = "cd.restoreOffer", OFFERS = 5;
+function pendingOffer(){
+  try{ const o = JSON.parse(ls().getItem(LS_OFFER) || "null"); return o && o.left > 0 && typeof o.name === "string" ? o.name : null; }catch{ return null; }
+}
+function noteOffer(name){
+  try{
+    if(!name) return ls().removeItem(LS_OFFER);
+    const o = JSON.parse(ls().getItem(LS_OFFER) || "null");
+    ls().setItem(LS_OFFER, JSON.stringify({ name, left: (o?.name === name ? o.left : OFFERS) - 1 }));
+  }catch{}
+}
+async function offerBackup(recovered){
+  let r;
+  try{ r = await api("GET", API + "/newest-backup"); }catch{ return false; }
+  const day = /(\d{4}-\d{2}-\d{2})/.exec(r.headers?.get("X-CD-Backup-Name") || "")?.[1];
+  if(r.status !== 200 || !r.data || !day || isNewerSchema(r.data)) return false;
+  noteOffer(recovered);
+  toast(`Your saved data could not be read. It was set aside as backups/${recovered}, and there is a backup of ${day}.`, 0, { id: "restore", sticky: true,
+    action: { label: "Restore the backup", run: () => replaceAll(r.data, "before-import").then(() => { noteOffer(null); toast(`Restored the backup of ${day}.`); }, e => toast(e.message, 9000)) } });
+  return true;
+}
+
 /** GET the server's copy (304 when it is still the one this tab agreed with) and reconcile. */
 async function syncWithServer(reason){
   const conditional = !!base?.etag && !legacy && !hasPeer();
@@ -381,7 +428,10 @@ async function syncWithServer(reason){
   }
   online();
   const recovered = r.headers.get("X-CD-Recovered");
-  if(recovered) toast(`The data file could not be read, so it was set aside as backups/${recovered} (nothing in it was deleted).`, 9000);
+  const nothingHere = !!recovered && !base && !legacy && (!doc || sameContent(doc, defaultDoc()));
+  const offered = nothingHere && await offerBackup(recovered);
+  if(recovered && !offered)
+    toast(`The data file could not be read, so it was set aside as backups/${recovered} (nothing in it was deleted).`, 9000);
   if(isNewerSchema(r.data)){ readOnly = true; setStatus("error", NEWER); return; }
   const etag = r.etag || NONE_ETAG;
   if(reason === "boot") bootEmpty = etag === NONE_ETAG;
@@ -455,7 +505,9 @@ export async function initUserData({ carried = false } = {}){
   } else if(L.raw["cd.proxyIdx"] !== undefined){ try{ ls().removeItem("cd.proxyIdx"); }catch{} }   // item 7 leftover, not data
   if(doc) settled();
   lastCheck = Date.now();                                // the focus event of the page load is not another check
+  const waiting = pendingOffer();                        // (an earlier start found the damage and its offer was not taken)
   await serial(() => syncWithServer("boot"));
+  if(waiting && serverOk === true) await offerBackup(waiting);
   if(carryPending && legacy?.fromLegacy){
     // the data folder did not answer (or this server has none): the carried settings are what is shown
     carryPending = false;
@@ -488,7 +540,7 @@ export function replaceAll(newDoc, kind){
     if(doc.changedAt) next.changedAt = { ...doc.changedAt };
     stampChanges(next, unitsOf(doc), Date.now());
     const body = JSON.stringify(next);
-    if(body.length > MAX_DOC_BYTES) throw new Error("This backup is larger than 5 MB.");
+    if(tooBig(body)) throw new Error("This backup is larger than 25 MB.");
     let unsaved = null;
     if(dirty() && serverOk !== false && !readOnly) await push();       // a save still waiting: send it now
     if(dirty()){

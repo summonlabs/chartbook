@@ -1242,7 +1242,7 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
    #watch carries data-density (comfortable: 40 px rows, symbol over name, price over change;
    compact: 30 px, one line) and data-change (text | pill); the header and the rows share the grid
    (--wl-cols). Below a certain panel width the sparkline column gives way (container query). */
-#watch{container-type:inline-size; container-name:wl; --wl-cols:minmax(0,1fr) 58px 76px; --wl-q:76px}
+#watch{container-type:inline-size; container-name:wl; --wl-cols:minmax(0,1fr) 58px 70px; --wl-q:70px}
 #watch[data-density="compact"]{--wl-cols:minmax(0,1fr) 40px 66px 54px; --wl-q:125px}   /* --wl-q: the price + change columns */
 #watchHead{display:flex; align-items:center; gap:2px; padding:6px 6px 5px 12px; border-bottom:1px solid var(--border)}
 #watchHead .t{min-width:0; font-weight:700; font-size:12px; letter-spacing:.6px; text-transform:uppercase; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
@@ -1351,6 +1351,14 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
 .wrow .wsub{display:flex; align-items:baseline; gap:4px; min-width:0}
 .wrow .wext{flex:none; font-size:10.5px; line-height:14px; color:var(--text-2); white-space:nowrap}
 .wrow .wsub .wname{min-width:0; flex:1 1 auto}
+/* comfortable rows: the move stands beside the symbol, so the name has the second line to itself (it kept 42 px of the
+   row after hours: "Apple I…"); a fourth column's figure stays before the name */
+#watch[data-density="comfortable"] .ws{display:flex; flex-wrap:wrap; column-gap:4px; align-items:baseline}
+#watch[data-density="comfortable"] .wsub{display:contents}
+#watch[data-density="comfortable"] .wext{order:1; flex:1 1 0; min-width:0; font-size:10px; overflow:hidden; text-overflow:ellipsis}
+#watch[data-density="comfortable"] .ws::after{content:""; order:2; flex:0 0 100%; height:0}      /* the second line begins */
+#watch[data-density="comfortable"] .w4{order:3}
+#watch[data-density="comfortable"] .wname{order:4; flex:1 1 0}
 .wrow .wclk[hidden], .wrow .wext[hidden]{display:none}
 .wrow .wext-n.up{color:var(--up-text)} .wrow .wext-n.down{color:var(--down-text)}
 #watch[data-density="compact"] .wrow{grid-template-rows:auto auto; align-content:center; row-gap:0}
@@ -1607,7 +1615,7 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
 
 /* Per-view page theme scopes: re-bind text colour to each scope's own --text token */
 #sidePanel[data-theme], .side-tab[data-theme], .drawer[data-theme], #optlabFs[data-theme],
-#setWrap[data-theme], .olab-leg-pop[data-theme], .olab-drag-tip[data-theme]{color:var(--text)}
+#setWrap[data-theme], .olab-leg-pop[data-theme], .olab-drag-tip[data-theme], body > [data-theme]{color:var(--text)}      /* the last: a menu or dialog in its view's theme (js/theme-scope.js) */
 .side-tab[data-theme]{background:var(--surface-1)}
 
 /* ---------- settings dialog (item 10; item 47: sections on the left, the chosen one on the right) ---------- */
@@ -1627,7 +1635,7 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
 .set-head h3{flex:1; margin:0; font-size:14px; font-weight:700}
 .set-restore{padding:4px 10px; font-size:12px}
 .set-intro{margin-top:-2px}
-.set-row.dis .txt b, .set-row.dis .txt span{opacity:.6}
+.set-row.dis .txt b{opacity:.6}      /* its words stay readable: they say what turns it on */
 .set-hint[hidden]{display:none}
 .set-ctl{display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0}
 .set-row .txt span.set-hint{display:block}
@@ -1788,7 +1796,6 @@ textarea.nt-ta{min-height:46px; max-height:46vh; line-height:1.45; field-sizing:
   box-shadow:var(--shadow-2); display:flex; flex-direction:column; max-height:calc(100vh - 96px); min-width:0}
 #welDlg [hidden]{display:none !important}
 #welBody > p{margin:8px 0; color:var(--text-2); font-size:12.5px; line-height:1.45}
-#welBody > p.wel-edition{font-size:11px; font-weight:600}
 .wel-routes{display:grid; border:1px solid var(--border); border-radius:var(--radius-2); margin:12px 0; overflow:hidden}
 .wel-route{display:flex; gap:8px; align-items:center; justify-content:space-between; padding:10px 12px; text-align:left; border-radius:0;
   background:var(--bg); color:var(--text-2); font-size:12px; line-height:1.4}
@@ -2183,11 +2190,12 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
   .tb-sep{display:none}
   #topbar{gap:6px}
   #quoteBox{flex:0 1 auto; min-width:0; overflow:hidden}
+  #quoteBox .q-main{flex-wrap:wrap; column-gap:7px; row-gap:0}      /* no room beside a long symbol's price: its change goes under it, whole */
   #clock{display:none}
 }
 
-/* ---- the phone (below 700 px): one column, the bottom tab bar, full-screen views ---- */
-@media (max-width: 699.98px){
+/* ---- the phone (below 700 px, or on its side): one column, the bottom tab bar, full-screen views ---- */
+@media (max-width: 699.98px), (max-height: 499.98px) and (pointer: coarse){
   .wt-name{display:none}       /* item 32: the table's symbol column holds the symbol only on a phone */
   #app{grid-template-rows:46px auto minmax(0, 1fr) 40px auto; grid-template-columns:minmax(0, 1fr);
        grid-template-areas:"top" "strip" "chart" "bottom" "tabs"}
@@ -2255,6 +2263,10 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
   .ms-n, .ms-v{max-width:100%; overflow:hidden; text-overflow:ellipsis}
   .ms-v .ms-p{flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis}
   .ms-v .ms-c{flex:none}
+  /* the name over the price under a mouse too: beside each other they cut the price ("24,4…") */
+  #mktStrip{height:41px}
+  .ms-chip{height:40px; flex-direction:column; align-items:flex-start; justify-content:center; gap:1px; line-height:14px}
+  .ms-n{font-size:10.5px}
   #srcTxt{overflow:hidden; text-overflow:ellipsis}
   #tabBar{display:flex}
   #moreSheet{top:46px; right:0; left:0; bottom:calc(57px + env(safe-area-inset-bottom, 0px)); width:auto; max-height:none;
@@ -2267,7 +2279,7 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
   #welDlg{max-height:min(72vh, calc(100vh - 120px - env(safe-area-inset-bottom, 0px)))}
 }
 
-@media (max-width: 699.98px){
+@media (max-width: 699.98px), (max-height: 499.98px) and (pointer: coarse){
   @container (min-width: 360px){ .ms-chip{flex-basis:calc(100cqi / 3)} }
   @container (min-width: 480px){ .ms-chip{flex-basis:25cqi} }
   @container (min-width: 600px){ .ms-chip{flex-basis:20cqi} }
@@ -2413,6 +2425,27 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
   #app{grid-template-rows:48px auto minmax(0, 1fr) 44px auto}
   #moreSheet{top:48px}
 }
+/* ---- a phone on its side (responsive.js `short`): its strips are folded and the tab bar stands at the right edge, so
+   the chart and every view have the height under the top bar ---- */
+@media (min-width: 700px) and (max-height: 499.98px) and (pointer: coarse){
+  #app{grid-template-rows:48px minmax(0, 1fr) 44px; grid-template-columns:minmax(0, 1fr) calc(68px + env(safe-area-inset-right, 0px));
+       grid-template-areas:"top top" "chart tabs" "bottom tabs"}
+  #strips{display:none}
+  #side{grid-area:2 / 1 / 4 / 2}
+  #tabBar{flex-direction:column; border-top:none; border-left:1px solid var(--border); padding:0 env(safe-area-inset-right, 0px) 0 0; min-height:0; overflow:hidden}
+  .tabbar-btn{min-height:40px; padding:2px 1px}
+  .tabbar-btn[aria-current="page"]::before{top:22%; bottom:22%; left:0; right:auto; width:2px; height:auto}
+  #moreSheet{top:48px; bottom:0; right:calc(69px + env(safe-area-inset-right, 0px))}
+  #toasts{bottom:52px}
+  #welWrap{left:auto; right:calc(77px + env(safe-area-inset-right, 0px)); bottom:8px; width:min(460px, calc(100vw - 100px))}
+  #welDlg{max-height:calc(100dvh - 64px)}
+  /* the watchlist's rows first: the screener's line stands beside the list's name */
+  #watch:not([hidden]){display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); grid-template-rows:auto auto auto minmax(0, 1fr) auto}
+  #watch > *{grid-column:1 / -1}
+  #watch > #watchHead{grid-area:1 / 1}
+  #watch > #wlBreadth{grid-area:1 / 2; border-left:1px solid var(--border)}
+  #wlConfirm{grid-row:2} #watchFilterBar{grid-row:3} #watchScroll{grid-row:4} #watchFoot{grid-row:5}
+}
 
 /* ---------------- item 18: the start of available data, go to a date ---------------- */
 /* a small note at the main pane's bottom left while the first bar is in view (js/history.js), over the chart and
@@ -2485,7 +2518,7 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 :is(#tplMenu, #layoutMenu) .mi-x{flex:none; width:26px; height:26px; border-radius:var(--radius-2); color:var(--text-2); font-size:11px}
 :is(#tplMenu, #layoutMenu) .mi-x:hover{background:var(--hover); color:var(--text)}
 :is(#tplMenu, #layoutMenu) .mi-name{padding:4px 8px 6px}
-@media (max-width: 699.98px){
+@media (max-width: 699.98px), (max-height: 499.98px) and (pointer: coarse){
   /* a phone: both dialogs fill the screen (the chart under the settings stays the one drawn when it closes) */
   .ind-wrap, .is-wrap{padding:0; align-items:stretch; justify-content:stretch}
   .ind-dlg, .is-dlg{width:100%; max-height:none; height:100%; border-radius:0; border:0}
@@ -2749,6 +2782,7 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 .rs-side-panel{display:flex; flex-direction:column; min-height:0}
 .rs-side-toggle{padding:3px 8px; border:1px solid var(--border); border-radius:var(--radius-2); font-size:11px; font-weight:600; color:var(--text-2); background:transparent}
 .rs-side-toggle:hover{background:var(--hover); color:var(--text)}
+@media (pointer:coarse){ .rs-side-toggle{min-height:40px; padding:3px 12px} }
 .rs-side-body{display:flex; flex-direction:column; gap:10px}
 .rs-side-sym{display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding-bottom:8px; border-bottom:1px solid var(--border)}
 .rs-side-sym strong{font-size:13px; color:var(--text)}
@@ -2803,7 +2837,7 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 .olab-fs-sym{display:inline-flex; align-items:baseline; gap:6px; padding:4px 8px; border-radius:3px; color:var(--text); font-weight:700; font-size:13px; white-space:nowrap}
 .olab-fs-sym:hover{background:var(--hover)}
 .olab-fs-sym .olab-fs-px{font-size:12px; font-weight:600; color:var(--text-2)}
-.olab-fs-sym .olab-fs-caret{font-size:10px; color:var(--text-3)}
+.olab-fs-sym .olab-fs-caret{font-size:10px; color:var(--text-2)}
 .olab-fs-main{flex:1; min-height:0; display:flex; flex-direction:column; overflow:hidden}
 
 /* Shared root / top bar (flat hairline dividers, zero card-soup) */
@@ -2881,7 +2915,7 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 .olab-exp-btn:hover{color:var(--text); background:var(--hover)}
 .olab-exp-btn[aria-pressed="true"]{color:var(--text); border-bottom-color:var(--text)}
 .olab-exp-btn.has-leg::after{content:""; position:absolute; top:4px; right:4px; width:4px; height:4px; border-radius:50%; background:var(--text-2)}
-.olab-exp-dte{font-size:10px; color:var(--text-3); font-weight:500}
+.olab-exp-dte{font-size:10px; color:var(--text-2); font-weight:500}
 .olab-exp-move{flex:none; align-self:center; margin-left:8px; padding:2px 8px; border-radius:3px; font-size:11px; font-weight:600; color:var(--text); border:1px solid var(--border-strong); background:var(--surface-1); white-space:nowrap}
 .olab-exp-move:hover{background:var(--hover)}
 .olab-rail-acts{display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; padding:4px 10px; border-bottom:1px solid var(--border); background:var(--surface-1)}
@@ -2889,10 +2923,11 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 .olab-track-wrap{overflow-x:auto; overflow-y:hidden; background:var(--bg); scrollbar-width:thin}
 .olab-track{position:relative; min-height:84px; user-select:none}
 .olab-lane{position:relative; height:31px}
-.olab-lane-tag{position:sticky; left:8px; top:3px; font-size:9px; font-weight:600; letter-spacing:.5px; color:var(--text-3); pointer-events:none; z-index:1}
+.olab-lane-tag{position:sticky; left:8px; top:3px; font-size:9px; font-weight:600; letter-spacing:.5px; color:var(--text-2); pointer-events:none; z-index:1}
 .olab-ruler{display:flex; align-items:center; height:22px; border-top:1px solid var(--border); border-bottom:1px solid var(--border); background:var(--surface-1)}
 .olab-k{flex:none; height:100%; line-height:22px; text-align:center; font-size:11px; color:var(--text-2); border-radius:0; padding:0}
 .olab-k:hover{color:var(--text); background:var(--hover)}
+@media (pointer:coarse){ .olab-k{position:relative} .olab-k::after{content:""; position:absolute; inset:-9px 0} }      /* 40 px to tap, under the legs' flags */
 .olab-k.is-pick{color:var(--text); font-weight:700; background:var(--surface-2)}
 .olab-track-spot{position:absolute; top:0; bottom:0; width:1px; background:var(--border-strong); pointer-events:none; z-index:2}
 .olab-track-spot-lbl{position:absolute; top:50%; left:0; transform:translate(-50%,-50%); padding:1px 5px; font-size:9.5px; font-weight:700; background:var(--surface-2); color:var(--text); border:1px solid var(--border-strong); border-radius:2px; white-space:nowrap}
@@ -3024,7 +3059,7 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 .olab-hm thead th{position:sticky; top:0; z-index:3; background:var(--surface-1); border-bottom:1px solid var(--border); padding:0}
 .olab-hm-corner{position:sticky; left:0; z-index:4 !important; padding:4px 8px !important; text-align:left; font-size:10.5px; color:var(--text-2); border-right:1px solid var(--border)}
 .olab-hm-colbtn{width:100%; display:flex; flex-direction:column; align-items:center; padding:4px 6px; border-radius:0; font-size:10.5px; font-weight:600; color:var(--text-2); white-space:nowrap}
-.olab-hm-colbtn small{font-size:9.5px; font-weight:500; color:var(--text-3)}
+.olab-hm-colbtn small{font-size:9.5px; font-weight:500; color:var(--text-2)}
 .olab-hm-col.sel .olab-hm-colbtn,.olab-hm-col.hi-col .olab-hm-colbtn{background:var(--surface-2); color:var(--text)}
 .olab-hm-col.exp .olab-hm-colbtn{border-left:1px solid var(--border-strong)}
 .olab-hm-price{position:sticky; left:0; z-index:2; background:var(--surface-1); border-right:1px solid var(--border); border-bottom:1px solid var(--border); padding:3px 8px; text-align:right; white-space:nowrap; font-weight:600; color:var(--text)}
@@ -3086,7 +3121,10 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
   .olab-split-grip{display:none}
 }
 @media (pointer:coarse){
-  .olab-btn,.olab-mini-btn,.olab-exp-btn,.olab-seg-b,.olab-chip-b,.olab-grp-b,.olab-preset-b,.olab-buy,.olab-sell,.olab-mday{min-height:36px}
+  .olab-btn,.olab-mini-btn,.olab-exp-btn,.olab-seg-b,.olab-chip-b,.olab-grp-b,.olab-preset-b,.olab-buy,.olab-sell,.olab-mday,.olab-tab,.olab-fs-sym,.olab-root .scr-field{min-height:40px}
+  .olab-btn,.olab-mini-btn,.olab-seg-b,.olab-chip-b,.olab-mday,.olab-tab{min-width:40px}
+  .olab-fs-sym{align-items:center}
+  .olab-chk{min-height:40px; align-items:center}
   .olab-buy,.olab-sell{min-width:30px}
 }
 
@@ -3292,7 +3330,7 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 .olab-flow-tbl td.tags{color:var(--text-2)}
 .olab-flow-open{padding:0; border-radius:0; background:transparent; color:var(--text); font-size:12px; font-weight:700}
 .olab-flow-open:hover{text-decoration:underline}
-@media (pointer:coarse){ .olab-flow-print,.olab-flow-open{min-height:36px} }
+@media (pointer:coarse){ .olab-flow-print,.olab-flow-open{min-height:40px; min-width:40px} }
 
 /* ---------------- local: Encrypted LAN & Phone Pairing UI (ported from Tephra) ---------------- */
 #lanPairWrap{position:fixed; inset:0; z-index:300; display:grid; place-items:center; padding:24px; background:var(--bg); color:var(--text-2); text-align:center}
@@ -3345,11 +3383,37 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
   .rs-tools{gap:6px}
   .rs-val,.rs-two,.pl-worth{gap:8px}
 }
+/* Build on a phone: the profit table is what the page is for. The strategy's box has a row of its own (its name whole), the
+   sliders stand side by side and the bar under them is one row to swipe, so the table takes what they took; where that is
+   still too little, the page scrolls and the table keeps its height */
+@media (max-width: 699.98px), (max-height: 499.98px) and (pointer: coarse){
+  .olab-root.is-fs .olab-main:has(> .olab-vis){overflow:hidden auto}
+  .olab-root.is-fs .olab-vis{flex:1 0 auto; height:300px}
+  .olab-ctrl-bar .olab-tpl-sel{flex:1 1 100%; max-width:none}
+  .olab-ctrl-bar .olab-acts-sp{display:none}
+  .olab-ctrl-bar > button{flex:1 1 0; justify-content:center; text-align:center}
+  .olab-stats5{grid-template-columns:repeat(6, minmax(0, 1fr)); gap:4px 6px}
+  .olab-stats5 > .olab-stat5{grid-column:span 2}
+  .olab-stats5 > .olab-stat5:nth-child(4), .olab-stats5 > .olab-stat5:nth-child(5){grid-column:span 3}
+  .olab-sl-main{display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:4px 14px}
+  .olab-sl-main .olab-sl{min-width:0}
+  .olab-mode-bar{flex-wrap:nowrap; justify-content:flex-start; overflow-x:auto; scrollbar-width:none}
+  .olab-mode-bar::-webkit-scrollbar{display:none}
+  .olab-bar-seg{flex:none}
+}
+@media (min-width: 700px) and (max-height: 499.98px) and (pointer: coarse){      /* on its side: the table beside what makes it */
+  .olab-root.is-fs .olab-main:has(> .olab-vis){display:grid; grid-template-columns:minmax(0, 44fr) minmax(0, 56fr); align-content:start}
+  .olab-root.is-fs .olab-main > *{grid-column:1}
+  .olab-root.is-fs .olab-main > .olab-vis{grid-column:2; grid-row:1 / span 12; position:sticky; top:0; align-self:start; height:calc(100dvh - 50px); border-left:1px solid var(--border)}
+  .drawer{height:100% !important; max-height:none}      /* half of so little holds one row */
+  .drawer-grip{display:none}
+}
 @media (max-width:480px){                              /* six outlooks in two even rows */
   .olab-sent-row{display:grid; grid-template-columns:repeat(3,1fr); justify-items:center}
 }
-@media (max-width:374px){                              /* the narrowest phones: Save, Drawer and Chart lines share a row, the pages have the last */
-  .olab-fs-top .olab-acts-sp{flex-basis:100%}
-  .olab-fs-top .olab-chk{order:1}
-  .olab-fs-top .olab-tabs{order:2}
+@media (max-width:374px){                              /* the narrowest phones: closed up, the top still has two rows */
+  .olab-fs-top{padding:4px; gap:4px 3px}
+  .olab-fs-top .olab-fs-sym{padding:4px}
+  .olab-fs-top :is(.olab-mini-btn, .olab-tab){padding-left:7px; padding-right:7px}
 }
+@media (pointer:coarse){ .olab-mbar .olab-mday{min-width:40px} }

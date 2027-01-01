@@ -13,4 +13,4 @@ Modules:
   offline   the Content-Security-Policy of offline.html, the service worker's page (item 53)
 """
 
-VERSION = "2.3.2"
+VERSION = "2.3.3"

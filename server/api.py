@@ -25,7 +25,6 @@ from .hyperliquid import HL_INFO, Hyperliquid, handle as hl_handle, is_perp
 from .hlhistory import History
 from .intervals import DERIVED, combine as derived
 from .sec import Sec, handle as sec_handle
-from .storage import StoreError
 from .upstream import TOOL_UA, ClockOffset, CrumbManager, CrumbUnavailable, UpstreamError
 
 YAHOO_BASE = "https://query1.finance.yahoo.com/"
@@ -224,6 +223,34 @@ class Multi:
         self.plans, self.combine = plans, combine
 
 
+class Deeper(Multi):
+    """`plans` = [a chart plan, the same over a longer range]: the second is asked only when Yahoo's first answer holds no
+    bar (ES=F 1m over 2d and 5d on 2026-12-31 in the evening: none; over 8d: 9,857)."""
+    __slots__ = ()
+
+
+def without_bars(served):
+    """Is this chart answer a good one without a single row?"""
+    if not 200 <= served.status < 300 or len(served.body) > 20000:
+        return False
+    try:
+        res = json.loads(served.body)["chart"]["result"]
+        return bool(res) and not res[0].get("timestamp")
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+        return False
+
+
+WEEKLY_DAYS = {"1mo": 31, "3mo": 92, "6mo": 183, "1y": 366, "2y": 731, "5y": 1827, "10y": 3653}
+DEEPER_RANGE = {"1m": "8d", "5m": "1mo", "15m": "1mo", "30m": "1mo", "60m": "1mo"}
+TTL_DEEPER = 300        # asked only while nothing trades
+
+
+def deeper(plan, sym, iv, params, combine=None):
+    rest = [(k, v) for k, v in params if k != "range"]
+    path = f"v8/finance/chart/{qsym(sym)}?" + urllib.parse.urlencode([("range", DEEPER_RANGE[iv])] + rest)
+    return Deeper([plan, Plan("chart", "yahoo", path, TTL_DEEPER)], combine)
+
+
 # ---- reductions ----
 
 def flatten_values(v):
@@ -368,7 +395,9 @@ def json_checked(body, route):
             rows = data["spark"].get("result")
             if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
                 raise ValueError("bad spark result")
-        elif not any(isinstance(r, dict) and isinstance(r.get("close"), list) for r in data.values()):
+        elif not any(isinstance(r, dict) and (isinstance(r.get("close"), list) or isinstance(r.get("timestamp"), list))
+                     for r in data.values()):
+            # (a symbol with no bar yet today has `timestamp` [] and `close` null: GC=F and CL=F on 2026-12-31 in the evening)
             raise ValueError("missing spark series")
     return body
 
@@ -461,7 +490,7 @@ def r_chart(qs, now):
         params = [("range", "2d"), ("interval", "1m"), ("includePrePost", "true" if q.flag("prepost") else "false"),
                   ("events", "div,split")]
         plan = Plan("chart", "yahoo", f"v8/finance/chart/{qsym(sym)}?" + urllib.parse.urlencode(params), TTL_CHART_LIVE)
-        return Multi([plan], _combine_submin(want))
+        return deeper(plan, sym, "1m", params, _combine_submin(want))
     step = 0
     if iv in DERIVED:          # local addition: 3m, 2h, 4h, 12h are joined from Yahoo's own bars (server/intervals.py)
         iv, step = DERIVED[iv]
@@ -471,6 +500,10 @@ def r_chart(qs, now):
         if q.has("period1") or q.has("period2"):
             raise BadRequest("use range, or period1 and period2, not both")
         window = [("range", q.choice("range", CHART_RANGES))]
+        days = WEEKLY_DAYS.get(window[0][1]) if iv == "1wk" else None
+        if days:                # Yahoo counts the weeks of a range from the weekday it starts on, those of two dates from Mondays
+            today = int(now) // 86400 * 86400
+            window = [("period1", today - days * 86400), ("period2", today + 2 * 86400)]
         ttl = TTL_CHART_LIVE
     else:
         p1, p2 = q.integer("period1", MIN_CHART_EPOCH, MAX_EPOCH), q.integer("period2", MIN_CHART_EPOCH, MAX_EPOCH)
@@ -487,6 +520,8 @@ def r_chart(qs, now):
     params = window + [("interval", iv), ("includePrePost", "true" if prepost else "false"),
                        ("events", "div,split")]
     plan = Plan("chart", "yahoo", f"v8/finance/chart/{qsym(sym)}?" + urllib.parse.urlencode(params), ttl)
+    if q.has("range") and iv in DEEPER_RANGE and dict(window)["range"] in ("2d", "5d", "7d"):
+        return deeper(plan, sym, iv, params, derived(want, lo, hi) if step else None)
     return Multi([plan], derived(want, lo, hi)) if step else plan
 
 
@@ -807,10 +842,8 @@ class App:
         then join these or find them cached. In the background; a failure costs nothing."""
         if self.store is None:
             return []
-        try:
-            view = json.loads(self.store.userdata.read()[0] or b"{}").get("view") or {}
-        except (StoreError, OSError, ValueError, AttributeError):
-            view = {}
+        view = self.store.userdata.peek().get("view")
+        view = view if isinstance(view, dict) else {}
         jobs, ask, sym = [], self.store.last_view.ask(), view.get("symbol")
         if ask:
             jobs.append(("quote", {"symbols": ask}))
@@ -910,7 +943,7 @@ class App:
                     note["ms"] = round((time.perf_counter() - t0) * 1000)
             except (ValueError, TypeError, AttributeError, KeyError, IndexError):
                 raise UpstreamError(("FRED" if plan.base == "fred" else "Yahoo")
-                                    + " sent a body Chartbook cannot read") from None
+                                    + " sent a body ChartBook cannot read") from None
             if isinstance(body, Keep):          # kept the shorter of its own TTL and the plan's
                 return r.status, body.body, body.ttl
             return r.status, body
@@ -970,6 +1003,12 @@ class App:
         return [part for part in parts if part is not None]
 
     def serve(self, plan):
+        if isinstance(plan, Deeper):
+            s = self.serve(plan.plans[0])
+            if without_bars(s):
+                more = self.serve(plan.plans[1])
+                s = more if 200 <= more.status < 300 and not without_bars(more) else s
+            return plan.combine([s]) if plan.combine else s
         if isinstance(plan, Multi):
             if plan.combine is combine_spark:
                 return combine_spark(self._spark_parts(plan.plans))
@@ -1091,7 +1130,7 @@ class App:
 
     def stop_info(self):
         """The answer to POST /api/shutdown (final audit STOP; the handler stops the server after
-        sending it): what the page needs to say how to start Chartbook again on this computer."""
+        sending it): what the page needs to say how to start ChartBook again on this computer."""
         return {"ok": True, "stopping": True, "app": "Chartbook", "platform": self.desktop.kind,
                 "edition": self.edition}
 
@@ -1137,7 +1176,7 @@ class App:
         ticket = obj.get("ticket") if isinstance(obj, dict) else None
         if not self.tickets.redeem(ticket):
             return 403, error_body("bad_ticket", "this unlock link was already used or is too old; "
-                                                 "start Chartbook again the usual way"), {}
+                                                 "start ChartBook again the usual way"), {}
         return 200, json.dumps({"token": self.token}).encode("utf-8"), {}
 
     def health(self, qs=""):
@@ -1150,8 +1189,8 @@ class App:
         if self.warm_crumb and st["crumbState"] == "none":
             self.crumbs.warm()              # lazy: the first look at health starts it, never waits
             st = self.crumbs.state()
-        # "app" lets a launcher tell a running Chartbook from another program on the port (item 11);
-        # "platform" (final audit STOP): this computer's, so the page can say how to start Chartbook
+        # "app" lets a launcher tell a running ChartBook from another program on the port (item 11);
+        # "platform" (final audit STOP): this computer's, so the page can say how to start ChartBook
         # again here (windows | macos | linux | other; server/desktop.py platform_kind)
         return {"ok": True, "app": "Chartbook", "version": self.version, "edition": self.edition,
                 "platform": self.desktop.kind, "http": self.client.name, **st,

@@ -5,6 +5,7 @@ import indicators from "./indicators.test.js";
 import format from "./format.test.js";
 import bootGate from "./boot-gate.test.js";
 import time from "./time.test.js";
+import oddAnswers from "./odd-answers.test.js";
 import requests from "./requests.test.js";
 import shot from "./shot.test.js";
 import drawings from "./drawings.test.js";
@@ -72,12 +73,13 @@ import optlabAccuracy from "./optlab-accuracy.test.js";
 import optlabFlow from "./optlab-flow.test.js";
 import submin from "./submin.test.js";
 import lan from "./lan.test.js";
+import looks from "./looks.test.js";
 import customIndicators from "./custom-indicators.test.js";   // local: the user's own indicators
 export const SUITES = [
   ["indicators.test.js", indicators],
   ["format.test.js", format],
   ["boot-gate.test.js", bootGate],
-  ["time.test.js", time],
+  ["time.test.js", time], ["odd-answers.test.js", oddAnswers],
   ["requests.test.js", requests],
   ["shot.test.js", shot],
   ["drawings.test.js", drawings],
@@ -142,6 +144,7 @@ export const SUITES = [
   ["optlab.test.js", optlab], ["optlab-accuracy.test.js", optlabAccuracy],                           // local
   ["optlab-flow.test.js", optlabFlow],                  // local
   ["submin.test.js", submin],                          // local
+  ["looks.test.js", looks],
   ["lan.test.js", lan],                                // local
   ["custom-indicators.test.js", customIndicators],     // local
 ];

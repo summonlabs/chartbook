@@ -22,7 +22,7 @@ import { normPrefs, changedPrefs } from "./prefs.js";
 import { pollingChanged } from "./feed.js";
 import { renderLegend } from "./legend.js";
 import { loadChart, viewShown, noteRangeShown } from "./loader.js";
-import { canShow, rangeInterval as ivForRange } from "./history-model.js";   // item 18
+import { canShow, rangeInterval as ivForRange, rangeLogical } from "./history-model.js";   // item 18
 import { showRange } from "./history.js";
 import { dateStr } from "./time.js";
 import { announceSoon } from "./announce.js";
@@ -294,14 +294,40 @@ export function renderIntervalButtons(){
     more.setAttribute("aria-label", tip); setTip(more, tip);
   }
 }
+/** Local: is `range` what the chart shows? The saved range says which data is loaded; its button is lit only while its window
+    is the one in view (a chart opens on its latest bars, an interval change too, and a drag leaves the range). */
+function rangeLit(range){
+  if(!isRange(range)) return false;
+  const c = chart(), m = cm(), cs = m?.candles, v = c?.view;
+  if(!cs?.length || !v?.hasChart?.()) return false;
+  const p = v.placement?.(), r = p && p.current && !p.at ? p.range : v.askedRange?.() ?? null;
+  const want = rangeLogical(range, cs, m.interval, normPrefs(state.prefs).rightOffset);
+  if(!r) return false;
+  if(r === "fit" || want === "fit") return r === want || (want === "fit" ? r.from < 1 && r.to > cs.length - 2 : want.from < 1);
+  const slack = Math.max(1.5, (want.to - want.from) * 0.03);
+  return Math.abs(r.from - want.from) <= slack && Math.abs(r.to - want.to) <= slack;
+}
+let rangeFrame = 0;
+/** The view of chart `inst` moved: the lit range button follows (once per frame, written only when it changes). */
+export function rangeViewMoved(inst){
+  if(inst !== chart() || rangeFrame) return;
+  rangeFrame = requestAnimationFrame(() => {
+    rangeFrame = 0;
+    const lit = (RANGES.find(([, r]) => rangeLit(r)) || [])[1] || "";
+    if(lit !== litShown) renderRangeButtons();
+  });
+}
+let litShown = null;
 export function renderRangeButtons(){
+  litShown = (RANGES.find(([, r]) => rangeLit(r)) || [])[1] || "";
   renderTrBtn(); renderExtBtn();
   const w = $("#rgWrap");
   const had = w.contains?.(document.activeElement) ? document.activeElement.textContent : null;   // item 46 (as above)
   w.innerHTML="";
   for(const [label, range, own] of RANGES){
     const b = document.createElement("button"); b.type = "button";
-    const iv = rangeInterval(range, own), on = isRange(range, own);
+    const iv = rangeInterval(range, own), on = rangeLit(range);
+    b.dataset.range = range;
     b.className = "rg-btn" + (on ? " on" : ""); b.textContent = label;
     b.setAttribute("aria-pressed", on ? "true" : "false");
     // item 18: the window in view at the bars on screen, or the bar size it switches to when they cannot show it
@@ -315,7 +341,7 @@ export function renderRangeButtons(){
   // 900 px, with 40 px targets): it names the range on screen
   const more = $("#rgMore");
   if(more){
-    const cur = RANGES.find(([, r, iv]) => isRange(r, iv));
+    const cur = RANGES.find(([, r]) => rangeLit(r));
     const txt = $("#rgMoreTxt"); if(txt && txt.textContent !== (cur ? cur[0] : "Range")) txt.textContent = cur ? cur[0] : "Range";
     const tip = `Range: ${cur ? RANGE_WORDS[cur[1]] || cur[0] : "choose"}`;
     more.setAttribute("aria-label", tip); setTip(more, tip);
@@ -351,7 +377,7 @@ export function chooseRange(range, own, inst = null, ivFor = null){
     noteRangeShown(c, range);
     if(act) renderRangeButtons();
     persistView();
-    showRange(c, range).then(ok => { if(ok && act) announceSoon("view", `${RANGE_WORDS[range] || range} in view.`, 300); });   // item 46's live region
+    showRange(c, range).then(ok => { if(act) renderRangeButtons(); if(ok && act) announceSoon("view", `${RANGE_WORDS[range] || range} in view.`, 300); });   // item 46's live region
   } else {
     m.range = range; m.interval = iv;
     if(act){ renderIntervalButtons(); renderRangeButtons(); }

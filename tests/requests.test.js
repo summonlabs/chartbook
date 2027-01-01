@@ -45,6 +45,8 @@ export default function(t){
     const f = fakeFetchImpl(url => url === "/api/health" ? { body: HEALTHY } : {
       ms: 50, body: [], headers: { "X-CD-FRED": url.includes("DGS10") ? "api" : "csv-fallback" },
     });
+    const slow = createSource({ timeout: 20, fredTimeout: 500, fetchImpl: async url => { if(!String(url).endsWith("health")) await new Promise(r => setTimeout(r, 60)); return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ ok: true }), text: async () => '{"ok":true}' }; } });
+    a.ok((await slow.request({ api: "company?symbol=CAT", yahoo: null })).data.ok, "a company's filings have the longer time too");
     const src = createSource({ fetchImpl: f, timeout: 20, fredTimeout: 500 });
     a.eq((await src.request({ api: "fred?id=DGS10" })).source, "FRED API");
     a.eq((await src.request({ api: "fred?id=DGS2" })).source, "FRED CSV (API unavailable)");

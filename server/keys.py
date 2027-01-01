@@ -42,7 +42,7 @@ SEND_BODY_MAX = 16 * 1024
 
 PROVIDERS = (
     {"id": "telegram", "name": "Telegram",
-     "unlocks": "Alert messages to your own Telegram chat, sent straight from Chartbook on this "
+     "unlocks": "Alert messages to your own Telegram chat, sent straight from ChartBook on this "
                 "computer (used by price alerts).",
      "help": "https://core.telegram.org/bots/tutorial#obtain-your-bot-token",
      "helpText": "Create a bot with @BotFather, then send it a message and use your chat id.",
@@ -56,7 +56,7 @@ PROVIDERS = (
           "hint": "Your user or group id (digits, groups start with -), or @channelname"},
      )},
     {"id": "fred", "name": "FRED (St. Louis Fed)",
-     "unlocks": "Use the official FRED API for charts and the Macro panel. Chartbook uses the public "
+     "unlocks": "Use the official FRED API for charts and the Macro panel. ChartBook uses the public "
                 "CSV when no key is set or the API is unavailable.",
      "help": "https://fred.stlouisfed.org/docs/api/api_key.html",
      "helpText": "Free: sign in at FRED and request an API key.",

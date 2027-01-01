@@ -22,7 +22,7 @@ import { fmtBig, fmtPct, fmtNum, fmtPrice, fmtInt, DASH } from "./format.js";
 import { el, btn, segment, check, table, rowHead, cell, groupRow, note } from "./research-ui.js";
 import { paintScreener, SCREEN_DEFAULT } from "./research-screen.js";
 import { STATEMENTS, statementTable, companyFigures, compareTable, ASSUMPTIONS, METHODS, defaultAssumptions, cleanAssumption, fairValues, defaultUse, blended, impliedGrowth, sensitivity,
-         FILING_GROUPS, formWords, itemWords, insiderTrades, insiderMarks, SCREEN_SECTORS, cleanFilters, keepFocus } from "./research-model.js";
+         coversText, debtWords, fromYahoo, FILING_GROUPS, formWords, itemWords, insiderTrades, insiderMarks, SCREEN_SECTORS, cleanFilters, keepFocus } from "./research-model.js";
 import { setTip } from "./tooltip.js";
 
 const ID = "research", K = s => String(s || "").toUpperCase(), own = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null;
@@ -228,7 +228,8 @@ function paintStatements(sym){
     }
     tbody.append(tr);
   }
-  show(t, note(`${e.data.name}, from its SEC filings. The small figure is the change from a year earlier. Per-share figures are adjusted for splits.`));
+  const yahoo = fromYahoo(e.data, p.period);
+  show(t, note(`${e.data.name}, from its SEC filings${yahoo ? ` (${yahoo}: from Yahoo)` : ""}. The small figure is the change from a year earlier. Per-share figures are adjusted for splits.`));
 }
 
 /* ---------------- comparison ---------------- */
@@ -264,19 +265,22 @@ function paintCompare(sym, same){
   line("Company", s => el("td", "rs-name", got[s].why || got[s].name || "Reading…"));
   line("Price", s => cell(figs[s]?.price != null ? `${fmtPrice(figs[s].price)} ${got[s].currency}` : DASH));
   line("Market value", s => cell(fmtBig(figs[s]?.cap)));
+  line("Figures", s => cell(coversText(figs[s]?.last) || DASH));
   for(const g of compareTable(list, figs)){
     tbody.append(groupRow(g.label, list.length + 1));
     for(const r of g.rows){
       const tr = el("tr"); tr.append(rowHead(r.label));
-      for(const c of r.cells){
+      r.cells.forEach((c, i) => {
         const td = cell(multiple(r.kind, c.v), (c.best ? "rs-best" : "") + (c.v == null ? " na" : ""));
+        const old = r.id === "de" && c.v != null ? debtWords(figs[list[i]]?.last) : "";
+        if(old) td.append(el("small", null, old));
         if(c.usual != null) td.append(el("small", null, `usually ${multiple(r.kind, c.usual)}`));
         tr.append(td);
-      }
+      });
       tbody.append(tr);
     }
   }
-  show(t, note("Figures cover the last 12 months. “Usually” is the middle of the company's own last 10 years. The best of each row is marked."));
+  show(t, note("“Usually” is the middle of the company's own last 10 years. The best of each row is marked."));
 }
 
 /* ---------------- valuation ----------------
@@ -335,7 +339,7 @@ function outcome(){
     });
     out.append(el("h3", null, "Cash-flow value at other assumptions"), g.t);
   }
-  out.append(note(`From ${fig.last.annual ? "the year" : "the 12 months"} to ${fig.last.end}. Green is above today's price, red below.`));
+  out.append(note(`From ${fig.last.annual ? "the year" : "the 12 months"} to ${fig.last.end}${fig.last.debtEnd ? `, debt of ${fig.last.debtEnd}` : ""}. Green is above today's price, red below.`));
   if(focus) out.querySelector(`[data-f="${focus}"]`)?.focus?.();
 }
 

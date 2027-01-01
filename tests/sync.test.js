@@ -78,8 +78,9 @@ function fakeWindow(storage){
 function fakeDocument(toasts){
   const d = new EventTarget();
   d.hidden = false;
-  d.createElement = () => ({ className: "", textContent: "", href: "", download: "", remove(){}, click(){} });
-  const host = { appendChild: el => { if(el.className === "toast") toasts.push(el.textContent); } };
+  d.createElement = () => { const on = {}, e = { className: "", textContent: "", href: "", download: "", kids: [], dataset: {}, style: {}, isConnected: true, classList: { add(){} }, querySelector: () => null, querySelectorAll: () => [], remove(){}, click(){ on.click?.({}); }, append(...k){ e.kids.push(...k); },
+    setAttribute(){}, addEventListener(k, f){ on[k] = f; }, focus(){}, contains: () => false }; return e; };
+  const host = { querySelector: () => null, querySelectorAll: () => [], appendChild: el => { if(el.className === "toast") toasts.push(el.textContent); else if(el.className === "toast act") (d.acts ||= []).push({ text: el.kids[0]?.textContent, button: el.kids.find(k => k.type === "button") }); } };
   d.querySelector = sel => sel === "#toasts" ? host : null;
   d.body = { appendChild(){} };
   return d;
@@ -105,7 +106,7 @@ function resp(status, body, headers = {}){
 }
 /** The data folder routes with the server's rules (server/storage.py, server/store_routes.py). */
 function fakeServer(){
-  const S = { data: null, backups: [], log: [], down: false, routes: true, hooks: [], failBackup: false, recovered: null };
+  const S = { data: null, backups: [], log: [], down: false, routes: true, hooks: [], failBackup: false, recovered: null, noWrite: false, newest: null };
   S.etag = () => S.data == null ? "none" : "e" + hashStr(S.data);
   S.doc = () => S.data == null ? null : JSON.parse(S.data);
   /** Another browser or program saves `obj` (bypassing If-Match, as if it had read the latest). */
@@ -129,7 +130,10 @@ function fakeServer(){
       if(S.recovered){ hd["x-cd-recovered"] = S.recovered; S.recovered = null; }
       return answer(200, S.data ?? "{}", hd);
     }
+    if(path === "/api/userdata/newest-backup" && method === "GET")
+      return S.newest ? answer(200, S.newest.doc, { "x-cd-backup-name": S.newest.name }) : answer(404, { error: "no_backup" });
     if(path === "/api/userdata" && method === "PUT"){
+      if(S.noWrite) return answer(507, { error: "not_writable", detail: "the data folder cannot be written to" });
       // a hook runs just before this PUT is handled: another save lands (S.edit), the request is
       // lost (throw: a network error) or the server answers something else (return {status, body})
       const hook = S.hooks.shift();
@@ -609,6 +613,62 @@ export default function(t){
       env.server.recovered = "unreadable-2026-11-14-1.json";
       await env.tab();
       a.ok(env.toasts.some(x => x.includes("backups/unreadable-2026-11-14-1.json")));
+    });
+  });
+
+  t.test("saved data over 5 MB: every later change is saved and there after a reload, also when this browser's own copy no longer fits", async a => {
+    const storage = memStorage(), put = storage.setItem;
+    storage.setItem = (k, v) => { if(String(v).length > 5_000_000) throw new DOMException("full", "QuotaExceededError"); put(k, v); };
+    await withCase({ storage }, async env => {
+      env.server.put(baseDoc());
+      const { S } = await env.tab();
+      S.getDoc().notes.SPY = { text: "x".repeat(5_800_000), tags: [], updatedAt: "2026-11-14T10:00:00.000Z" }; S.commit(); await env.clock.advance(1000);
+      activeList(S.getDoc()).name = "Renamed"; S.commit(); await env.clock.advance(1000);
+      a.eq(S.syncStatus().state, "saved", S.syncStatus().error || ""); a.eq(activeList(env.server.doc()).name, "Renamed", "in the data folder");
+      const again = await env.tab();
+      a.eq(activeList(again.S.getDoc()).name, "Renamed", "after a reload (was: lost)");
+    });
+  });
+  t.test("data past the limit of the data folder is said on the page, not only in Settings", async a => {
+    await withCase({}, async env => {
+      env.server.put(baseDoc());
+      const { S } = await env.tab();
+      S.getDoc().notes.SPY = { text: "é".repeat(13_200_000), tags: [], updatedAt: "2026-11-14T10:00:00.000Z" }; S.commit(); await env.clock.advance(1000);
+      a.eq(S.syncStatus().state, "error"); a.ok(env.toasts.some(x => /too large to save/.test(x)), env.toasts.join(" | "));
+      a.eq(env.server.requests("PUT").length, 0, "(26 MB in UTF-8)");
+    });
+  });
+  t.test("a data folder that cannot be written to: said once and rightly, tried again quietly, saved when it can be", async a => {
+    await withCase({}, async env => {
+      env.server.put(baseDoc());
+      const { S } = await env.tab();
+      env.server.noWrite = true;
+      editSyms(S.getDoc(), l => [...l, "IWM"]); S.commit(); await env.clock.advance(60_000);
+      const said = env.toasts.filter(x => /data folder/.test(x));
+      a.eq(said.length, 1, "one message in a minute (was: 20): " + said.length); a.ok(/can't be written/.test(said[0]), said[0]);
+      a.ok(!/not answering/.test(S.syncStatus().error), S.syncStatus().error); a.ok(env.server.requests("PUT").length <= 6, "tries: " + env.server.requests("PUT").length);
+      env.server.noWrite = false; await env.clock.advance(16_000);
+      a.eq(S.syncStatus().state, "saved"); a.ok(syms(env.server.doc()).includes("IWM"));
+    });
+  });
+  t.test("site data blocked and the server down: nobody says the changes are kept in this browser", async a => {
+    await withCase({ storage: BLOCKED }, async env => {
+      env.server.put(baseDoc());
+      const { S } = await env.tab(); env.server.down = true;
+      editSyms(S.getDoc(), l => [...l, "IWM"]); S.commit(); await env.clock.advance(1000);
+      a.ok(/Keep this page open/.test(env.toasts.join()), env.toasts.join()); a.ok(!/kept in this browser/.test(env.toasts.join() + S.syncStatus().error));
+    });
+  });
+  t.test("a damaged data file and nothing in this browser: the newest backup is offered and restored with one click", async a => {
+    await withCase({}, async env => {
+      env.server.recovered = "unreadable-2026-11-14-1.json";
+      env.server.newest = { name: "userdata-2026-11-13.json", doc: docWith(d => setSyms(d, ["MINE", "OWN"])) };
+      const { S } = await env.tab(); await settle(8);
+      env.document.acts = null; const again = await env.tab(); await settle(8);
+      a.ok(/there is a backup of 2026-11-13/.test((env.document.acts || [])[0]?.text), "offered again after a reload: " + JSON.stringify(env.document.acts));
+      const t1 = (env.document.acts || [])[0];
+      a.ok(t1, "offered; plain: " + env.toasts.join(" ~ ") + " log " + env.server.log.map(r => r.path + r.status).join()); t1.button.click(); await settle(12);
+      a.eq(syms(again.S.getDoc()), "MINE,OWN"); env.document.acts = null; await env.tab(); await settle(8); a.ok(!env.document.acts, "taken: not offered any more"); a.eq(syms(env.server.doc()), "MINE,OWN");
     });
   });
 

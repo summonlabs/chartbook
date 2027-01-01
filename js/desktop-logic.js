@@ -272,7 +272,7 @@ export function shortcutError(res){
   if(!res) return "The ChartBook server is not answering.";
   if(res.status === 200) return null;
   const d = res.data || {};
-  if(res.status === 409 && d.error === "not_ours") return d.detail || "A different file called Chartbook is in the way.";
+  if(res.status === 409 && d.error === "not_ours") return d.detail || "A different file called ChartBook is in the way.";
   if(res.status === 501) return d.detail || "ChartBook cannot make shortcuts on this system. Use Install from the browser instead.";
   if(res.status === 404 || res.status === 405) return "This ChartBook server is older than the page. Restart ChartBook (close it and open it again), then try again.";
   if(res.status === 403) return "The server refused the request. Reload ChartBook from http://127.0.0.1 and try again.";

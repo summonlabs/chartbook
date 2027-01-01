@@ -712,10 +712,11 @@ class RouteTests(unittest.TestCase):
                 sapi.r_chart(urllib.parse.urlencode({"symbol": bad, "interval": "1d", "range": "1y"}), self.NOW)
 
     def test_chart_url_ttl_and_parameter_rules(self):
+        first = lambda p: p.plans[0] if isinstance(p, sapi.Deeper) else p      # noqa: E731 - (a longer range waits behind a short one)
         p = sapi.r_chart("symbol=M%26M.NS&interval=1d&range=1y", self.NOW)
         self.assertEqual(p.path, "v8/finance/chart/M%26M.NS?range=1y&interval=1d&includePrePost=false&events=div%2Csplit")
         self.assertEqual(p.ttl, sapi.TTL_CHART_LIVE)
-        self.assertIn("includePrePost=true", sapi.r_chart("symbol=A&interval=5m&range=5d&prepost=1", self.NOW).path)
+        self.assertIn("includePrePost=true", first(sapi.r_chart("symbol=A&interval=5m&range=5d&prepost=1", self.NOW)).path)
         p = sapi.r_chart(f"symbol=A&interval=1d&period1=0&period2={self.NOW - 3 * 86400}", self.NOW)
         self.assertEqual((p.ttl, p.path.split("?")[1].split("&")[:2]),
                          (sapi.TTL_CHART_PAST, ["period1=0", f"period2={self.NOW - 3 * 86400}"]))
@@ -725,7 +726,7 @@ class RouteTests(unittest.TestCase):
                          sapi.TTL_CHART_PAST, "5m bars an hour old are final")
         # item 18: the chart's spans ask for session counts ("2d" ... "60d"); the spark route does not take them
         for rng in ("2d", "7d", "10d", "20d", "30d", "60d"):
-            self.assertIn(f"range={rng}&", sapi.r_chart(f"symbol=A&interval=5m&range={rng}", self.NOW).path, rng)
+            self.assertIn(f"range={rng}&", first(sapi.r_chart(f"symbol=A&interval=5m&range={rng}", self.NOW)).path, rng)
         # item 18 fix round 1: a window from before 1970 (Yahoo's bars of ^GSPC from 1927), down to 1900-01-01
         p = sapi.r_chart("symbol=%5EGSPC&interval=1d&period1=-2208988800&period2=9999999999", self.NOW)
         self.assertTrue(p.path.startswith("v8/finance/chart/%5EGSPC?period1=-2208988800&period2=9999999999&"), p.path)
@@ -828,6 +829,57 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(headers["X-CD-Cache"], "miss")
         status, body, headers = call(app, "spark", "symbols=" + ",".join(syms) + "&range=1d&interval=5m")
         self.assertEqual((headers["X-CD-Cache"], len(client.calls)), ("hit", 3))
+
+    def test_weeks_are_asked_by_dates(self):
+        """Yahoo counts the weeks of range=2y from a Wednesday on 2026-12-31 (SPY: Dec 23 to 29), those of two dates from Mondays."""
+        p = sapi.r_chart("symbol=SPY&interval=1wk&range=10y", self.NOW)
+        self.assertNotIn("range=", p.path)
+        m = urllib.parse.parse_qs(p.path.split("?")[1])
+        self.assertEqual((int(m["period1"][0]) % 86400, int(m["period2"][0]) % 86400), (0, 0), "the same address all day")
+        self.assertAlmostEqual((self.NOW - int(m["period1"][0])) / 86400 / 365.25, 10, delta=0.02)
+        self.assertGreater(int(m["period2"][0]), self.NOW)
+        self.assertEqual(p.ttl, sapi.TTL_CHART_LIVE)
+        self.assertIn("range=max", sapi.r_chart("symbol=SPY&interval=1wk&range=max", self.NOW).path)
+        self.assertIn("range=10y", sapi.r_chart("symbol=SPY&interval=1mo&range=10y", self.NOW).path)
+
+    def test_a_short_range_without_bars_is_asked_over_a_longer_one(self):
+        """ES=F 1m, 1s and tick on a holiday evening: Yahoo has nothing over 2d (was: "no bars", one dot)."""
+        def chart(url, rows):
+            t0 = 1798600000
+            return json.dumps({"chart": {"error": None, "result": [{"meta": {"symbol": "ES=F", "regularMarketPrice": 7306.0, "regularMarketTime": t0 + 60 * rows, "range": "x"},
+                               "timestamp": [t0 + 60 * i for i in range(rows)], "indicators": {"quote": [{k: [7300.0 + i for i in range(rows)] for k in ("open", "high", "low", "close", "volume")}]}}]}}).encode()
+        fake = FakeYahoo()
+        rows = {"short": 0}
+
+        def route(url, accept):
+            r = fake(url, accept)
+            if "/v8/finance/chart/" in url:
+                r.body = chart(url, 500 if "range=8d" in url else rows["short"])
+            return r
+        for iv, least in (("1m", 500), ("3m", 160), ("1s", 400), ("tick", 400)):
+            app, _, client, _ = make_app(route)
+            status, body, _ = call(app, "chart", f"symbol=ES%3DF&interval={iv}" + ("" if iv in ("1s", "tick") else "&range=2d"))
+            self.assertEqual(status, 200)
+            self.assertGreaterEqual(len(body["chart"]["result"][0]["timestamp"]), least, iv)
+            self.assertEqual(len([u for u, _ in client.calls if "/v8/finance/chart/" in u]), 2)
+        rows["short"] = 30
+        app, _, client, _ = make_app(route)
+        call(app, "chart", "symbol=ES%3DF&interval=1m&range=2d")
+        self.assertEqual(len([u for u, _ in client.calls if "/v8/finance/chart/" in u]), 1, "bars over 2d: nothing more is asked")
+
+    def test_symbols_without_a_bar_yet_take_no_other_sparkline_away(self):
+        """GC=F and CL=F alone in the last chunk on a holiday evening: `close` null for both (was: 502 for all 22)."""
+        fake = FakeYahoo()
+
+        def route(url, accept):
+            r = fake(url, accept)
+            if "QUIET" in url:
+                r.body = json.dumps({"QUIET1": {"symbol": "QUIET1", "timestamp": [], "close": None}, "QUIET2": {"symbol": "QUIET2", "timestamp": [], "close": None}}).encode()
+            return r
+        app, _, _, _ = make_app(route)
+        syms = [f"S{i}" for i in range(20)] + ["QUIET1", "QUIET2"]
+        status, body, _ = call(app, "spark", "symbols=" + ",".join(syms) + "&range=1d&interval=5m")
+        self.assertEqual((status, len([s for s in body if body[s]["close"]])), (200, 20))
 
     def test_spark_overlaps_two_chunks_and_preserves_order_and_cache_keys(self):
         lock = threading.Lock()
@@ -2142,6 +2194,7 @@ class LiveForcedInvalidCrumb(unittest.TestCase):
 # ==== item 10: user data on disk, backups, the key store (item 52's first two bullets) =========
 
 from server import storage as sst     # noqa: E402
+from server import store_routes as sroutes  # noqa: E402
 from server import keys as skeys      # noqa: E402
 from server import lan as slan        # noqa: E402
 
@@ -2292,6 +2345,29 @@ class UserDataStoreTests(unittest.TestCase):
             self.assertIn(b"truncated", f.read())
         self.assertFalse(os.path.exists(path))
         self.assertTrue(self.st.write(doc2(), "none")["ok"])
+
+    def test_the_newest_readable_backup_is_found(self):
+        self.assertIsNone(self.st.newest_backup())
+        bdir = os.path.join(self.dir, "backups")
+        os.makedirs(bdir, exist_ok=True)
+        for name, data in (("userdata-2026-11-10.json", b'{"schema": 2, "n": 10}'), ("userdata-2026-11-12.json", b'{"schema": 2, "n": 12}'),
+                           ("userdata-2026-11-13.json", b'{"schema": 2, "n": 1'), ("unreadable-2026-11-14-1.json", b"{"), ("browser-2026-11-14-1.json", b'{"n": 0}')):
+            with open(os.path.join(bdir, name), "wb") as f:
+                f.write(data)
+        name, data = self.st.newest_backup()
+        self.assertEqual((name, json.loads(data)["n"]), ("userdata-2026-11-12.json", 12), "the damaged one of the 13th is passed over")
+
+    def test_the_warm_start_leaves_a_damaged_file_to_the_page(self):
+        """It read the file first and set it aside, so the page was never told."""
+        with open(os.path.join(self.dir, "userdata.json"), "wb") as f:
+            f.write(b'{"schema": 2, "view": {"symbol"')
+        self.assertEqual(self.st.peek(), {})
+        self.assertEqual(self.st.read()[2], "unreadable-2026-11-14-1.json", "the page's own read says so")
+
+    def test_a_folder_that_cannot_be_written_is_said(self):
+        with mock.patch.object(sst, "atomic_write", side_effect=PermissionError(13, "denied")):
+            status, body, _ = sroutes.StoreRoutes(self.dir, None).handle("PUT", "/api/userdata", "", {"If-Match": '"none"'}, doc2())
+        self.assertEqual((status, json.loads(body)["error"]), (507, "not_writable"))
 
     def test_concurrent_writers_with_the_same_version_exactly_one_wins(self):
         tag = self.st.write(doc2(n=0), "none")["etag"]
@@ -3013,7 +3089,7 @@ class LiveStore(unittest.TestCase):
 
 @unittest.skipIf(SYSTEM_PROXY, "a configured HTTP proxy would intercept the 127.0.0.1 stub")
 class LiveShutdown(unittest.TestCase):
-    """Final audit STOP: POST /api/shutdown, the app's "Stop Chartbook". Refused (403) from another
+    """Final audit STOP: POST /api/shutdown, the app's "Stop ChartBook". Refused (403) from another
     site or without the header, for every method; then POST only. It answers first, then stops:
     every later request 503, idle kept-alive connections closed, a request being answered
     finished, the port free within 2 s, and a real start-server.py process ends with exit code 0
@@ -3067,7 +3143,7 @@ class LiveShutdown(unittest.TestCase):
                     r, b = self.req(port, method, "/api/shutdown", h)
                     self.assertEqual(r.status, 403, (method, h, b))
                     if method != "HEAD":         # (a GET from another site meets the /api/ cross-site rule first)
-                        self.assertTrue(b"only the Chartbook page may stop the server" in b
+                        self.assertTrue(b"only the ChartBook page may stop the server" in b
                                         or b"cross-site request refused" in b, b)
             # a cross-site form or link: no custom header possible, a site's Origin
             r, _ = self.req(port, "POST", "/api/shutdown", {"Origin": "https://evil.test",
@@ -3255,7 +3331,7 @@ class LiveShutdown(unittest.TestCase):
                 self.assertEqual(code, 0, "exit code 0")
                 self.assertLess(time.monotonic() - t0, 3.0, "the process ended within 3 s")
                 out = p.stdout.read()
-                self.assertEqual(out.count("Chartbook stopped from the app (Stop Chartbook) at "), 1, out)
+                self.assertEqual(out.count("ChartBook stopped from the app (Stop ChartBook) at "), 1, out)
                 self.assertNotIn("Traceback", out)
             finally:
                 if p.poll() is None:
@@ -3563,7 +3639,7 @@ class LiveAccess(unittest.TestCase):
         threading.Thread(target=fake.serve_forever, daemon=True).start()
         try:
             port = fake.server_address[1]
-            self.assertEqual(sprobe2.probe(port)[0], "chartdesk", "it does claim to be Chartbook")
+            self.assertEqual(sprobe2.probe(port)[0], "chartdesk", "it does claim to be ChartBook")
             self.assertFalse(sprobe2.verify(port, self.token), "but cannot prove it")
         finally:
             fake.shutdown()

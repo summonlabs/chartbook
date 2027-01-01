@@ -50,8 +50,8 @@ if os.name == "nt":
 else:
     import fcntl
 
-MAX_BYTES = 5 * 1024 * 1024          # PUT /api/userdata body
-BACKUP_MAX_BYTES = 12 * 1024 * 1024  # POST backup body (a browser snapshot carries its raw keys too)
+MAX_BYTES = 25 * 1024 * 1024         # PUT /api/userdata body
+BACKUP_MAX_BYTES = 40 * 1024 * 1024  # POST backup body (a browser snapshot carries its raw keys too)
 DAILY_KEEP = 30
 EVENT_KEEP = 100                     # per kind; the oldest beyond this are removed
 FILE = "userdata.json"
@@ -348,6 +348,29 @@ class UserDataStore:
         with self.lock:
             data, rec = self._read_locked()
         return data, etag_of(data), rec
+
+    def peek(self):
+        """The saved document as it is (a dict, {} when there is none or it cannot be read), for the server's own use: a
+        damaged file stays in its place, so the page's read sets it aside and is told."""
+        try:
+            with self.lock, open(self.path, "rb") as f:
+                d = json.loads(f.read().decode("utf-8"))
+        except (OSError, ValueError, UnicodeDecodeError):
+            return {}
+        return d if isinstance(d, dict) else {}
+
+    def newest_backup(self):
+        """(name, bytes) of the newest day's copy that can be read, or None."""
+        with self.lock:
+            for name in sorted((n for n in self._list_backups() if DAILY_RE.match(n)), reverse=True):
+                try:
+                    with open(os.path.join(self.backup_dir, name), "rb") as f:
+                        data = f.read()
+                    if isinstance(json.loads(data.decode("utf-8")), dict):
+                        return name, data
+                except (OSError, ValueError, UnicodeDecodeError):
+                    continue
+        return None
 
     # ---- backups ----
     def _list_backups(self):

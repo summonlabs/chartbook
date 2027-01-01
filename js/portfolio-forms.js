@@ -202,21 +202,32 @@ export function openTxDialog({ tx = null, prefill = {} } = {}){
     for(const f of ["qty", "price", "fees"]) if(out[f] == null) out[f] = 0;
     return out;
   }
+  const found = new Map();        // SYM -> its currency (null: asked, no answer)
+  function currencyOf(s){
+    const have = cb.currencyOf ? cb.currencyOf(s) : "USD";
+    if(have || found.has(s)) return have || found.get(s);
+    found.set(s, null);
+    cb.findCurrency?.(s).then(c => { found.set(s, c); summary(); }, () => found.delete(s));
+    return null;
+  }
   function summary(){
     const x = read();
     if([x.qty, x.price, x.fees].some(v => Number.isNaN(v))){ preview.textContent = ""; return; }
     const c = cashOf(x);
-    const fmt = (v, d) => fmtNum(v, d);
+    // in the symbol's own currency; a bare number until that is known
+    const cur = x.symbol ? currencyOf(x.symbol) : "USD", fmt = (v, d) => fmtNum(v, d);
+    const sum = v => cur ? money(v, { fmt, currency: cur }) : fmtNum(v, 2);
     let text = "";
-    if(x.type === "buy" && x.qty > 0) text = `Costs ${money(-c, { fmt })} (${trimNum(x.qty)} × ${fmtNum(x.price, 2)}${x.fees ? ` + ${fmtNum(x.fees, 2)} fees` : ""})`;
-    else if(x.type === "sell" && x.qty > 0) text = `Brings in ${money(c, { fmt })}`;
-    else if(x.type === "dividend" && x.price > 0) text = `Brings in ${money(c, { fmt })}`;
+    if(x.type === "buy" && x.qty > 0) text = `Costs ${sum(-c)} (${trimNum(x.qty)} × ${fmtNum(x.price, 2)}${x.fees ? ` + ${fmtNum(x.fees, 2)} fees` : ""})`;
+    else if(x.type === "sell" && x.qty > 0) text = `Brings in ${sum(c)}`;
+    else if(x.type === "dividend" && x.price > 0) text = `Brings in ${sum(c)}`;
     else if(x.type === "deposit" && x.price > 0) text = `Adds ${money(c, { fmt })} cash`;
     else if(x.type === "withdrawal" && x.price > 0) text = `Takes out ${money(-c, { fmt })}`;
     else if(x.type === "split" && x.qty > 0 && x.qty !== 1) text = `Each share becomes ${trimNum(x.qty, 6)}`;
     if(preview.textContent !== text) preview.textContent = text;
   }
   type.addEventListener("change", layout);
+  sym.addEventListener("change", summary);
   qty.addEventListener("input", layout);
   for(const i of [price, fees, rNew, rOld]) i.addEventListener("input", summary);
   layout();
@@ -391,9 +402,9 @@ function mappingStep(rows){
       tr.append(el("td", "num", String(r.line)));
       const sc = el("td", "pfo-st", st); if(!r.tx) setTip(sc, r.error || "Skipped");
       if(r.rec) setTip(sc, `${r.tx.symbol}'s dividend of ex-date ${r.rec.ex} is already recorded by the one added from the Dividend income section ` +
-                           `(${r.rec.by.date}, ${money(cashOf(r.rec.by), { fmt: (v, d) => fmtNum(v, d) })}): not imported, so it is not counted twice. Delete that one first to import this row instead.`);
+                           `(${r.rec.by.date}, ${money(cashOf(r.rec.by), { fmt: (v, d) => fmtNum(v, d), currency: cb.currencyOf?.(r.rec.by.symbol) })}): not imported, so it is not counted twice. Delete that one first to import this row instead.`);
       if(r.rep) setTip(sc, `${r.tx.symbol}'s dividend of ex-date ${r.rep.ex} was added from the Dividend income section dated ${r.rep.by.date} ` +
-                           `(${money(cashOf(r.rep.by), { fmt: (v, d) => fmtNum(v, d) })}): this row is the payment as received, its day and amount, so it is imported and replaces that one (counted once, when it was paid).`);
+                           `(${money(cashOf(r.rep.by), { fmt: (v, d) => fmtNum(v, d), currency: cb.currencyOf?.(r.rep.by.symbol) })}): this row is the payment as received, its day and amount, so it is imported and replaces that one (counted once, when it was paid).`);
       tr.append(sc);
       if(r.tx){
         for(const v of [r.tx.date, TX_LABEL[r.tx.type], r.tx.symbol || "—", trimNum(r.tx.qty), fmtNum(r.tx.price, 2), fmtNum(r.tx.fees, 2)]) tr.append(el("td", null, v));

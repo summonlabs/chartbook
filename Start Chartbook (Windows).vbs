@@ -1,13 +1,13 @@
-' Start Chartbook (Windows).vbs - double-click this to start Chartbook on Windows (both editions; the Mac's is
+' Start Chartbook (Windows).vbs - double-click this to start ChartBook on Windows (both editions; the Mac's is
 ' Start Chartbook (Mac).command). The one thing to click: there is no need to run anything else.
 '
-' It starts Chartbook's small local server when it is not already running, then opens Chartbook
+' It starts ChartBook's small local server when it is not already running, then opens ChartBook
 ' in its own window (Microsoft Edge or Google Chrome with no address bar; otherwise your default
 ' browser). No console window appears; problems are shown in a message box. Double-clicking it
 ' again only opens another window. launch\Chartbook.bat does the same in a visible console window,
 ' for troubleshooting only (it shows the server's messages).
 '
-' Chartbook needs Python 3.9 or newer. When there is none, a message gives the address to get it,
+' ChartBook needs Python 3.9 or newer. When there is none, a message gives the address to get it,
 ' https://www.python.org/downloads/, and nothing else happens.
 '
 ' This file is a front for launch\Chartbook.vbs, which does the work: it looks for Python (PATH,
@@ -39,10 +39,10 @@ End Function
 
 If Not fso.FileExists(inner) Then
   If isConsole Then
-    WScript.StdErr.WriteLine "Chartbook's launcher is missing: " & inner
+    WScript.StdErr.WriteLine "ChartBook's launcher is missing: " & inner
   Else
-    MsgBox "Chartbook's launcher is missing: " & inner & vbCrLf & vbCrLf & _
-           "Unzip the whole Chartbook folder again.", vbExclamation, "Chartbook"
+    MsgBox "ChartBook's launcher is missing: " & inner & vbCrLf & vbCrLf & _
+           "Unzip the whole ChartBook folder again.", vbExclamation, "ChartBook"
   End If
   WScript.Quit 1
 End If

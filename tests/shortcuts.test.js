@@ -4,7 +4,7 @@
 import { createRegistry, parseCombo, comboId, comboText, comboParts, matchCombo, isLetterKey, ariaKeys, keysText, typedCode, isTyping, scrollsHere,
          RESERVED, GROUPS } from "../js/shortcuts-model.js";
 import { keepInView, panRange, endRange, zoomRange, ZOOM_STEP } from "../js/chart-keys.js";
-import { fuzzyScore, STRONG } from "../js/fuzzy.js";
+import { fuzzyScore, STRONG, nearNames } from "../js/fuzzy.js";
 import { paletteRows, choices, selectionAfter, waitsForSearch, runsAfterSearch, tickerLike, calls, names, MAX_SYMBOLS, MAX_WEAK } from "../js/palette-model.js";
 import { ratioQuery, ratioResult, ratioResults } from "../js/compare-model.js";
 import { PREF_DEFAULTS, normPrefs } from "../js/prefs.js";
@@ -203,6 +203,32 @@ export default function(t){
     const q = ratioQuery("brk/b"); a.eq(q.ratio.symbol, "BRK/B"); a.eq(q.cls, "BRK-B"); a.eq(ratioQuery("AAPL/SPY").cls, null); a.eq(ratioQuery("AAPL").ratio, null); a.eq(ratioQuery("").ratio, null);
     const rows = quotes => ratioResults(q, quotes).map(r => r.symbol).join();
     a.eq(rows([{ symbol: "BRK-A" }, { symbol: "brk-b" }]), "brk-b,BRK/B,BRK-A"); a.eq(rows([{ symbol: "BRK-A" }]), "BRK/B"); a.eq(rows([]), "BRK/B"); a.eq(ratioResult(q.ratio).shortname, "Ratio: BRK ÷ B");
+  });
+  t.test("2.3.3: a typed brk.b is BRK-B, eur/usd the currency pair and btc/usd the coin; a real dotted symbol and a stock ratio stay what they are", a => {
+    for(const [q, cls] of [["brk.b", "BRK-B"], ["BF.B", "BF-B"], [" brk.a ", "BRK-A"], ["hei.a", "HEI-A"], ["VOD.L", null], ["7203.T", null], ["SAP.DE", null], ["BRK-A", null], ["MKC.V", null], ["apple", null]])
+      a.eq(json(ratioQuery(q)), json({ ratio: null, cls, pair: null }), q);
+    for(const [q, sym] of [["eur/usd", "EURUSD=X"], ["GBP/USD", "GBPUSD=X"], ["usd / jpy", "JPY=X"], ["eur/gbp", "EURGBP=X"], ["btc/usd", "BTC-USD"], ["eth/usd", "ETH-USD"]]){
+      const r = ratioQuery(q); a.eq(r.pair?.symbol, sym, q); a.eq(r.ratio, null, q); a.eq(r.cls, null, q);
+    }
+    a.eq(ratioQuery("eur/usd").pair.shortname, "EUR/USD"); a.eq(ratioQuery("usd / jpy").pair.shortname, "USD/JPY");
+    for(const q of ["AAPL/MSFT", "AAPL/USD", "GS/MS", "BTC-USD/ETH-USD", "GM/F"]){ const r = ratioQuery(q); a.eq(r.pair, null, q); a.ok(r.ratio, q); }
+  });
+  t.test("2.3.3: a misspelt company name: the closest names, from the list and from the user's own symbols; nothing for a text that is near none", a => {
+    const near = (q, own) => nearNames(q, own).map(r => r.symbol).join();
+    for(const [q, sym] of [["mircosoft", "MSFT"], ["telsa", "TSLA"], ["nvida", "NVDA"], ["amazn", "AMZN"], ["Gogle", "GOOGL"], ["appel", "AAPL"], ["palantr", "PLTR"], ["coca cloa", "KO"], ["bitcion", "BTC-USD"], ["apple inc", "AAPL"]])
+      a.eq(near(q).split(",")[0], sym, q);
+    for(const q of ["zzzzqq", "x", "abc", "qxzv9", ""]) a.eq(near(q), "", q);
+    a.eq(near("zoetsi", [{ symbol: "ZTS", name: "Zoetis Inc." }]), "ZTS", "one of the user's own"); a.eq(near("zoetsi"), "");
+    a.eq(near("zoetis", [{ symbol: "AAPL", name: "Apple Inc." }, { symbol: "AAPL", name: "" }]), "");
+    a.eq(near("appel", [{ symbol: "AAPL", name: "Apple Inc." }]), "AAPL", "listed once"); a.ok(nearNames("amex").length <= 3);
+  });
+  t.test("2.3.3: the palette offers the closest names under the typed text; where nothing else is listed none is selected, so Enter alone opens none", a => {
+    const near = [{ symbol: "MSFT", name: "Microsoft" }];
+    const one = paletteRows({ query: "mircosoft", items: [], symbols: [], typed: "MIRCOSOFT", near });
+    a.eq(one.map(r => r.head ? `[${r.head}]` : r.id).join(" "), "[Symbols] s:MIRCOSOFT [Did you mean] s:MSFT"); a.eq(selectionAfter(one, null, false), 0, "the text, as before");
+    const none = paletteRows({ query: "coca cloa", items: [], symbols: [], typed: null, near: [{ symbol: "KO", name: "Coca-Cola" }] });
+    a.eq(selectionAfter(none, null, false), -1, "nothing chosen"); a.eq(selectionAfter(none, "s:KO", true), 0, "the arrow keys reach it");
+    a.ok(!paletteRows({ query: "mu", items: [], symbols: [{ symbol: "MU" }], typed: "MU", near }).some(r => r.head === "Did you mean"), "the search found something");
   });
   t.test("item 40: the single-letter setting; css/app.css: the palette's button in the bar only where it fits, 44 px rows under a finger", a => {
     a.eq(PREF_DEFAULTS.letterKeys, true); a.eq(normPrefs({ letterKeys: false }).letterKeys, false); a.eq(normPrefs({ letterKeys: "no" }).letterKeys, true); a.eq(defaultDoc().settings.letterKeys, true);

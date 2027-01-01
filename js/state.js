@@ -164,13 +164,30 @@ export function replaceInstance(m, id, next){
   setInstances(m, out);
   return n;
 }
-/** Instance `id` off model `m`'s chart: its legend eye, pane height and fold are forgotten with it. */
+/** Instance `id` off model `m`'s chart: its legend eye, pane height and fold are forgotten with it. 2.3.3: they are told
+    to the listener with the instance and its place, for its Undo (legend.js). */
 export function removeInstance(m, id){
-  const list = instancesOf(m);
-  if(!list.some(x => x.id === id)) return false;
+  const list = instancesOf(m), i = list.findIndex(x => x.id === id);
+  if(i < 0) return false;
+  const gone = { inst: list[i], i, hidden: !!m.indHidden?.[id], folded: m.paneFolded?.[id], height: m.paneHeights?.[id] };
   setInstances(m, list.filter(x => x.id !== id));
   forgetKey(m, id);
+  onRemoved?.(m, gone);
   return true;
+}
+let onRemoved = null;
+export function setRemovedListener(fn){ onRemoved = fn; }
+/** 2.3.3: an instance removeInstance took off model `m`'s chart, back in its place with what was forgotten; under a new
+    id when another has its own by now. */
+export function putBackInstance(m, { inst, i, hidden, folded, height }){
+  const list = instancesOf(m).slice(), taken = list.some(x => x.id === inst.id);
+  const n = taken ? newInstance(inst.kind, list, inst, [...Object.keys(m.paneHeights || {}), ...Object.keys(m.paneFolded || {})]) : inst;
+  list.splice(Math.min(i, list.length), 0, n);
+  setInstances(m, list);
+  if(hidden) m.indHidden = { ...m.indHidden, [n.id]: true };
+  if(folded !== undefined) m.paneFolded = { ...m.paneFolded, [n.id]: folded };
+  if(height !== undefined) m.paneHeights = { ...m.paneHeights, [n.id]: height };
+  return n;
 }
 /** What model `m` keeps by pane / row key `id` (eye, height, fold), dropped (the old ids keep their default height). */
 function forgetKey(m, id){

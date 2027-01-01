@@ -1,4 +1,4 @@
-# Is Chartbook already running on a port? (plan item 11)
+# Is ChartBook already running on a port? (plan item 11)
 #
 # Used by start-server.py, to explain a port it cannot listen on, and by launch/launch.py, to
 # decide between starting a server and just opening the app. Stdlib only; it only ever talks to
@@ -6,7 +6,7 @@
 #
 #   port_bindable(port)  can a server listen on 127.0.0.1:<port> right now? (bind test, instant)
 #   probe(port)          ask GET /api/health there and sort the answer:
-#                          ("chartdesk", health dict)  a Chartbook server answered
+#                          ("chartdesk", health dict)  a ChartBook server answered
 #                          ("free", None)              nothing accepted a connection
 #                          ("other", "what answered")  another program holds the port
 #   bind_failure_message(port, err, probe_result)  the text start-server.py prints when it
@@ -40,7 +40,7 @@ def app_url(port):
 
 def is_chartdesk_health(d):
     """True for a Chartbook /api/health answer. Servers from items 8 to 10 (before the "app"
-    field) are recognised by the fields only Chartbook sends together."""
+    field) are recognised by the fields only ChartBook sends together."""
     if not isinstance(d, dict) or d.get("ok") is not True:
         return False
     if d.get("app") in (APP_NAME, "ChartDesk"):       # (its name before the fork)
@@ -57,13 +57,13 @@ def classify_answer(status, body):
             d = None
         if is_chartdesk_health(d):
             return "chartdesk", d
-        return "other", "it answered /api/health, but not as Chartbook"
+        return "other", "it answered /api/health, but not as ChartBook"
     return "other", f"it answered HTTP {status} to /api/health"
 
 
 def port_bindable(port, host=HOST):
     """True when a server could listen on host:port now: a bind test with the same socket
-    options the Chartbook server uses (exclusive on Windows, SO_REUSEADDR elsewhere). The test
+    options the ChartBook server uses (exclusive on Windows, SO_REUSEADDR elsewhere). The test
     socket is closed at once and never listens."""
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
@@ -90,7 +90,7 @@ def probe(port, timeout=2.0, connect_timeout=0.5, host=HOST):
         sock.settimeout(timeout)
         conn.sock = sock
         conn.request("GET", HEALTH_PATH, headers={"Accept": "application/json",
-                                                  "User-Agent": "Chartbook-launcher"})
+                                                  "User-Agent": "ChartBook-launcher"})
         r = conn.getresponse()
         return classify_answer(r.status, r.read(65536))
     except socket.timeout:
@@ -107,7 +107,7 @@ def _ask(port, method, path, headers, timeout, host=HOST):
     conn = http.client.HTTPConnection(host, port, timeout=timeout)
     try:
         conn.request(method, path, headers={"Accept": "application/json",
-                                            "User-Agent": "Chartbook-launcher", **headers})
+                                            "User-Agent": "ChartBook-launcher", **headers})
         r = conn.getresponse()
         body = r.read(65536)
         try:
@@ -124,7 +124,7 @@ def _ask(port, method, path, headers, timeout, host=HOST):
 def verify(port, token, timeout=2.0):
     """Security pass (server/access.py): True when the listener on the port proves it holds this
     data folder's access token: GET /api/health?nonce=<random> must answer the right "proof".
-    A program that only claims to be Chartbook cannot; nor can a copy using another data folder.
+    A program that only claims to be ChartBook cannot; nor can a copy using another data folder.
     The token itself is not sent."""
     if not token:
         return False
@@ -165,17 +165,17 @@ def bind_failure_message(port, err, probe_result, command="python start-server.p
     code = _code(err)
     alt = other_port(port)
     if kind == "chartdesk":
-        return (f"Chartbook is already running on port {port}, so this second copy is not "
+        return (f"ChartBook is already running on port {port}, so this second copy is not "
                 f"needed. Open {app_url(port)} in your browser. To run another copy at the same "
                 f"time, give it another port: {command} --port {alt}"), True
     if kind == "other" or code in _IN_USE:
         what = f" ({info})" if info else ""
-        return (f"Chartbook cannot start: port {port} is already in use by another "
-                f"program{what}. Close that program, or start Chartbook on another port: "
+        return (f"ChartBook cannot start: port {port} is already in use by another "
+                f"program{what}. Close that program, or start ChartBook on another port: "
                 f"{command} --port {alt}"), True
     if code in _REFUSED:
-        return (f"Chartbook cannot start: Windows does not let programs listen on port {port} "
-                f"({err}). The port is probably reserved by the system. Start Chartbook on "
+        return (f"ChartBook cannot start: Windows does not let programs listen on port {port} "
+                f"({err}). The port is probably reserved by the system. Start ChartBook on "
                 f"another port: {command} --port {alt}"), True
-    return (f"Chartbook could not listen on 127.0.0.1:{port} ({err}). Is another program using "
+    return (f"ChartBook could not listen on 127.0.0.1:{port} ({err}). Is another program using "
             f"that port? Start it with --port <other port>."), False

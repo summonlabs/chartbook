@@ -75,7 +75,7 @@ import { resolveFutureInput } from "./tv-symbols.js";
 
 export const SCHEMA = 2;
 export const NONE_ETAG = "none";                      // the server's ETag when there is no file
-export const MAX_DOC_BYTES = 5 * 1024 * 1024;         // the server refuses larger PUTs (413)
+export const MAX_DOC_BYTES = 25 * 1024 * 1024;        // the server refuses larger PUTs (413)
 export const LS_DOC = "cd.userdata";                  // localStorage: the document
 export const LS_SYNC = "cd.sync";                     // localStorage: {etag, units, hash, tab, docHash}
 export const LS_PEER = "cd.userdataPeer";             // another tab's copy kept while the server was down

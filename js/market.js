@@ -53,7 +53,7 @@
                today's, closed the last trading day's (a closed state's `since` is the end of its
                post-market). A regular-hours price (regularMarketPrice) moves only from the open to
                that close's official value}. */
-import { tzOffsetAt } from "./time.js";
+import { tzOffsetAt, usMarketHolidays } from "./time.js";
 import { delayMinutes } from "./api-routes.js";
 import { noteTrade } from "./bar-clock.js";
 import { sourceNow, clockOffset } from "./clock.js";
@@ -247,23 +247,37 @@ function exchangeSession(P0, t, tz, { lastDataTs = null, checkedAt = null, week 
   return { state, since: null, until, from, openedAt: open, projected, lastClose: state === "post" ? P.regular.end : prevClose() };
 }
 
-/** Futures and FX: nearly 24/5 in New York time (see the header). */
+/** Futures and FX: nearly 24/5 in New York time (see the header). Local: closed from 17:00 on the eve of New Year's Day,
+    Christmas and (futures) Good Friday until that day's opening hour; the other US holidays have a short session. */
+function fullHoliday(mid, kind){
+  const d = new Date(mid * 1000), m = d.getUTCMonth(), day = d.getUTCDate();
+  if(kind === "fx") return (m === 0 && day === 1) || (m === 11 && day === 25);      // (never the weekday a stock exchange closes instead)
+  if(!usMarketHolidays(d.getUTCFullYear()).has(mid)) return false;
+  return (m === 0 && day <= 2) || (m === 11 && day >= 24) || (kind === "future" && (m === 2 || m === 3));
+}
 function weeklySession(t, kind){
   const openMin = kind === "future" ? 18 * 60 : 17 * 60, closeMin = 17 * 60;
   const off = offAt(t, NY, -18000);
-  const L = t + off, d = new Date(L * 1000), wd = d.getUTCDay();
-  const min = d.getUTCHours() * 60 + d.getUTCMinutes();
-  const mid = Math.floor(L / DAY) * DAY;                       // local midnight, as local seconds
+  const L = t + off, mid = Math.floor(L / DAY) * DAY;          // local midnight, as local seconds
   const toUtc = loc => loc - offAt(loc - off, NY, off);
-  const closed = wd === 6 || (wd === 5 && min >= closeMin) || (wd === 0 && min < openMin);
-  if(closed){
-    const since = toUtc(mid - ((wd + 2) % 7) * DAY + closeMin * 60);     // this weekend's Friday 17:00
-    const until = toUtc(mid + ((7 - wd) % 7) * DAY + openMin * 60);      // Sunday's open
-    return { state: "closed", since, until, openedAt: null, projected: false };
+  const closedAt = loc => {
+    const m0 = Math.floor(loc / DAY) * DAY, wd = new Date(m0 * 1000).getUTCDay(), min = (loc - m0) / 60;
+    return wd === 6 || (wd === 5 && min >= closeMin) || (wd === 0 && min < openMin)
+        || (min < openMin && fullHoliday(m0, kind)) || (min >= closeMin && fullHoliday(m0 + DAY, kind));
+  };
+  const closed = closedAt(L);
+  let since = null, until = null;                              // the nearest closing or opening hours where that changes
+  for(let k = 0; k < 9 && (since == null || until == null); k++){
+    for(const m of openMin === closeMin ? [openMin] : [closeMin, openMin]){
+      const ahead = mid + k * DAY + m * 60;
+      if(until == null && ahead > L && closedAt(ahead) !== closed) until = ahead;
+    }
+    for(const m of openMin === closeMin ? [openMin] : [openMin, closeMin]){
+      const back = mid - k * DAY + m * 60;
+      if(since == null && back <= L && closedAt(back - 1) !== closed) since = back;
+    }
   }
-  const openedAt = toUtc(mid - wd * DAY + openMin * 60);                // the last Sunday open
-  const until = toUtc(mid + (5 - wd) * DAY + closeMin * 60);            // Friday 17:00
-  return { state: "regular", since: null, until, openedAt, projected: false };
+  return { state: closed ? "closed" : "regular", since: closed ? toUtc(since) : null, until: toUtc(until), openedAt: closed ? null : toUtc(since), projected: false };
 }
 
 /** The quote's marketState as a session (no times known). */

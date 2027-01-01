@@ -11,14 +11,14 @@
 # How a browser gets it, without the token ever being put in a URL or a command line:
 #   1. the launcher (which can read the file) proves the listener really is this copy's server:
 #      GET /api/health?nonce=<hex> answers "proof": HMAC-SHA256(token, nonce). A program that
-#      merely answers "I am Chartbook" on the port cannot compute it (health_proof).
+#      merely answers "I am ChartBook" on the port cannot compute it (health_proof).
 #   2. the launcher asks POST /api/access/ticket (with the token) for a ticket: random, single
 #      use, short lived (Tickets), and opens the app at ...#cd-ticket=<ticket>.
 #   3. the page (js/access.js) trades the ticket at POST /api/access/unlock for the token and
 #      keeps it in this browser's storage for 127.0.0.1:<port>; later visits need no ticket.
 # Local: a browser the address was typed into is locked. Its page asks POST /api/access/ask, and the server opens
 #      ...#cd-ticket=<ticket>  in this user's default browser: the asker is told nothing but "opened", so another
-#      program that asks gets no ticket, only a Chartbook tab on the user's screen (at most one every ASK_GAP_S).
+#      program that asks gets no ticket, only a ChartBook tab on the user's screen (at most one every ASK_GAP_S).
 # start-server.py run by hand prints such an address itself (a longer-lived ticket, on a
 # terminal only, never into a log file).
 #
@@ -45,8 +45,8 @@ MAX_TICKETS = 32
 
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}")
 _NONCE = re.compile(r"[0-9a-f]{32,64}")
-LOCKED_DETAIL = ("this browser is not unlocked for this copy of Chartbook yet. Close this tab and "
-                 "start Chartbook the usual way (its Start file or its shortcut): it opens unlocked.")
+LOCKED_DETAIL = ("this browser is not unlocked for this copy of ChartBook yet. Close this tab and "
+                 "start ChartBook the usual way (its Start file or its shortcut): it opens unlocked.")
 
 
 def is_access_path(path):

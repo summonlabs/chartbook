@@ -9,7 +9,7 @@
    is safe in `vars`. `host` keeps its own children; the empty state is one extra child, re-used. */
 import { $ } from "./dom.js";
 
-/** id -> {title, text, action?}: `{q}`, `{sym}` in them are filled from `vars`.
+/** id -> {title, text, phone?, action?} (`phone`: the text there, where there is no tool rail, mouse or keyboard): `{q}`, `{sym}` in them are filled from `vars`.
     watchlist and search exist now (js/watchlist.js, js/search.js); the others are for the items
     that build those lists: drawings (item 37's object list), alerts (30), transactions (28). News (21) is in use: news, newsWatch, newsWatchEmpty, newsRatio (js/news.js). */
 export const EMPTY_STATES = Object.freeze({
@@ -26,9 +26,11 @@ export const EMPTY_STATES = Object.freeze({
   searchFailedCompare: { title: "Search isn't answering", text: "Press Enter to compare {sym} anyway, or try again in a moment." },
   // item 37: the Drawings tab (js/draw-ui.js), the object list of the chart's symbol
   drawings:     { title: "No drawings on {sym}", text: "Pick the trend line or the price line in the tool rail, then click on the chart (Alt+T, Alt+H).",
+                  phone: "Pick the trend line or the price line under More, then tap the chart.",
                   action: "Draw a trend line" },
   // item 30: the Alerts tab (js/alerts.js); also Alt+click or right-click on the chart, or a row's bell
   alerts:       { title: "No alerts yet", text: "Create one to hear when a price or an indicator crosses a level; Alt+click the chart.",
+                  phone: "Create one to hear when a price or an indicator crosses a level.",
                   action: "Create an alert" },
   transactions: { title: "No transactions yet", text: "Add a buy or a sell, or import the CSV your broker exports.", action: "Add a transaction" },
   // item 28: the Portfolio tab's other lists, the Holdings watchlist and its search mode
@@ -73,10 +75,10 @@ export const EMPTY_STATES = Object.freeze({
 const fill = (s, vars) => String(s ?? "").replace(/\{(\w+)\}/g, (m, k) => vars && vars[k] != null ? String(vars[k]) : m);
 /** The words of empty state `id` (or a spec object {title, text, action}) with `vars` filled in:
     {id, title, text, action: label | null}. Pure. */
-export function emptyStateModel(id, vars = {}){
+export function emptyStateModel(id, vars = {}, phone = false){
   const spec = typeof id === "string" ? EMPTY_STATES[id] : id;
   if(!spec) throw new Error("empty state: unknown id " + id);
-  return { id: typeof id === "string" ? id : spec.id ?? null, title: fill(spec.title, vars), text: fill(spec.text, vars),
+  return { id: typeof id === "string" ? id : spec.id ?? null, title: fill(spec.title, vars), text: fill(phone && spec.phone || spec.text, vars),
            action: spec.action ? fill(spec.action, vars) : null };
 }
 
@@ -88,7 +90,7 @@ const ICON = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke
 export function mountEmptyState(host, id, { vars = {}, action = null, compact = false } = {}){
   const h = typeof host === "string" ? $(host) : host;
   if(!h) return null;
-  const m = emptyStateModel(id, vars);
+  const m = emptyStateModel(id, vars, globalThis.document?.documentElement?.dataset?.layout === "phone");
   let el = h.querySelector(".empty-state");
   if(!el){
     el = document.createElement("div");

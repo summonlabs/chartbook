@@ -918,6 +918,24 @@ export default function(t){
         a.eq(state.indicators.map(x => x.id).join(), "sma20,bb,rsi,macd", "SMA 50 off");
         a.eq(env.$("#indLegend").children.map(r => r.dataset.ind).join(), "sma20,bb");
 
+        // 2.3.3: with an Undo, as a drawing has: the toast's button or Ctrl+Z puts it back as it was, settings, eye and place
+        const undoBtn = () => env.$("#toasts").querySelectorAll(".toast-btn").at(-1);
+        a.ok(/^Removed SMA 50/.test(env.$("#toasts").children.at(-1).querySelector(".toast-msg").textContent), "it says what went"); a.eq(undoBtn().textContent, "Undo");
+        undoBtn().listeners.click.forEach(f => f({}));
+        a.eq(state.indicators.map(x => x.id).join(), "sma20,sma50,bb,rsi,macd", "back in its place"); a.eq(env.$("#indLegend").children.map(r => r.dataset.ind).join(), "sma20,sma50,bb");
+        a.ok(!L.undoIndicatorRemoval(pc()), "once");
+        const at = state.indicators.findIndex(x => x.id === "sma50");
+        state.indicators = state.indicators.map((x, i) => i === at ? { ...x, params: { ...x.params, n: 77 }, width: 3 } : x); state.indHidden = { ...state.indHidden, sma50: true };
+        const was = JSON.stringify(state.indicators);
+        L.removeIndicator(pc(), "sma50"); a.ok(!state.indHidden.sma50);
+        a.ok(L.undoIndicatorRemoval(pc()), "Ctrl+Z"); a.eq(JSON.stringify(state.indicators), was, "its own length and width"); a.eq(state.indHidden.sma50, true, "its eye");
+        (await import("../js/state.js")).removeInstance(pc().model, "bb");       // the Indicators dialog and the palette go this way
+        a.ok(L.undoIndicatorRemoval(pc())); a.eq(JSON.stringify(state.indicators), was);
+        // its id given to another meanwhile: back under a new one
+        L.removeIndicator(pc(), "sma50"); state.indicators = [...state.indicators, { ...state.indicators[0], id: "sma50" }];
+        a.ok(L.undoIndicatorRemoval(pc())); a.eq(new Set(state.indicators.map(x => x.id)).size, state.indicators.length, "no two of one id"); a.ok(state.indicators[1].params.n === 77);
+        L.removeIndicator(pc(), "sma50"); L.removeIndicator(pc(), state.indicators[1].id); state.indHidden = {};
+
         // seven rows (intraday: VWAP too) fold after six behind "+1 more"
         state.indicators = undefined;                                 // item 36: the old booleans again
         state.ind = { ...state.ind, sma50: true, sma200: true, ema9: true, ema21: true, vwap: true };
@@ -4461,6 +4479,21 @@ export default function(t){
       await settled(Lo);
       a.eq(barCount(), bars0, "the chart intact"); a.eq(state.symbol, "AAA");
       a.eq(env.$("#toasts").children.at(-1).querySelector(".toast-msg").textContent, "Couldn't load QXZV9: Yahoo Finance has no data for this symbol");
+      // 2.3.3: a misspelt name: the closest ones are offered and none is selected; Enter still opens the text as typed
+      Se.openSearch("set", "mircosoft"); await new Promise(r => setTimeout(r, 330));
+      const near = () => env.$("#results").children;
+      a.eq(near().map(b => b.querySelector(".rsym").textContent + ":" + b.querySelector(".rname").textContent).join(), "MSFT:Microsoft"); a.eq(near()[0].getAttribute("aria-selected"), "false");
+      a.eq(box.style.display, "block", "what Enter does is said too"); a.ok(es.querySelector(".es-text").textContent.startsWith("Press Enter to open MIRCOSOFT"));
+      Se.onSearchKey({ key: "Enter", preventDefault(){} }); a.eq(state.symbol, "MIRCOSOFT"); await settled(Lo); a.eq(state.symbol, "AAA");
+      Se.openSearch("set", "mircosoft"); await new Promise(r => setTimeout(r, 330));
+      Se.onSearchKey({ key: "ArrowDown", preventDefault(){} }); a.eq(near()[0].getAttribute("aria-selected"), "true");
+      Se.onSearchKey({ key: "Enter", preventDefault(){} }); a.eq(state.symbol, "MSFT", "chosen with the arrow"); await settled(Lo); a.eq(state.symbol, "AAA");
+      // typed fast with Enter: the offer stays on screen in place of a failed chart
+      Se.openSearch("set", ""); env.$("#searchInput").value = "telsa"; Se.runSearch(); Se.onSearchKey({ key: "Enter", preventDefault(){} }); await new Promise(r => setTimeout(r, 60));
+      a.ok(env.$("#modalWrap").classList.contains("open")); a.eq(near()[0].querySelector(".rsym").textContent, "TSLA"); a.eq(state.symbol, "AAA");
+      // a class with a dot is asked for, and opened, as Yahoo spells it; a currency pair is one result at once
+      a.eq(Se.typedSymbol("brk.b", true), "BRK-B"); a.eq(Se.typedSymbol("vod.l", true), "VOD.L"); a.eq(Se.typedSymbol("eur/usd", true), "EURUSD=X"); a.eq(Se.typedSymbol("eur/usd"), "EURUSD=X");
+      env.$("#searchInput").value = "GBP/USD"; Se.runSearch(); a.eq(near().map(b => b.querySelector(".rsym").textContent).join(), "GBPUSD=X"); Se.closeSearch(); Se.openSearch("set", "");
       // a phrase: no symbol to open, the guidance says to try a name; Enter does nothing
       env.$("#searchInput").value = "apple inc"; Se.runSearch();
       await new Promise(r => setTimeout(r, 330));
@@ -4672,7 +4705,7 @@ export default function(t){
         M.registerBuiltIns();
         const R = M.settingsRegistry;
         a.eq(R.sections().map(s => s.id).join(), "appearance,chart,data,backup,keys,about", "the sections in order");
-        a.eq(R.rowsOf("appearance").map(r => r.id).join(), "theme,scheme,pageThemesOn,pageThemes,density,changeStyle,watermark,grid,candleWicks,candleBorders,thousands");
+        a.eq(R.rowsOf("appearance").map(r => r.id).join(), "theme,scheme,pageThemesOn,pageThemes,density,changeStyle,watermark,grid,candleWicks,thousands");      // 2.3.3: no candleBorders, which changed nothing on screen
         a.eq(R.rowsOf("chart").map(r => r.id).join(), "openWith,defaultInterval,defaultRange,ivBar,timezone,rightOffset,crosshair,scaleTop,scaleBottom");
         // item 27: the history cache's size and its Clear button come last; final audit A3: the PC's clock after Refresh now (shown only while it is off)
         a.eq(R.rowsOf("data").map(r => r.id).join(), "polling,refresh,pcClock,prepost,totalReturn,cacheSize,cacheClear");
@@ -5522,7 +5555,7 @@ export default function(t){
         if(u.pathname === "/api/summary"){
           const s = u.searchParams.get("symbol"); asked.push("summary " + s);
           // item 16: earnings and earningsHistory ride the same request (the chart's earnings markers)
-          a.eq(u.searchParams.get("modules"), "summaryDetail,defaultKeyStatistics,financialData,calendarEvents,assetProfile,fundProfile,earnings,earningsHistory,recommendationTrend,upgradeDowngradeHistory");
+          a.eq(u.searchParams.get("modules"), "summaryDetail,defaultKeyStatistics,financialData,calendarEvents,assetProfile,fundProfile,earnings,earningsHistory,recommendationTrend,upgradeDowngradeHistory,topHoldings");
           // SPY's first summary hangs until it is aborted (the next symbol's request on the channel)
           if(s === "SPY" && asked.filter(x => x === "summary SPY").length === 1)
             return new Promise((res, rej) => init?.signal?.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), { name: "AbortError" }))));
@@ -5986,6 +6019,19 @@ export default function(t){
       await W.refreshWatchlist({ symbols: ["QTA", "QTF=F"] });
       a.ok(s13(env).length > n, "asked again"); a.eq(five().length, 1);
       a.eq(W.wlData.QTA.closes.join(), "341,342,340"); a.eq(W.watchStats.sparkDraws, 2, "not cleared");
+    });
+  });
+
+  t.test("2.3.3: a list longer than the server takes at once (100 symbols) is asked for in parts, and every row gets its sparkline", async a => {
+    await quotePage(async ({ env, W }) => {
+      const list = Array.from({ length: 230 }, (_, i) => "QL" + String.fromCharCode(65 + Math.floor(i / 26), 65 + i % 26));
+      env.spark = sparkOf(Object.fromEntries(list.map(s => [s, series(50)])), 1795200000);
+      state.watch = list; state.symbol = "QTC-USD"; state.meta = null; state.candles = [];
+      W.renderWatchRows();
+      await W.refreshWatchlist();
+      const asked = s13(env).map(r => new URL(r, "http://x/").searchParams.get("symbols").split(","));
+      a.eq(asked.map(x => x.length).join(), "100,100,30", "never more than 100"); a.eq(asked.flat().join(), list.join(), "each symbol once");
+      a.eq(W.watchStats.sparkDraws, 230, "a line in every row");
     });
   });
 
@@ -6637,7 +6683,7 @@ export default function(t){
         if(u.pathname === "/api/summary"){ const s = u.searchParams.get("symbol"); asked.push("summary " + s);
           return reply(200, { symbol: s, modules: s === "AAPL" ? { ...FIX.AAPL.summary, ...AAPL_MODS } : FIX[s]?.summary || {} }); }
         if(u.pathname === "/api/timeseries"){ const s = u.searchParams.get("symbol"); asked.push("timeseries " + s);
-          a.eq(u.searchParams.get("types").split(",").length, 10, "every type in one request (final audit DOCS fix round 1: + the quarter-end P/E)");
+          a.eq(u.searchParams.get("types").split(",").length, 12, "every type in one request (final audit DOCS fix round 1: + the quarter-end P/E; 2026-12-31: + the revenue's second name)");
           return s === "DOWN" ? reply(503, { error: "upstream_unreachable" }) : reply(200, AAPL_TS); }
         return base(url, init);
       };
@@ -6872,6 +6918,57 @@ export default function(t){
       F.financialsTick(); await settle(); await settle();
       a.eq(asked.length, 3, "12 h after the empty answer, one more");
       a.eq(entry().last, "ok"); a.ok(entry().at > at0, "the new answer's age");
+    }); }finally{
+      Date.now = realNow;
+      F.resetFinancialsForTests(); KS.resetKeyStatsForTests(); SB.resetSidebarForTests();
+      S.getDoc().view = keptView; state.prefs = keptPrefs;
+    }
+  });
+
+  t.test("2026-12-31: the SEC's figures of a symbol left before they came are kept for it, and a failure is asked again after a minute (was: EPS empty for 12 h)", async a => {
+    const S = await startSync();
+    const keptView = JSON.parse(JSON.stringify(S.getDoc().view)), keptPrefs = state.prefs;
+    const SB = await import("../js/sidebar.js"); SB.resetSidebarForTests();
+    const KS = await import("../js/keystats.js"), F = await import("../js/financials.js");
+    const { AAPL_TS } = await import("./financials.test.js"), { RETRY_MS } = await import("../js/financials-model.js");
+    const noEps = { timeseries: { error: null, result: AAPL_TS.timeseries.result.filter(x => !/DilutedEPS/.test(x.meta.type[0])) } };
+    const realNow = Date.now; let clock = realNow.call(Date);
+    try{ Date.now = () => clock; await withPage({ timers: true }, async env => {
+      const doc = env.dom.doc, mk = (tag, id, parent = doc.body) => { const e = doc.createElement(tag); if(id) e.id = id; parent.appendChild(e); return e; };
+      const strip = mk("div", "keyStats"); mk("div", "ksChips", strip); mk("button", "ksMore", strip); mk("div", "qExt");
+      const side = mk("aside", "side"), panel = mk("div", "sidePanel", side), tabsHost = mk("div", "sideTabs", panel);
+      const watchEl = env.$("#watch"); tabsHost.appendChild(watchEl); mk("div", "sideTablist", side);
+      const asked = [], base = globalThis.fetch; let release = null, down = true;
+      const set = globalThis.setTimeout; globalThis.setTimeout = (f, ms) => ms >= 12000 ? -1 : set(f, ms);      // runAll heeds no delay: a request's time is not over
+      const body = s => ({ symbol: s, currency: "USD", annual: [{ end: "2026-09-26", eps: 8.98 }], quarterly: [{ end: "2026-06-27", eps: 2.02 }, { end: "2026-09-26", eps: 2.1 }] });
+      globalThis.fetch = async (url, init) => {
+        const u = new URL(String(url), LOCATION.href), s = u.searchParams.get("symbol");
+        const reply = (status, b) => ({ status, ok: status < 300, headers: { get: () => null }, json: async () => JSON.parse(JSON.stringify(b)) });
+        if(u.pathname === "/api/quote") return reply(200, { quoteResponse: { result: [] } });
+        if(u.pathname === "/api/summary") return reply(200, { symbol: s, modules: {} });
+        if(u.pathname === "/api/timeseries") return reply(200, noEps);
+        if(u.pathname === "/api/company"){ asked.push(s);
+          if(s === "ORCL") await new Promise((ok, no) => { release = ok; init?.signal?.addEventListener("abort", () => no(Object.assign(new Error("aborted"), { name: "AbortError" }))); });
+          else if(s === "IBM" && down) return reply(502, { error: "upstream_error" });
+          else if(s === "ZZZ") return reply(404, { error: "no_filings" });
+          return reply(200, body(s)); }
+        return base(url, init);
+      };
+      const drain = async () => { for(let i = 0; i < 30; i++) await new Promise(r => setImmediate(r)); };
+      const settle = async () => { for(let i = 0; i < 4; i++){ env.timers.runAll(); await drain(); } };
+      const show = async s => { state.symbol = s; state.meta = { symbol: s, instrumentType: "EQUITY", exchangeTimezoneName: "America/New_York" }; F.financialsTick(); await settle(); };
+      const eps = () => env.$("#sidePanel-financials").querySelectorAll(".fn-group").find(g => g.dataset.g === "eps").querySelector(".fn-bars").children.length, n = s => asked.filter(x => x === s).length;
+      state.timezone = "exchange"; state.watchOpen = true; state.sidebarTab = "financials"; state.prefs = {}; state.symbol = "ORCL"; state.meta = null;
+      KS.resetKeyStatsForTests(); F.resetFinancialsForTests();
+      SB.registerSidebarTab({ id: "watch", label: "Watchlist", icon: "", order: 0, panel: watchEl });
+      KS.initKeyStats(); F.initFinancials(); SB.initSidebar();
+      await show("ORCL"); a.eq(n("ORCL"), 1); a.eq(eps(), 0);
+      await show("IBM"); a.eq(n("IBM"), 1); a.eq(eps(), 0, "the server failed");
+      release(); await drain();
+      await show("ORCL"); a.eq(eps(), 2, "the answer that came meanwhile"); a.eq(n("ORCL"), 1);
+      down = false; await show("IBM"); a.eq(n("IBM"), 1, "not before the minute"); a.ok(F.financialsInfo().retryAt != null, "a timer of its own");
+      clock += RETRY_MS + 1000; await show("IBM"); a.eq(n("IBM"), 2); a.eq(eps(), 2);
+      await show("ZZZ"); clock += RETRY_MS + 1000; await show("ZZZ"); a.eq(n("ZZZ"), 1, "no filings: not asked again"); a.eq(F.financialsInfo().retryAt, null);
     }); }finally{
       Date.now = realNow;
       F.resetFinancialsForTests(); KS.resetKeyStatsForTests(); SB.resetSidebarForTests();
@@ -9281,6 +9378,38 @@ function item28(t){
     }, { accounts: [] });
   });
 
+  t.test("2026-12-31: a holding in euros: cost and cash at the purchase day's rate, its amounts in EUR (list, positions, the form), a missing split named above the summary", async a => {
+    const txs = [T28("d", "2026-01-02", "deposit", "", 0, 10000), T28("t1", "2026-02-02", "buy", "PFE", 50, 170), T28("t2", "2026-02-03", "buy", "PFS", 1, 100)];
+    await pfPage(txs, async ({ PF, env, clock, hist, start, tab, txList }) => {
+      const DAY = Date.UTC(2026, 5, 1, 14, 30) / 1000;
+      hist.handler = sym => {
+        const h = perfHistory(sym), r = h.chart.result[0], q = r.indicators.quote[0];
+        if(sym === "PFE") r.meta.currency = "EUR";
+        if(sym === "PFS") r.events = { splits: { x: { date: DAY, numerator: 10, denominator: 1 } } };
+        if(sym === "EURUSD=X") for(const k of ["open", "high", "low", "close"]) q[k] = r.timestamp.map(ts => ts < Date.UTC(2026, 1, 4) / 1000 ? 1.0769 : 1.2);
+        return h;
+      };
+      const f0 = globalThis.fetch;
+      globalThis.fetch = async (url, init) => {
+        const u = new URL(String(url), LOCATION.href);
+        if(u.pathname !== "/api/quote" || !/EURUSD/.test(u.searchParams.get("symbols"))) return f0(url, init);
+        return { status: 200, ok: true, headers: { get: () => null }, json: async () => ({ quoteResponse: { result: [{ symbol: "EURUSD=X", regularMarketPrice: 1.05 }], error: null } }) };
+      };
+      await start(); await clock.advance(2000);
+      const sum = id => tab().querySelector(".pfo-sum").querySelectorAll(".dt-row").find(r => r.dataset.r === id).querySelector("dd").textContent;
+      a.eq(sum("cash"), "$746.35", "10,000 - 50 x 170 x 1.0769 - 100 (at today's 1.05: $975.00)");
+      const li = txList().children.find(x => x.dataset.id === "t1");
+      a.eq(li.querySelector(".pfo-txa").textContent, "-8,500 EUR", "was -$8,500.00"); a.eq(txList().children.find(x => x.dataset.id === "t2").querySelector(".pfo-txa").textContent, "-$100.00");
+      a.ok(/50 sh @ 170\.00 EUR/.test(tab().querySelector(".pfo-pos").textContent), tab().querySelector(".pfo-pos").textContent);
+      click(li.querySelector(".pfo-ib"));
+      a.eq(env.$("#pfoDlg").querySelector("form").querySelector(".pfo-sum").textContent, "Costs 8,500 EUR (50 \u00d7 170.00)", "the form too");
+      PF.closePortfolioDialog();
+      const kids = tab().querySelector(".pfo-scroll").children, at = c => kids.findIndex(k => k.classList.contains(c));
+      a.ok(at("pfo-splits") >= 0 && at("pfo-splits") < at("pfo-sum"), "the split's line stands above the summary it makes wrong");
+      a.ok(/PFS split 10:1 on 2026-06-01/.test(kids[at("pfo-splits")].textContent), kids[at("pfo-splits")].textContent);
+    });
+  });
+
   t.test("item 28 fix round 1: the positions table (the drawer) repaints when an edit moves the average cost with no price change (a closed market: was kept until a price moved) and when the number format changes", async a => {
     const txs = [T28("t1", "2026-01-05", "buy", "PFA", 1000, 375), T28("t2", "2026-02-02", "buy", "PFB", 5, 1500)];
     await pfPage(txs, async ({ PF, env, clock, hist, start, tab, txList }) => {
@@ -9696,7 +9825,7 @@ function item29(t){
   t.test("item 29, currencies: a symbol with dividends only (never bought here, so not one of the value chart's) whose currency has no rate: the tab's own timer asks JPYUSD=X again a minute after its try with no tick (was: never), then its dividend counts and nothing more is due", async a => {
     const txs = [T28("t1", "2026-01-05", "buy", "PFA", 10, 100), T28("d1", "2026-09-15", "dividend", "9999.T", 0, 2500)];
     await pfPage(txs, async ({ PF, PFM, clock, hist, start, tab }) => {
-      hist.handler = sym => perfHistory(sym);
+      hist.handler = sym => sym === "JPYUSD=X" ? null : perfHistory(sym);      // no history of the yen: today's rate for the day it was paid too
       const QS = await import("../js/quote-store.js"), f0 = globalThis.fetch;
       let asks = 0, rate = null;
       globalThis.fetch = async (url, init) => {
@@ -19585,6 +19714,120 @@ function optLabPage(t){
       press("Open"); await drain(); press("Optimizer"); await drain();
       a.ok(+all(".olab-target-in")[0].value < 300, "NVQX's own target: " + all(".olab-target-in")[0].value);
       press("Saved"); a.ok(tds().slice(3, 6).every(x => x !== "—"), "known once its chain is here: " + tds().join());
+    });
+  });
+
+  t.test("options lab: a saved trade opened again is worth what its contract costs today, at what was paid for it; the Saved list and a typed rate or dividend too", async a => {
+    await labPage(async ({ lab, S, OM, open, drain, all, press, change, field, legs, nowPnl }) => {
+      S.getDoc().optStrategies = { old: { id: "old", symbol: "SPY", name: "Old call", templateId: "custom", savedAt: 1, showOnChart: false, fillMode: "mid", commission: 0, rate: 0.045, divYield: 0,
+        legs: [{ id: "l1", kind: "call", side: 1, qty: 1, strike: 600, expiry: lab.exps[1], price: 5, iv: 0.12, ivOffset: 0, enabled: true }] } };
+      await open("saved"); press("All symbols"); press("Open"); await drain();
+      const worth = lab.price("SPY", 600, "call", lab.exps[1]), gain = (worth - 5) * 100;
+      a.ok(gain > 1000, "fixture"); a.near(nowPnl(), gain, 1.01, "what it costs today less what was paid (was: at the volatility it was saved with)");
+      if(!all(".olab-legs-wrap").length){ click(all("button").find(b => b.textContent.startsWith("Positions"))); RAF.flush(); }
+      a.eq(legs()[0].px, 5, "the price paid stays"); a.ok(/30%/.test(legs()[0].tr.textContent), "its volatility is today's");
+      press("▾ More");
+      change(field("Rate"), "10"); a.near(nowPnl(), gain, 1.01, "another rate does not make money"); change(field("Div"), "6"); a.near(nowPnl(), gain, 1.01, "nor a dividend");
+    });
+  });
+
+  t.test("options lab: an expired leg is counted at the stock's close of its day and the chance is the living leg's; a trade that is over says Expired; a close that does not come says so", async a => {
+    await labPage(async ({ env, lab, S, OM, open, drain, all, press, button, day }) => {
+      const gone = lab.exps[0] - 12 * 86400; let up = true;
+      env.chart = q => q.get("interval") === "1d" && up ? { chart: { error: null, result: [{ meta: { symbol: q.get("symbol"), gmtoffset: -18000 },
+        timestamp: [gone - 86400 + 52200, gone + 52200, gone + 86400 + 52200], indicators: { quote: [{ open: [1, 1, 1], high: [1, 1, 1], low: [1, 1, 1], close: [500, 610, 700], volume: [1, 1, 1] }] } }] } } : null;
+      const leg = (side, expiry, price) => ({ id: "l" + expiry, kind: "call", side, qty: 1, strike: 600, expiry, price, iv: 0.3, ivOffset: 0, enabled: true });
+      const base = { symbol: "SPY", templateId: "custom", savedAt: 1, showOnChart: false, fillMode: "mid", commission: 0, rate: 0.045, divYield: 0 };
+      S.getDoc().optStrategies = { half: { ...base, id: "half", name: "Half", legs: [leg(-1, gone, 4), leg(1, lab.exps[1], 12)] }, over: { ...base, id: "over", savedAt: 2, name: "Over", legs: [leg(1, gone, 4)] } };
+      const openIt = async name => { await open("saved"); click(all(".olab-opt-tbl tbody tr").find(tr => tr.textContent.includes(name)).querySelector("button")); await drain(); };
+      const stat = () => Object.fromEntries(all(".olab-stat5").map(x => [x.children[0].textContent, x.children[1].textContent]));
+      await openIt("Half"); let k = stat();
+      a.eq(k["MAX LOSS"], "−$1,800", "12 - 4 paid, and 610 - 600 on the short one"); a.ok(/^Above 618\.00/.test(k.BREAKEVEN), k.BREAKEVEN);
+      const chance = parseFloat(k["CHANCE OF PROFIT"]); a.ok(chance > 10 && chance < 50, "was 100%: " + k["CHANCE OF PROFIT"]);
+      await openIt("Over"); k = stat();
+      a.eq(k.EXPIRED, day(gone)); a.eq(k.RESULT, "+$600", "610 - 600 - 4, whatever SPY costs now"); a.ok(!("CHANCE OF PROFIT" in k), "no chance of what is over");
+      S.getDoc().optStrategies.away = { ...base, id: "away", name: "Away", legs: [{ id: "s", kind: "stock", side: 1, qty: 100, strike: null, expiry: null, price: 598, iv: 0, ivOffset: 0, enabled: true }, leg(-1, gone, 4)] };
+      await openIt("Away"); k = stat(); a.eq(k.EXPIRED, day(gone), "the shares went with the call"); a.eq(k.RESULT, "+$600", "sold at 600, bought at 598, and 4 for the call");
+      await open("saved"); a.ok(/Expired/.test(all(".olab-opt-tbl tbody tr").find(tr => tr.textContent.includes("Over")).textContent), "said in the list");
+    });
+    await labPage(async ({ env, lab, S, open, drain, all, press, button }) => {
+      const gone = lab.exps[0] - 12 * 86400;
+      S.getDoc().optStrategies = { over: { id: "over", symbol: "SPY", name: "Over", templateId: "custom", savedAt: 2, showOnChart: false, fillMode: "mid", commission: 0, rate: 0.045, divYield: 0, legs: [{ id: "l", kind: "call", side: 1, qty: 1, strike: 600, expiry: gone, price: 4, iv: 0.3, ivOffset: 0, enabled: true }] } };
+      await open("saved"); press("Open"); await drain();
+      a.eq(all(".olab-stat5").length, 0, "no figure without the close"); a.ok(/did not load/.test(all(".olab-vis")[0].textContent), all(".olab-vis")[0].textContent); a.ok(button("Retry"));
+    });
+  });
+
+  t.test("options lab: the page is called Builder wherever it is named", async a => {
+    await labPage(async ({ env, lab, open, all, drain, button, press }) => {
+      await open(); a.ok(button("Builder") && !button("Build"), "its tab"); a.ok(/SPY · Builder/.test(env.$("#drawer").textContent), "the drawer's title");
+      await open("flow"); await drain(); const tip = all(".olab-flow-open")[0].title; a.ok(/in Builder$/.test(tip), tip);
+      press("Builder"); a.ok(button("Add +"), "and it opens");
+    });
+  });
+
+  t.test("options lab: the strike ruler stays where it is when the page is painted again", async a => {
+    await labPage(async ({ env, open, drain, all, press, pick }) => {
+      const wrap = () => all(".olab-track-wrap")[0];
+      // (the ruler has its width, as on a real page: only then is a scroll the user's)
+      const E = Object.getPrototypeOf(env.dom.doc.createElement("div")), had = ["clientWidth", "scrollWidth"].map(k => [k, Object.getOwnPropertyDescriptor(E, k)]);
+      const isWrap = e => String(e.className).split(" ").includes("olab-track-wrap");
+      for(const [k, d] of had) Object.defineProperty(E, k, { configurable: true, get(){ return isWrap(this) ? (k === "clientWidth" ? 600 : 2600) : d?.get ? d.get.call(this) : undefined; }, ...(d?.set ? { set: d.set } : {}) });
+      try{
+      await open(); const first = wrap().scrollLeft; a.ok(first > 0, "at the price");
+      press("Add +"); a.eq(wrap().scrollLeft, first, "after Add + (was: back to the lowest strike)"); press("+ Buy Call"); await drain(); a.eq(wrap().scrollLeft, first, "with the call");
+      wrap().scrollLeft = 333; fire(wrap(), "scroll"); pick("iron-condor"); await drain(); a.eq(wrap().scrollLeft, 333, "where the user took it");
+      click(all(".olab-k")[12]); a.eq(wrap().scrollLeft, 333, "after a click on a strike");
+      click(all(".olab-mday")[2]); await drain(); a.eq(wrap().scrollLeft, first, "another expiration: at the price again");
+      }finally{ for(const [k, d] of had) if(d) Object.defineProperty(E, k, d); else delete E[k]; }
+    });
+  });
+
+  t.test("options lab: an unsaved trade is there again after another symbol; the next one still holds none, and a cleared one stays cleared", async a => {
+    await labPage(async ({ open, drain, all, openLegs, legs, button, press, pick, change, nowPnl }) => {
+      await openLegs(); pick("iron-condor"); await drain(); const was = legs().map(l => `${l.side}${l.k}${l.kind}@${l.px}`).join();
+      await open("build", "AAPL"); a.ok(button("Positions (0)"), "nothing on AAPL");
+      await open("build", "SPY"); a.eq(legs().map(l => `${l.side}${l.k}${l.kind}@${l.px}`).join(), was, "as it was left (was: gone)"); a.ok(Math.abs(nowPnl()) <= 1);
+      press("▾ More"); press("Clear"); await drain(); await open("build", "AAPL"); await open("build", "SPY"); a.ok(button("Positions (0)"), "cleared is cleared");
+    });
+  });
+
+  t.test("options lab: a template is priced the way the user chose, whatever card was opened before; the commission stays for cards, templates and other symbols, and cards count it", async a => {
+    await labPage(async ({ OM, lab, open, drain, all, openLegs, legs, press, pick, change, field }) => {
+      await openLegs(); pick("iron-condor"); await drain(); const mid = legs().map(l => l.px).join();
+      const spread = () => all(".olab-rec-card").find(c => c.querySelector("h3").textContent === "Bull Put Spread"), risk = c => Number(c.querySelectorAll(".olab-rm-sub")[1].textContent.replace(/[^0-9]/g, ""));
+      press("Optimizer"); await drain(); click(spread().querySelector("button")); await drain();
+      pick("iron-condor"); await drain(); a.eq(legs().map(l => l.px).join(), mid, "the middle again (was: the card's bid and ask)");
+      press("▾ More"); change(field("Comm/ct"), "5"); press("Optimizer"); await drain();
+      const [hi, lo] = spread().querySelector(".olab-rec-legs").textContent.match(/\d+/g).map(Number), at = k => lab.price("SPY", k, "put", lab.exps[1]);
+      a.near(risk(spread()), (hi - lo - (at(hi) - at(lo) - 0.02)) * 100 + 10, 1.01, "the spread's width less its credit, and two contracts at $5"); click(spread().querySelector("button")); await drain(); press("▾ More");
+      a.eq(field("Comm/ct").value, "5", "kept with the card (was: 0)"); await open("build", "AAPL"); pick("long-call"); await drain(); a.eq(field("Comm/ct").value, "5", "and on another symbol");
+    });
+  });
+
+  t.test("options lab: the Overnight preview keeps a typed price through every switch, calls its first column the open, not Now; a calendar's chart lines say which expiration", async a => {
+    await labPage(async ({ OL, lab, open, drain, all, button, press, legs, pick, change, day }) => {
+      const perp = "NVQXUSDC.P"; Object.assign(state, { symbol: perp, candles: [{ time: lab.at, close: 178 }] }); lab.market = "CLOSED";
+      await open("build", perp); click(all("button").find(b => b.textContent.startsWith("Positions"))); RAF.flush(); pick("bull-call-spread"); await drain();
+      const other = legs()[1].px; change(legs()[0].tr.querySelector(".olab-px"), "6.66");
+      for(const to of ["Overnight preview", "Last close", "Overnight preview", "Last close"]){ press(to); await drain(); a.eq(legs()[0].px, 6.66, to); if(to === "Last close") a.eq(legs()[1].px, other, "the other one follows the market"); }
+      press("Overnight preview"); await drain(); const first = all(".olab-hm-now")[0].textContent;
+      a.ok(/^Open/.test(first) && !/Now/.test(first), first); press("Last close"); await drain(); a.ok(/^Now/.test(all(".olab-hm-now")[0].textContent));
+      pick("call-calendar"); await drain(); const c = all(".olab-top .olab-chk input")[0]; c.checked = true; fire(c, "change"); RAF.flush();
+      const line = OL.optlabChartLevels(perp).map(l => l.title).find(x => x.includes("/")), [near, far] = legs().map(l => day(l.exp));
+      a.ok(line.includes(near) && line.includes(far), line);
+    });
+  });
+
+  t.test("options lab: the Watchlist Radar scans the whole list", async a => {
+    await labPage(async ({ lab, S, open, drain, all, press }) => {
+      const W = await import("../js/watchlists-model.js"), list = W.activeOf(S.getDoc()), kept = list.sections, syms = "SPY QQQ DIA IWM AAPL MSFT NVDA AMZN GOOGL META TSLA".split(" ");
+      list.sections = [{ id: "s1", name: "", symbols: [...syms, "BTC-USD"], collapsed: false }]; for(const s of syms) lab.spot[s] ??= 200;
+      try{
+      await open("flow"); press("Watchlist Radar"); const note = () => all(".olab-flow-note")[0].textContent;
+      for(let i = 0; i < 120 && !/nearest/.test(note()); i++){ await new Promise(r => setTimeout(r, 50)); await drain(); }
+      a.eq(syms.filter(s => !lab.asked.some(x => x.startsWith(s + "|"))).join(), "", "asked for every one"); a.ok(note().startsWith("11 symbols"), note());
+      }finally{ list.sections = kept; }
     });
   });
 

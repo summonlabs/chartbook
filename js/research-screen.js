@@ -7,7 +7,7 @@ import { setSymbol } from "./loader.js";
 import { addToWatch } from "./watchlist.js";
 import { fmtBig, fmtPct, fmtNum, fmtPrice, fmtInt, DASH } from "./format.js";
 import { el, btn, table, rowHead, cell, note } from "./research-ui.js";
-import { SCREEN_FILTERS, SCREEN_SECTORS, SCREEN_PRESETS, filterParam } from "./research-model.js";
+import { SCREEN_FILTERS, SCREEN_SECTORS, SCREEN_PRESETS, filterParam, screenRows } from "./research-model.js";
 
 export const SCREEN_DEFAULT = SCREEN_PRESETS[1].filters;
 const fin = v => typeof v === "number" && Number.isFinite(v), pct = (v, o = {}) => fmtPct(v, { ratio: false, ...o });
@@ -64,12 +64,12 @@ function paintResults(ctx, s, change){
   results.textContent = "";
   if(run.error && !run.rows.length){ results.append(note(`The screener did not answer (${run.error.detail || run.error.message}).`), btn("btn rs-moreb", "Try again", () => ask(ctx))); return; }
   if(run.total == null){ results.append(note("Searching the US market…")); return; }
-  results.append(note(`${fmtInt(run.total)} ${run.total === 1 ? "company matches" : "companies match"}.`));
+  const at = COLS.findIndex(c => c[0] === s.sort), { rows, left } = screenRows(run.rows, s.filters, at >= 0 ? COLS[at][2] : null, s.dir), total = run.total - left;
+  results.append(note(`${fmtInt(total)} ${total === 1 ? "company matches" : "companies match"}.`));
   if(!run.rows.length) return;
   const { t, tbody } = table("Companies that match", ["Symbol", ...COLS.map(([id, label]) => id ? btn("wt-sort", label, () => change({ sort: id, dir: s.sort === id && s.dir === "desc" ? "asc" : "desc" })) : label), ""]);
-  const at = COLS.findIndex(c => c[0] === s.sort);
   if(at >= 0) t.querySelectorAll("thead th")[at + 1].setAttribute("aria-sort", s.dir === "asc" ? "ascending" : "descending");
-  for(const r of run.rows){
+  for(const r of rows){
     const tr = el("tr"), th = rowHead("", "wt-symc"), td = el("td");
     th.append(btn("wt-open", r.symbol, () => setSymbol(r.symbol)), el("span", "wt-name", r.shortName || r.longName || ""));
     tr.append(th, ...COLS.map(([, , key, fmt, tone]) => { const v = r[key]; return cell(fin(v) ? fmt(v) : DASH, !fin(v) ? "na" : tone ? v >= 0 ? "up" : "down" : ""); }));

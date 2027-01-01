@@ -847,11 +847,14 @@ export function measure(a, inp = {}){
     before fix round 1, with a zone) stateAt, which is never earlier than its data; null when no
     zone is stored (nothing to compare with: any data may be evaluated). */
 export const zoneTime = a => !a || a.zone == null ? null : fin(a.zoneAt) ? a.zoneAt : fin(a.stateAt) ? a.stateAt : null;
+/** 2.3.3: a stored time still to come: the computer's clock was ahead when it was written (a minute is let pass: a clock
+    being set right). It is no time to compare with, else the alert would be silent until then. */
+const toCome = (t, now) => fin(t) && t > now + 60000;
 /** True when data of time `at` (ms) is not newer than the zone alert `a` holds: it must not be
     evaluated against it (an older price read against a newer zone is no crossing). */
-export function staleInput(a, at){
+export function staleInput(a, at, now = Infinity){
   const t = zoneTime(a);
-  return fin(at) && t != null && at <= t;
+  return fin(at) && t != null && at <= t && !toCome(t, now);
 }
 /** Fix round 2: true when alert `a` (normalised) holds a zone measured in an earlier session of its
     symbol, for a kind whose measure starts again with each session (ALERT_RULES `session`: the
@@ -880,16 +883,16 @@ function sessionFields(kind, session){
     evaluated, nothing changes). */
 export function stepAlert(a, m, { now = Date.now(), day = null, at = null, session = null } = {}){
   if(!a || !a.enabled || !m || !m.ok || m.zone == null) return { fire: false, patch: null };
-  if(staleInput(a, at)) return { fire: false, patch: null, stale: true };
+  if(staleInput(a, at, now)) return { fire: false, patch: null, stale: true };
   const target = targetZones(a.kind, a.params?.dir), both = bidirectional(a);
   const z = m.zone;
   // the previous zone: an earlier session's "in" says nothing about this one (fix round 2)
   const restart = target.includes(a.zone) && sessionRestarted(a, session);
   const prev = restart ? "out" : a.zone;
   let armed = a.armed !== false;
-  const patch = {}, ctx = { now, day, at, session, restart, target, both };
+  const patch = {}, ctx = { now, day, at, session, restart, target, both, ahead: toCome(zoneTime(a), now) };
   if(!armed){
-    const cooled = a.lastFiredAt == null || now - a.lastFiredAt >= (a.cooldownMin || 0) * 60000;
+    const cooled = a.lastFiredAt == null || toCome(a.lastFiredAt, now) || now - a.lastFiredAt >= (a.cooldownMin || 0) * 60000;
     if(a.repeat === "daily" && day && a.firedDay && day !== a.firedDay) armed = true;
     // "every": false now, or false at the last evaluation (it went false while it cooled down: the
     // crossing back is this one; fix round 2)
@@ -905,7 +908,7 @@ export function stepAlert(a, m, { now = Date.now(), day = null, at = null, sessi
   }
   return finish(a, { ...a, armed, zone: prev }, m, patch, ctx);
 }
-function finish(orig, a, m, patch, { now, day, at, session, restart, target, both }){
+function finish(orig, a, m, patch, { now, day, at, session, restart, target, both, ahead }){
   const prev = a.zone, z = m.zone;
   let fire = false;
   if(a.armed && target.includes(z)){
@@ -922,7 +925,7 @@ function finish(orig, a, m, patch, { now, day, at, session, restart, target, bot
   }
   // the stored zone's data time goes with it (unknown: null, and stateAt stands for it), and the
   // session it was measured in (a zone stored before fix round 2 learns its session once)
-  if("zone" in patch || fire || restart) patch.zoneAt = fin(at) ? at : null;
+  if("zone" in patch || fire || restart || ahead) patch.zoneAt = fin(at) ? at : null;
   if("zone" in patch || fire || restart || (orig.zoneDay == null && session?.day && target.includes(z))) Object.assign(patch, sessionFields(orig.kind, session));
   for(const k of Object.keys(patch)) if(patch[k] === orig[k]) delete patch[k];
   if(Object.keys(patch).length) patch.stateAt = now;

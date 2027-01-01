@@ -1,5 +1,5 @@
 /* ---------------- item 40: what the command palette lists (pure, no DOM) ----------------
-   paletteRows({ query, items, symbols, typed }) -> [{ head } | { id, item, sure, named, later } | { id, symbol }]
+   paletteRows({ query, items, symbols, typed, near }) -> [{ head } | { id, item, sure, named, later } | { id, symbol, near }]
    - nothing typed: every item under its group's heading, in the order given;
    - something typed: the commands found by their name, then the ones found by their group, their keywords or inside
      a word ("related"), then the symbols the search answered with, then the weak matches (fuzzy.js).
@@ -13,6 +13,7 @@
    - A command the text only sits inside a word of is under the symbols whatever they are.
    - Where the search found nothing (or failed) the text itself is offered as a symbol, over what is only related to
      its letters.
+   - 2.3.3: there, the closest names (`near`) come last; alone in the list, none of them is selected.
    `sure`: Enter may run the row before the symbol search has answered. A command found by its name, or with a ticker's
    letters one that is called exactly that. `later`: once it has answered, whatever it found (a text that can be no ticker
    and is in a command's keywords, "screenshot"). `named`: once it has answered with symbols, none of them the text's
@@ -48,7 +49,7 @@ export function names(q, symbol){
 /** Does the text start a word of the command's group or keywords? (Else a related one has it inside a word.) */
 const startsKeyword = (q, item) => norm(`${item.group} ${item.keywords || ""}`).split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(norm(q)));
 
-export function paletteRows({ query = "", items = [], symbols = null, typed = null } = {}){
+export function paletteRows({ query = "", items = [], symbols = null, typed = null, near: close = [] } = {}){
   const q = String(query ?? "").trim();
   const out = [];
   const add = (head, rows) => { if(rows.length) out.push({ head }, ...rows); };
@@ -68,10 +69,11 @@ export function paletteRows({ query = "", items = [], symbols = null, typed = nu
   const related = rows(rel.filter(near), like ? {} : { later: true });
   const weak = [...rows(rel.filter(x => !near(x))), ...rows(found.filter(x => !x.own && x.s < STRONG).slice(0, MAX_WEAK))];
   const syms = (symbols || []).filter(s => s && s.symbol).slice(0, MAX_SYMBOLS).map(symRow);
+  const maybe = symbols && !syms.length ? (close || []).map(s => ({ ...symRow(s), near: true })) : [];
   // the search has answered with nothing, or failed: the text as a symbol, where it can be one
   if(symbols && typed && !syms.length && !(like ? own.length : strong.length)){
     const n = named.length;
-    add("Commands", named); add("Symbols", [symRow({ symbol: typed, name: "", typed: true })]); add(n ? "More commands" : "Commands", [...related, ...weak]);
+    add("Commands", named); add("Symbols", [symRow({ symbol: typed, name: "", typed: true })]); add(n ? "More commands" : "Commands", [...related, ...weak]); add("Did you mean", maybe);
     return out;
   }
   const at = syms.findIndex(r => names(q, r.symbol.symbol));
@@ -81,17 +83,18 @@ export function paletteRows({ query = "", items = [], symbols = null, typed = nu
   }
   const over = at < 0 ? [...own, ...named, ...related] : like ? own : [...own, ...named];
   const under = at < 0 ? weak : like ? [...named, ...related, ...weak] : [...related, ...weak];
-  add("Commands", over); add("Symbols", syms); add(over.length ? "More commands" : "Commands", under);
+  add("Commands", over); add("Symbols", syms); add(over.length ? "More commands" : "Commands", under); add("Did you mean", maybe);
   return out;
 }
 /** The rows that can be chosen. */
 export const choices = rows => rows.filter(r => r.id);
-/** The index (among the choices) of the row to select: the one the user moved to while it is still listed, else the first. */
+/** The index (among the choices) of the row to select: the one the user moved to while it is still listed, else the first
+    (-1: only closest names, which Enter alone never opens). */
 export function selectionAfter(rows, id, moved){
   const c = choices(rows);
   if(!c.length) return -1;
   const i = moved && id ? c.findIndex(r => r.id === id) : -1;
-  return i >= 0 ? i : 0;
+  return i >= 0 ? i : c[0].near ? -1 : 0;
 }
 /** Enter on row `r` while the symbol search for this text is still out: wait for its answer? A ticker typed fast must
     open its chart, not run a command its letters happen to match. */

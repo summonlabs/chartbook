@@ -27,7 +27,7 @@ import { tzOffsetAt } from "./time.js";
     `recommendationTrend` (the last four months' analyst counts) and `upgradeDowngradeHistory` (the
     server keeps its newest 20 entries) for the Financials tab, which reads the same answer. */
 export const SUMMARY_MODULES = ["summaryDetail", "defaultKeyStatistics", "financialData", "calendarEvents", "assetProfile", "fundProfile",
-                                "earnings", "earningsHistory", "recommendationTrend", "upgradeDowngradeHistory"];
+                                "earnings", "earningsHistory", "recommendationTrend", "upgradeDowngradeHistory", "topHoldings"];
 
 /* ---- how old a quote may be before the strip asks again (ms), by the session the poller sees ----
    The strip refreshes with the chart's own polls (loader.js refreshLive calls keyStatsTick), never
@@ -190,7 +190,27 @@ export function safeUrl(u){
 /** The address without its scheme and "www." for display ("apple.com"). */
 export function urlLabel(u){ return String(u).replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, ""); }
 
-/** Every figure the strip and the Details tab show, from src = {sym, meta, quote, summary, now (ms)}.
+const MAJOR = { GBp: "GBP", GBX: "GBP", ZAc: "ZAR", ILA: "ILS" };      // prices in hundredths: the currency the accounts are in
+/** The currency the accounts are in when it is not the price's (an ADR: TSM's are in TWD), or null. */
+function otherCurrency(m, q, fd){
+  const price = str(q?.currency) || str(m?.currency), own = str(fd?.financialCurrency);
+  return price && own && (MAJOR[price] || price) !== own ? own : null;
+}
+/** The rate those accounts need ("TWDUSD=X"), or null. `src` as keyFigures, which takes it as `fx`. */
+export function rateNeeded(src){
+  const own = otherCurrency(src.meta, src.quote, src.summary?.financialData), price = str(src.quote?.currency) || str(src.meta?.currency);
+  return own ? `${own}${MAJOR[price] || price}=X` : null;
+}
+/** The ratios of a price in one currency over accounts in another, worked out at `fx` (one unit of the accounts' in the
+    price's): Yahoo divides the two as they are (TSM: P/S 0.36, in truth 11.8). null without the rate or a figure. */
+function crossRatios(mcap, fd, fx){
+  if(!(fx > 0) || !(mcap > 0)) return { ev: null, ps: null, pb: null, evEbitda: null };
+  const over = v => fin(v) && v > 0 ? mcap / (v * fx) : null, de = pct100(fd.debtToEquity);
+  const ev = fin(fd.totalDebt) && fin(fd.totalCash) ? mcap + (fd.totalDebt - fd.totalCash) * fx : null;
+  return { ev, ps: over(fd.totalRevenue), pb: fin(de) && de > 0 && fd.totalDebt > 0 ? over(fd.totalDebt / de) : null,
+           evEbitda: fin(ev) && ev > 0 && fd.ebitda > 0 ? ev / (fd.ebitda * fx) : null };
+}
+/** Every figure the strip and the Details tab show, from src = {sym, meta, quote, summary, now (ms), fx (rateNeeded's)}.
     meta, quote and summary may each be null. Prices are in the instrument's precision (`prec`). */
 export function keyFigures(src){
   const m = src.meta || {}, q = src.quote || {}, S = src.summary || {};
@@ -211,6 +231,7 @@ export function keyFigures(src){
   // the summary's (item 33 fix round 1). Was the earliest of both: the quote is polled, a summary is
   // asked once per chart view and kept at any age, so a report that moved to a later day stayed on its
   // old one wherever both are read (the calendar, the watchlist table) until the chart was opened again
+  const finCur = otherCurrency(m, q, fd), cross = finCur ? crossRatios(first(live(q.marketCap), sd.marketCap), fd, src.fx) : null;
   const today = localDay(nowS, zone);
   const ahead = list => list.filter(t => fin(t) && localDay(t, zone) >= today).sort((a, b) => a - b)[0] ?? null;
   const qTs = ahead([q.earningsTimestampStart, q.earningsTimestamp]);
@@ -244,10 +265,10 @@ export function keyFigures(src){
     vol, avgVol, avgVol10: first(q.averageDailyVolume10Day, sd.averageDailyVolume10Day),
     relVol: fin(vol) && fin(avgVol) && avgVol > 0 && vol > 0 ? vol / avgVol : null,
     avg50: first(q.fiftyDayAverage, sd.fiftyDayAverage), avg200: first(q.twoHundredDayAverage, sd.twoHundredDayAverage),
-    mcap: first(live(q.marketCap), sd.marketCap), ev: first(ks.enterpriseValue),
+    mcap: first(live(q.marketCap), sd.marketCap), finCur, ev: cross ? cross.ev : first(ks.enterpriseValue),
     pe: first(live(q.trailingPE), sd.trailingPE), fpe: first(live(q.forwardPE), ks.forwardPE, sd.forwardPE),
-    peg: first(ks.pegRatio), ps: first(sd.priceToSalesTrailing12Months, ks.priceToSalesTrailing12Months),
-    pb: first(q.priceToBook, ks.priceToBook), evEbitda: first(ks.enterpriseToEbitda),
+    peg: first(ks.pegRatio), ps: cross ? cross.ps : first(sd.priceToSalesTrailing12Months, ks.priceToSalesTrailing12Months),
+    pb: cross ? cross.pb : first(q.priceToBook, ks.priceToBook), evEbitda: cross ? cross.evEbitda : first(ks.enterpriseToEbitda),
     eps: first(q.epsTrailingTwelveMonths, ks.trailingEps), epsFwd: first(q.epsForward, ks.forwardEps),
     grossMargin: first(fd.grossMargins), opMargin: first(fd.operatingMargins), profitMargin: first(fd.profitMargins, ks.profitMargins),
     roe: first(fd.returnOnEquity), roa: first(fd.returnOnAssets),
@@ -451,7 +472,7 @@ export function detailsModel(src){
   const groups = [{ id: "trading", title: "Trading", rows: trading }];
   const g = (id, title, rows) => groups.push({ id, title, rows });
   if(f.kind === "equity"){
-    const e = f.earn, r = f.rating, t = f.target;
+    const e = f.earn, r = f.rating, t = f.target, own = v => fmtBig(v) + (f.finCur && fin(v) ? ` ${f.finCur}` : "");
     g("earnings", "Earnings and analysts", [
       ROW("eps", "EPS (TTM)", fmtNum(f.eps)),
       ROW("epsfwd", "EPS (forward)", fmtNum(f.epsFwd)),
@@ -480,7 +501,7 @@ export function detailsModel(src){
       ROW("earng", "Earnings growth (YoY)", fmtPct(f.earnGrowth, { sign: true }), "Latest quarter against the same quarter a year earlier"),
     ]);
     g("balance", "Balance sheet", [
-      ROW("cash", "Total cash", fmtBig(f.cash)), ROW("debt", "Total debt", fmtBig(f.debt)),
+      ROW("cash", "Total cash", own(f.cash)), ROW("debt", "Total debt", own(f.debt)),
       ROW("de", "Debt / equity", fmtPct(f.debtEquity)), ROW("cr", "Current ratio", fmtNum(f.currentRatio)),
     ]);
     g("dividend", "Dividend", [
@@ -506,6 +527,8 @@ export function detailsModel(src){
       ROW("ytd", "YTD total return", fmtPct(f.ytd, { sign: true }), "Year to date, distributions reinvested"),
       ROW("r3", "3-year average return", fmtPct(f.ret3y, { sign: true })), ROW("r5", "5-year average return", fmtPct(f.ret5y, { sign: true })),
     ]);
+    const held = (src.summary?.topHoldings?.holdings || []).filter(h => h && str(h.holdingName) && fin(h.holdingPercent));
+    if(held.length) g("holdings", "Largest holdings", held.map((h, i) => ROW("h" + i, str(h.holdingName), fmtPct(h.holdingPercent), str(h.symbol) || "")));
     g("profile", "Profile", []);
   } else if(crypto){
     g("supply", "Supply", [

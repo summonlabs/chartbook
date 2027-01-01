@@ -1,4 +1,4 @@
-# Chartbook local server, v2 (plan item 8): serves the app and its Yahoo Finance data.
+# ChartBook local server, v2 (plan item 8): serves the app and its Yahoo Finance data.
 #   GET /api/<route>?...     JSON routes: strict validation, in-memory cache, Yahoo cookie+crumb
 #                            (server/api.py). Answers carry X-CD-Cache: hit|miss|stale, X-CD-Age,
 #                            X-CD-Clock (how far this PC's clock is off, s).
@@ -10,8 +10,8 @@
 #                            userdata.json (+ backups/) and keys.json in the data folder; every
 #                            request needs the header X-ChartDesk: 1 from the same origin
 #   /api/desktop-shortcut    item 53 (server/desktop.py): GET status, POST create, DELETE remove the
-#                            Chartbook shortcut on the Desktop / in the Start menu; same header rule
-#   POST /api/shutdown       final audit STOP: the app's "Stop Chartbook" (same header rule): answers,
+#                            ChartBook shortcut on the Desktop / in the Start menu; same header rule
+#   POST /api/shutdown       final audit STOP: the app's "Stop ChartBook" (same header rule): answers,
 #                            then the server stops; one line in the output (server.log for the
 #                            launcher's hidden server), exit code 0
 #   /offline.html, /sw.js    item 53: the page the service worker shows while this server is down
@@ -33,7 +33,7 @@
 # Edition: <app folder>/edition.txt containing "guest" (written by item 52's build) makes
 # /api/health report edition "guest"; without it the edition is "owner".
 #
-# On start it prints the app's address. When the port is taken it says by what (Chartbook
+# On start it prints the app's address. When the port is taken it says by what (ChartBook
 # itself or another program, from server/probe.py) and exits with code 3 (item 11).
 # One-click start without a console: launch/Chartbook.vbs (launch/README.txt).
 #
@@ -99,7 +99,7 @@ def start_lan(lan_mgr):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Chartbook local server (serves the app on 127.0.0.1)")
+    ap = argparse.ArgumentParser(description="ChartBook local server (serves the app on 127.0.0.1)")
     ap.add_argument("--port", type=int, default=PORT, help=f"port to listen on (default {PORT})")
     ap.add_argument("--userdata", metavar="DIR", default=DEFAULT_USERDATA,
                     help="data folder for userdata.json, backups/ and keys.json "
@@ -109,7 +109,7 @@ def main(argv=None):
     ap.add_argument("--http", choices=("auto", "requests", "urllib"), default=None,
                     help="upstream HTTP client (default: env CHARTDESK_HTTP, else auto)")
     ap.add_argument("--close-with-app", action="store_true",
-                    help="stop the server shortly after the last Chartbook app window closes")
+                    help="stop the server shortly after the last ChartBook app window closes")
     ap.add_argument("--allow-test-dirs", action="store_true",
                     help="TESTS ONLY: the desktop-shortcut routes write only into a target_dir folder "
                          "each request names (and refuse requests without one), never the real "
@@ -119,16 +119,16 @@ def main(argv=None):
     if test is not None and test not in TEST_CRUMB_MODES:
         sys.exit(f"CHARTDESK_TEST_CRUMB must be one of: {', '.join(TEST_CRUMB_MODES)}")
     if os.path.exists(args.userdata) and not os.path.isdir(args.userdata):
-        sys.exit(f"Chartbook: --userdata {args.userdata} is a file, not a folder")
+        sys.exit(f"ChartBook: --userdata {args.userdata} is a file, not a folder")
     try:
         httpd = build(args.port, HERE, args.http, args.verbose, test, userdata=args.userdata,
                       allow_test_dirs=args.allow_test_dirs)
     except (ValueError, ImportError) as e:
-        sys.exit(f"Chartbook: {e}")
+        sys.exit(f"ChartBook: {e}")
     except OSError as e:
         if e.filename is not None:              # a file-system error, not the socket's bind
-            sys.exit(f"Chartbook: {e}")
-        # what holds the port: Chartbook itself or another program (it is listening, so the
+            sys.exit(f"ChartBook: {e}")
+        # what holds the port: ChartBook itself or another program (it is listening, so the
         # connection is accepted at once; see server/probe.py)
         text, unavailable = bind_failure_message(args.port, e, probe(args.port, connect_timeout=1.0))
         print(text, file=sys.stderr, flush=True)
@@ -138,7 +138,7 @@ def main(argv=None):
     if not test and not args.allow_test_dirs:
         lan_mgr = LanManager(httpd.app, HERE, args.port, Handler, ChartbookServer)
         httpd.lan_manager = lan_mgr
-    print(f"Chartbook running at {app_url(args.port)}  "
+    print(f"ChartBook running at {app_url(args.port)}  "
           f"(server {VERSION}, edition {httpd.app.edition}, HTTP client {httpd.app.client.name})",
           flush=True)
     print(f"Data folder: {httpd.app.store.dir}", flush=True)
@@ -151,7 +151,7 @@ def main(argv=None):
                   f"{CONSOLE_TICKET_TTL_S // 60} minutes (it works once and unlocks the browser):\n"
                   f"  {app_url(args.port)}{TICKET_PREFIX}{ticket}", flush=True)
         print("Open the address above in a browser. To stop the server, press Ctrl+C here or use "
-              "Stop Chartbook in the app (Settings > About).", flush=True)
+              "Stop ChartBook in the app (Settings > About).", flush=True)
     if test:
         print(f"TEST MODE: CHARTDESK_TEST_CRUMB={test}; crumb routes will answer 503", flush=True)
     if args.allow_test_dirs:
@@ -173,10 +173,10 @@ def main(argv=None):
             lan_mgr.stop()
         httpd.server_close()
     if httpd.stopped_from_app and httpd.stopped_with_windows:    # local: close-with-app
-        print(f"Chartbook stopped: its last app window closed, at {time.strftime('%Y-%m-%d %H:%M:%S')}.",
+        print(f"ChartBook stopped: its last app window closed, at {time.strftime('%Y-%m-%d %H:%M:%S')}.",
               flush=True)
     elif httpd.stopped_from_app:          # final audit STOP: POST /api/shutdown; the process ends with 0
-        print(f"Chartbook stopped from the app (Stop Chartbook) at {time.strftime('%Y-%m-%d %H:%M:%S')}.",
+        print(f"ChartBook stopped from the app (Stop ChartBook) at {time.strftime('%Y-%m-%d %H:%M:%S')}.",
               flush=True)
 
 

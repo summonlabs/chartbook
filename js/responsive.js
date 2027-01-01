@@ -7,10 +7,13 @@
              Escape or the rail's selected tab closes it); the saved docked state is kept for the
              full layout. Below 900 px the top bar is the compact one (see below), because the full
              bar needs about 840 px even with every label hidden (measured: item 46's entry).
-   - phone   (< 700 px): one column: the compact top bar, the chart, the status bar (ranges as a
+   - phone   (< 700 px, or a finger's window under 500 px tall: a phone on its side): one column: the compact top bar, the chart, the status bar (ranges as a
              dropdown, clock and feed pill) and a bottom tab bar (Chart, one tab per sidebar tab
              registered through item 44's tab host, More); each tab is a full-screen view over the
              chart (the chart stays laid out under it, so its size and bar spacing never change).
+   A phone on its side (`short`) is a phone: by its width alone it got the tablet's bars, and of 390 px the chart
+   kept 226, the watchlist no whole row. Its strips are folded and its tab bar stands at the right edge (app.css),
+   so the height goes to the view.
    The compact top bar is: symbol, the interval as a dropdown, the quote, and "More" (…), a panel
    that holds the top bar's chart and app groups; on a phone also the drawing tools and the status
    bar's display controls (time zone, log / %, TR, EXT). Later items' buttons come along: the
@@ -24,11 +27,12 @@
    (`touchCompact`) and the icons-only bar below 1,440 px (`touchIcons`, app.css), each with 55 px
    to spare; the sidebar's overlay stays below 1,100 px for both pointers. */
 
-export const BREAKPOINTS = Object.freeze({ phone: 700, compact: 900, full: 1100, touchCompact: 1240, touchIcons: 1440, rangeMenu: 1024 });
+export const BREAKPOINTS = Object.freeze({ phone: 700, compact: 900, full: 1100, touchCompact: 1240, touchIcons: 1440, rangeMenu: 1024, short: 500 });
 /** The media queries app.css uses for the same widths (a fraction below each breakpoint, so a
     window exactly 700 / 900 / 1,100 px wide is in the wider layout, as the CSS). */
 export const MEDIA = Object.freeze({
-  phone: "(max-width: 699.98px)",
+  phone: "(max-width: 699.98px), (max-height: 499.98px) and (pointer: coarse)",
+  short: "(min-width: 700px) and (max-height: 499.98px) and (pointer: coarse)",   // a phone on its side
   compact: "(max-width: 899.98px)",
   overlay: "(max-width: 1099.98px)",
   touchCompact: "(max-width: 1239.98px)",
@@ -37,21 +41,22 @@ export const MEDIA = Object.freeze({
   coarse: "(pointer: coarse)",
 });
 
-/** The layout for a window `width` px wide (`coarse`: the primary pointer is a finger).
-    { name: "full" | "tablet" | "phone", phone, compact, overlay, coarse,
+/** The layout for a window `width` px wide and `height` px tall (`coarse`: the primary pointer is a finger).
+    { name: "full" | "tablet" | "phone", phone, short, compact, overlay, coarse,
       sidebar: "docked" | "overlay" | "view", tabBar, rangeMenu, more: [groups] } */
-export function layoutMode(width, coarse = false){
-  const w = Number(width);
+export function layoutMode(width, coarse = false, height = Infinity){
+  const w = Number(width), h = Number(height);
   const ok = Number.isFinite(w) && w > 0;
   const c = !!coarse;
-  const phone = ok && w < BREAKPOINTS.phone, overlay = ok && w < BREAKPOINTS.full;
+  const short = ok && c && w >= BREAKPOINTS.phone && h > 0 && h < BREAKPOINTS.short;
+  const phone = ok && w < BREAKPOINTS.phone || short, overlay = ok && w < BREAKPOINTS.full || short;
   // a finger's 40 px controls need the compact bar below 1,240 px (the icons-only full bar needs up
   // to 1,185 px; fix round 1: it was below 1,100 and the bar ran past the window at 1,100-1,365 px),
   // a mouse's below 900 px
-  const compact = ok && (w < BREAKPOINTS.compact || (c && w < BREAKPOINTS.touchCompact));
+  const compact = ok && (phone || w < BREAKPOINTS.compact || (c && w < BREAKPOINTS.touchCompact));
   return {
     name: phone ? "phone" : overlay ? "tablet" : "full",
-    phone, compact, overlay, coarse: c,
+    phone, short, compact, overlay, coarse: c,
     sidebar: phone ? "view" : overlay ? "overlay" : "docked",
     tabBar: phone,
     // item 18: twelve ranges (2Y, 3Y, Max) need the status bar to 1,024 px with a mouse (narrower buttons below
@@ -128,6 +133,9 @@ export function tabBarOverflow(sideTabs, { view = "chart", tab = null, max = Inf
 export const TABBAR_BTN_MIN = 68;
 /** How many buttons the tab bar holds at `width` px (at least 5: Chart, three tabs, More). */
 export const tabBarBudget = width => Math.max(5, Math.floor((Number.isFinite(width) && width > 0 ? width : 375) / TABBAR_BTN_MIN));
+/** A phone on its side has the bar at its right edge: each button this many px tall, under the 48 px top bar. */
+export const TABBAR_BTN_TALL = 50;
+export const tabBarBudgetTall = height => Math.max(5, Math.floor(((Number.isFinite(height) && height > 0 ? height : 375) - 48) / TABBAR_BTN_TALL));
 /** A tab bar id -> {view, tab} ("side:watch" -> {view: "side", tab: "watch"}). */
 export function tabTarget(id){
   const s = String(id || "");

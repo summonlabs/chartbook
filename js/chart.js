@@ -1367,7 +1367,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
   // item 38: the optional price lines of a symbol ({sym, list: [{key, set, price, title}], sig}) and
   // their price lines; the real last close on a Heikin-Ashi chart; the bar countdown's text; the
   // labels the app draws itself
-  let refSpec = { sym: null, list: [], sig: "" }, refPLs = [], lastLine = null, countdown = null;
+  let refSpec = { sym: null, list: [], sig: "" }, refPLs = [], lastLine = null, lastOff = false, countdown = null;
   const axisPrim = createAxisPrimitive(() => axisSpec(), s => mainMask(s));
   const mainTicks = { ticks: null };      // readTicks: the main axis' tick prices
   // item 38 fix round 2: the main pane's series in the order they were made (the order they are painted in),
@@ -1959,7 +1959,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     mainSeries.attachPrimitive?.(bandPrim);                // item 19: the bands ride on the main series
     mainSeries.attachPrimitive?.(movePrim);                // item 24: the implied move's band too
     mainSeries.attachPrimitive?.(mainMirror);              // #41 fix round 1: the crosshair mirrored into the main pane
-    lastLine = null; markerR = null;                       // item 38: they belonged to the old series
+    lastLine = null; lastOff = false; markerR = null;      // item 38: they belonged to the old series
     deriveDrawn();
     syncLastColor();
     syncMarkerRadius();
@@ -2149,10 +2149,16 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
       chart (with the label: the last price is the REAL last close), and where the app names the label's
       colour (syncLastColor). Written only when it changes. */
   function syncLastLine(){
-    const ha = mainType === "ha", want = bars.length > 0 && (ha || lastColorShown !== "");
+    // local: scrolled back, the library's label is the last VISIBLE bar's close, not the price: the line is ours then, label and all
+    const ha = mainType === "ha", back = bars.length > 0 && labelIdx() < bars.length - 1, want = bars.length > 0 && (ha || back || lastColorShown !== "");
+    if(!ha && back !== lastOff){
+      lastOff = back;
+      mainSeries.applyOptions({ lastValueVisible: !back, priceLineVisible: !back && !lastColorShown });
+      if(lastLine) lastLine.pl.applyOptions({ axisLabelVisible: back });
+    }
     if(!want){ if(lastLine){ try{ mainSeries.removePriceLine(lastLine.pl); }catch(e){} lastLine = null; } return; }
     const price = bars[bars.length - 1].close, color = lastColor();
-    if(!lastLine) lastLine = { price, color, pl: mainSeries.createPriceLine({ price, color, lineWidth: 1, lineStyle: lib().LineStyle.Dashed, axisLabelVisible: ha, title: "" }) };
+    if(!lastLine) lastLine = { price, color, pl: mainSeries.createPriceLine({ price, color, lineWidth: 1, lineStyle: lib().LineStyle.Dashed, axisLabelVisible: ha || back, title: "" }) };
     else if(lastLine.price !== price || lastLine.color !== color){ lastLine.price = price; lastLine.color = color; lastLine.pl.applyOptions({ price, color }); }
   }
   /* --- item 24: the options' implied move --- */
@@ -2433,6 +2439,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     syncScalePrices();
   }
   /** Create the main chart on first use; true when it was created by this call. */
+  let heard = false;                       // (ensureMain's onClick: the library passed this click on)
   function ensureMain(){
     if(main || disposed) return false;
     themeShown = palette();
@@ -2441,10 +2448,32 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
     resizeOn = true;
     updateMark();                          // final audit A9: the Chartbook mark in its corner (the axis is its own)
     // item 41 part 2: a click is the main pane's only (a sub-pane's click was no chart's click before: its own chart had none)
-    const onClick = p => { if((p?.paneIndex ?? 0) === 0) handlers.click?.(p); };
+    const onClick = p => { heard = true; if((p?.paneIndex ?? 0) === 0) handlers.click?.(p); };
     const chart = main.chart;
     chart.subscribeClick(onClick);
     main.subs.push(() => chart.unsubscribeClick(onClick));
+    // Local: the library takes a second click within 500 ms for half of a double click and keeps it to itself, also when it
+    // is somewhere else (a trend line's second point, clicked quickly). Heard here from the page's own click, which comes after
+    const box = chart.chartElement?.();
+    if(box?.addEventListener){
+      let down = null, before = null;
+      const near = (a, b) => !!a && !!b && Math.abs(a.x - b.x) + Math.abs(a.y - b.y) < 5;
+      const onDown = e => { down = { x: e.clientX, y: e.clientY, at: e.timeStamp || 0, touch: e.pointerType === "touch" && e.isPrimary !== false }; heard = false; };
+      // (a finger: the library cancels the page's click of both taps, so the second is heard from its touchend; a long press is the crosshair's)
+      const onTouchEnd = e => { const t = e.changedTouches?.[0]; if(t && down?.touch && !e.touches?.length && (e.timeStamp || 0) - down.at < 240)
+        onPageClick({ clientX: t.clientX, clientY: t.clientY, pageX: t.pageX, pageY: t.pageY, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }); };
+      const onPageClick = e => {
+        const at = { x: e.clientX, y: e.clientY }, twice = near(at, before);
+        before = at;
+        if(heard || twice || !near(at, down) || disposed || !main) return;
+        const r = box.getBoundingClientRect(), x = at.x - r.left, y = at.y - r.top, ts = chart.timeScale(), size = chart.paneSize?.(0);
+        if(!(size?.width > 0) || x < 0 || y < 0 || x > size.width || y > size.height) return;
+        handlers.click?.({ point: { x, y }, time: ts.coordinateToTime(x) ?? undefined, logical: ts.coordinateToLogical(x) ?? undefined, paneIndex: 0, seriesData: new Map(),
+                           sourceEvent: { clientX: e.clientX, clientY: e.clientY, pageX: e.pageX, pageY: e.pageY, localX: x, localY: y, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, metaKey: e.metaKey } });
+      };
+      box.addEventListener("pointerdown", onDown, true); box.addEventListener("click", onPageClick); box.addEventListener("touchend", onTouchEnd);
+      main.subs.push(() => { box.removeEventListener("pointerdown", onDown, true); box.removeEventListener("click", onPageClick); box.removeEventListener("touchend", onTouchEnd); });
+    }
     addMainSeries(effType());              // item 20: a ratio's candles are a line
     addVolume();
     applyScaleMode();
@@ -4530,7 +4559,7 @@ export function createChartView({ hosts, model, handlers = {}, lwc = null, raf =
       for(const c of cmps) c.series = null;              // item 20: removed with the chart
       cmps = []; rsBench = null; rsData = null; rsBase = -1;
       future = null; marks = { groups: [], k: 1, sig: null, series: null, byIndex: new Map(), byId: new Map(), list: [] }; markDue = false;
-      lastLine = null; nudge = null; refPLs = []; drawn = []; countdown = null;                 // item 38
+      lastLine = null; lastOff = false; nudge = null; refPLs = []; drawn = []; countdown = null;                 // item 38
       mainSeries = volSeries = null; overlays = {}; overlayOrder = []; indCache = {}; trackers = {}; bars = []; raw = [];
       canvasOrder = []; canvasInsts = {};                                               // item 36 part 2
       trShown = trAdjusted = false;

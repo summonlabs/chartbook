@@ -104,7 +104,7 @@ const SESSION_TEXT = {
     answer). Pure; every value goes into the page as text. */
 export function healthRows(h){
   if(!h || h.ok !== true) return [["Server", "Not answering: ChartBook's local server isn't running. Open ChartBook from its desktop shortcut to start it.", true]];
-  const rows = [["Server", `Running${h.version ? ` · version ${h.version}` : ""}${h.edition === "guest" ? " · guest edition" : ""}`]];
+  const rows = [["Server", `Running${h.version ? ` · version ${h.version}` : ""}`]];
   const st = h.crumbState;
   if(st === "crumbless"){
     const why = h.crumbReason ? ` (${h.crumbReason})` : "";

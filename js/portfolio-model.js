@@ -25,8 +25,8 @@
    - Within one day: splits first (the ex-date's open), then deposits, buys, sells, dividends,
      withdrawals, each in the order entered.
    - Currencies: a transaction's price and fees are in its symbol's own. Totals are in one currency
-     (portfolioView's `baseCurrency`): what is in another is converted at today's rate, the cost
-     too, or left out while its rate is not known; never added 1:1.
+     (portfolioView's `baseCurrency`): what is in another is converted, a value at today's rate and what
+     was paid or received at its own day's, or left out while its rate is not known; never added 1:1.
    - The day change of a position is shares × the day change of one share (the v7 quote's change,
      or the price less the price over 1 + its percent); the portfolio's is their sum.
    - Yahoo's daily closes are split-adjusted (checked 2026-11-22: AAPL closed 124.81 on 2020-08-28 in
@@ -337,12 +337,24 @@ export function dayChangeOf(fig){
   if(!fin(fig.chg) || fig.chg <= -100) return null;
   return fig.price - fig.price / (1 + fig.chg / 100);
 }
-/** `txs` in one currency: `rateOf(SYM)` -> what one unit of the symbol's own currency is worth in it (1: the same one),
-    null while not known: the symbol's transactions are left out. Each other one's price and fees times that. */
+/** The rate at the end of `day` from a currency pair's daily bars (Yahoo's), at most 10 days old, or null. Yahoo's row of a
+    day has its opening as the close too (EURUSD=X, 2024-04-02: 1.0737 both; 2026-12-28: 1.0698, its hours end at 1.0675),
+    so a day ends where the next one opens (1.0769; 1.0673); the newest row's close stands for itself. */
+export function rateOnDay(bars, day){
+  let lo = 0, hi = (bars?.length || 0) - 1, i = -1;
+  while(lo <= hi){ const m = (lo + hi) >> 1; if(bars[m].time <= day){ i = m; lo = m + 1; } else hi = m - 1; }
+  while(i >= 0 && !(bars[i].close > 0)) i--;
+  if(i < 0 || dayNum(day) - dayNum(bars[i].time) > 10) return null;
+  const next = bars[i + 1];
+  return next?.open > 0 && dayNum(next.time) - dayNum(bars[i].time) <= 10 ? next.open : bars[i].close;
+}
+/** `txs` in one currency: `rateOf(SYM, day)` -> what one unit of the symbol's own currency was worth in it on the
+    transaction's day (1: the same one), null while not known: the symbol's transactions are left out. Each other one's
+    price and fees times that. */
 export function convertTxs(txs, rateOf){
   const out = [];
   for(const t of Array.isArray(txs) ? txs : []){
-    const r = t && SYMBOL_TYPES.has(t.type) ? rateOf(K(t.symbol)) : 1;
+    const r = t && SYMBOL_TYPES.has(t.type) ? rateOf(K(t.symbol), t.date) : 1;
     if(r === 1) out.push(t);
     else if(fin(r) && r > 0) out.push({ ...t, price: (num(t.price) ?? 0) * r, fees: (num(t.fees) ?? 0) * r });
   }
@@ -355,24 +367,27 @@ export function convertTxs(txs, rateOf){
     unrealizedPct, cost, realizedYTD, realizedYTDst, realizedYTDlt, realizedAll, dividendsYTD,
     unpriced (count without a price), unconverted (count without a rate), positions (count)}. `year` the current year ("2026").
     A figure whose currency is not `baseCurrency` (none given: it is) is converted with `fxOf(currency)`, what one unit is worth in
-    `baseCurrency`: the price, the day change and the cost, at the same rate `fx`. Without a rate the row is `unconverted`: it has
+    `baseCurrency`: the price, the day change and the cost, at the same rate `fx`. `dollars`: the same transactions' book in
+    `baseCurrency`, each at its own day's rate (convertTxs); the cost, gains, dividends and cash are then its. `ownAvgCost` is
+    always in the symbol's own currency. Without a rate the row is `unconverted`: it has
     no last, value or P/L, its cost stays in its own currency (`currency`), and no total has any of it. book.cash is taken as it is
     (convertTxs before buildBook, for a book with trades in several currencies). */
-export function portfolioView(book, figOf, { year = null, baseCurrency = "USD", fxOf = null } = {}){
+export function portfolioView(book, figOf, { year = null, baseCurrency = "USD", fxOf = null, dollars = null } = {}){
+  const inBase = new Map((dollars?.positions || []).map(p => [p.sym, p]));
   const curOf = sym => (figOf ? figOf(sym)?.currency : null) || baseCurrency;
   const rateOf = cur => { if(cur === baseCurrency) return 1; const r = fxOf ? fxOf(cur) : null; return fin(r) && r > 0 ? r : null; };
   const rows = book.positions.map(p => {
     const fig = figOf ? figOf(p.sym) : null;
-    const currency = fig?.currency || baseCurrency, fx = rateOf(currency), k = fx ?? 1;
-    const last = fx != null && fig && fin(fig.price) ? fig.price * k : null, cost = p.cost * k;
+    const currency = fig?.currency || baseCurrency, fx = rateOf(currency), k = fx ?? 1, paid = fx != null ? inBase.get(p.sym) : null;
+    const last = fx != null && fig && fin(fig.price) ? fig.price * k : null, cost = paid ? paid.cost : p.cost * k;
     const value = last != null ? p.shares * last : null;
     const own = last != null ? dayChangeOf(fig) : null, dc = own != null ? own * k : null;
     const dayPL = dc != null ? p.shares * dc : null;
     const prev = value != null && dayPL != null ? value - dayPL : null;
     const totalPL = value != null ? value - cost : null;
-    return { sym: p.sym, shares: p.shares, avgCost: p.avgCost * k, cost, last, value, dayChange: dc, dayPL,
+    return { sym: p.sym, shares: p.shares, avgCost: paid ? paid.avgCost : p.avgCost * k, ownAvgCost: p.avgCost, cost, last, value, dayChange: dc, dayPL,
              dayPct: prev ? dayPL / prev * 100 : null, totalPL, totalPct: totalPL != null && cost > 0 ? totalPL / cost * 100 : null,
-             weight: null, lots: p.lots, priced: last != null, name: fig?.name || "", firstDate: p.firstDate, realized: p.realized * k,
+             weight: null, lots: p.lots, priced: last != null, name: fig?.name || "", firstDate: p.firstDate, realized: paid ? paid.realized : p.realized * k,
              currency, fx, unconverted: fx == null };
   });
   let invested = 0, dayPL = 0, unrealized = 0, costPriced = 0, unpriced = 0, unconverted = 0, dayKnown = 0, prevValue = 0;
@@ -383,19 +398,19 @@ export function portfolioView(book, figOf, { year = null, baseCurrency = "USD", 
     if(r.dayPL != null){ dayPL += r.dayPL; dayKnown++; prevValue += r.value - r.dayPL; }
     else prevValue += r.value;
   }
-  const cash = book.cash, total = invested + cash;
+  const paidBook = dollars || book, cash = paidBook.cash, total = invested + cash;
   const base = invested + Math.max(0, cash);
   for(const r of rows) r.weight = r.value != null && base > 0 ? r.value / base * 100 : null;
   const prev = prevValue + cash;
   let ytd = 0, st = 0, lt = 0, all = 0;
-  const rates = new Map(), symRate = s => { if(!rates.has(s)) rates.set(s, rateOf(curOf(s)) ?? 0); return rates.get(s); };      // 0: left out
-  for(const g of book.realized){
+  const rates = new Map(), symRate = s => { if(dollars) return 1; if(!rates.has(s)) rates.set(s, rateOf(curOf(s)) ?? 0); return rates.get(s); };      // 0: left out
+  for(const g of paidBook.realized){
     const k = symRate(g.sym);
     all += g.gain * k;
     if(year && g.date.slice(0, 4) === String(year)){ ytd += g.gain * k; st += g.st * k; lt += g.lt * k; }
   }
   let divYtd = 0;
-  for(const d of book.dividends) if(year && d.date.slice(0, 4) === String(year)) divYtd += d.amount * symRate(d.sym);
+  for(const d of paidBook.dividends) if(year && d.date.slice(0, 4) === String(year)) divYtd += d.amount * symRate(d.sym);
   return { rows, summary: { value: total, invested, cash, dayPL: dayKnown ? dayPL : null, dayPct: dayKnown && prev > 0 ? dayPL / prev * 100 : null,
            unrealized: unpriced + unconverted < rows.length ? unrealized : null, unrealizedPct: costPriced > 0 ? unrealized / costPriced * 100 : null,
            cost: rows.reduce((s, r) => s + (r.unconverted ? 0 : r.cost), 0), realizedYTD: ytd, realizedYTDst: st, realizedYTDlt: lt,
@@ -721,21 +736,22 @@ export function avgCostLine(pos, last, fmt = v => String(v)){
   const pct = fin(last) && pos.avgCost > 0 ? (last - pos.avgCost) / pos.avgCost * 100 : null;
   return { price: pos.avgCost, title: `Avg cost ${fmt(pos.avgCost)}` + (pct != null ? ` · ${signedPct(pct)}` : "") };
 }
-/** A money amount: "$1,234.56", "-$12.00", "+$3.10" with `sign`. `fmt` groups the digits. */
-export function money(v, { sign = false, fmt = (x, d) => x.toFixed(d), digits = 2 } = {}){
+/** A money amount: "$1,234.56", "-$12.00", "+$3.10" with `sign`; of another `currency` "-8,500 EUR". `fmt` groups the digits. */
+export function money(v, { sign = false, fmt = (x, d) => x.toFixed(d), digits = 2, currency = null } = {}){
   if(!fin(v)) return "—";
   const a = Math.abs(v), r = fmt(a, digits);
   const zero = Number(a.toFixed(digits)) === 0;
-  return (v < 0 && !zero ? "-" : sign && v > 0 && !zero ? "+" : "") + "$" + r;
+  const s = v < 0 && !zero ? "-" : sign && v > 0 && !zero ? "+" : "";
+  return currency && currency !== "USD" ? `${s}${r.replace(/\.00$/, "")} ${currency}` : `${s}$${r}`;
 }
 /** The legend's line for a held symbol: {lead: "Position 13 sh · avg 96.97 ·", pl: "P/L +$169.40
     (+13.4%)", cls: "up" | "down" | "", text: the whole line}, or null. */
-export function positionReadout(pos, last, { fmt = (x, d) => x.toFixed(d), prec = 2 } = {}){
+export function positionReadout(pos, last, { fmt = (x, d) => x.toFixed(d), prec = 2, currency = null } = {}){
   if(!pos || !(pos.shares > 0)) return null;
   const lead = `Position ${trimNum(pos.shares, 4)} sh · avg ${fmt(pos.avgCost, prec)}`;
   if(!fin(last)) return { lead, pl: "", cls: "", text: lead };
   const v = pos.shares * last - pos.cost, pct = pos.cost > 0 ? v / pos.cost * 100 : null;
-  const pl = `P/L ${money(v, { sign: true, fmt })} (${signedPct(pct)})`;
+  const pl = `P/L ${money(v, { sign: true, fmt, currency })} (${signedPct(pct)})`;
   const r = Number(Math.abs(v).toFixed(2));
   return { lead: lead + " ·", pl, cls: r === 0 ? "" : v > 0 ? "up" : "down", text: `${lead} · ${pl}` };
 }

@@ -4,7 +4,7 @@
    - Bottom drawer mode with freely resizable options table grip (220px..1600px, dblclick resets)
    - Dedicated In-App Fullscreen Studio mode (#optlabFs, Alt+Shift+O) with pinned header/rail/scenario
      bar, live ticker search overlay, Split-view draggable vertical divider, and full-height canvas
-   - Unified Build / Optimizer / Flow / Saved views with live chart sync (optlabTick) */
+   - Unified Builder / Optimizer / Flow / Saved views with live chart sync (optlabTick) */
 import { $, toast } from "./dom.js";
 import { state } from "./state.js";
 import { topModal } from "./modal.js";
@@ -42,6 +42,7 @@ import {
   overnightChain,
   nextUsOpen,
   horizonOf,
+  sharesOpen,
   syntheticChain,
   buildTemplate,
   contractAt,
@@ -64,7 +65,7 @@ import {
   exportMatrixCsv,
   expiryClose,
 } from "./optlab-model.js";
-import { priceHistory } from "./optlab-prices.js";
+import { priceHistory, closeOfDay } from "./optlab-prices.js";
 import { SENTIMENTS, defaultSentimentTarget, formatOptMovePct, recommendStrategies } from "./optlab-optimizer.js";
 import { renderPayoffChart, renderMiniPayoffSvg, renderRecCardChart } from "./optlab-chart.js";
 import { renderHeatmap } from "./optlab-heatmap.js";
@@ -105,12 +106,14 @@ const onNumber = (inp, ok, take) => {
 let started = false;
 let sideTab = null, sideEl = null, sideGroup = "bullish";
 let drawerApi = null, fsEl = null, viewCtx = null; // viewCtx: active mounted drawer or fullscreen DOM
-const PAGES = [["build", "Build"], ["optimizer", "Optimizer"], ["flow", "Flow"], ["saved", "Saved"]];
+const PAGES = [["build", "Builder"], ["optimizer", "Optimizer"], ["flow", "Flow"], ["saved", "Saved"]];
 const isPage = p => PAGES.some(x => x[0] === p);
 let page = "build";
 let prefs = cleanOptLabPrefs(null);
 let labSym = null, seenChartSym = null, lastLiveSpot = null, tickThrottle = 0;
 let strategy = null;
+const drafts = new Map();              // symbol -> the strategy left there when the lab went to another symbol, for the session
+let fillPref = "mid", commPref = 0;    // what the user set under More: every new strategy starts with it
 let preview = null;                    // a copy of the strategy with a strike where it is being dragged to
 let activeExpiry = null;
 let simIv = SYNTH_IV;
@@ -193,7 +196,10 @@ function repriceForMode(){
   for(const l of strategy.legs){
     const paid = strategy.held || l.typed ? l.price : null;
     if(l.kind === "stock"){ if(paid == null && labSpot(labSym) != null) l.price = +labSpot(labSym).toFixed(priceDecimals(labSpot(labSym))); }
-    else if(repriceLegFromChain(l) && paid != null) l.price = paid;
+    else {
+      const typed = l.typed;
+      if(repriceLegFromChain(l) && paid != null){ l.price = paid; if(typed) l.typed = true; }      // (it stays typed: the next switch keeps it too)
+    }
   }
 }
 function setOvernight(on){
@@ -478,6 +484,10 @@ function strategyOp({ edits = true } = {}){
 function setLabSymbol(sym){
   const next = K(sym);
   if(labSym === next) return false;
+  if(strategy && strategy.symbol === labSym){
+    if(nightOn(labSym)){ overnight = false; repriceForMode(); }        // (kept at the prices of the last close)
+    if(strategy.legs.length) drafts.set(labSym, strategy); else drafts.delete(labSym);
+  }
   labSym = next;
   activeExpiry = null; preview = null;
   rangePct = null; ivShift = 0; dateFrac = 0; overnight = false;
@@ -488,13 +498,18 @@ function setLabSymbol(sym){
 }
 function syncSymbol(sym, { forceBuild = false } = {}){
   const next = K(sym || chartSymbol());
-  if(setLabSymbol(next) && (forceBuild || strategy?.symbol !== next)) strategy = null;
+  if(setLabSymbol(next) && (forceBuild || strategy?.symbol !== next)){
+    strategy = drafts.get(next) || null;                     // (what the user left here; nothing of the lab's own)
+    const exps = strategy ? liveExpiries(strategy) : [];
+    activeExpiry = exps[0] ?? null;
+    for(const e of exps) ensureChain(next, e);
+  }
   loadChain(next);
 }
+const liveExpiries = st => [...new Set(st.legs.filter(l => l.expiry && !expiredLeg(st, l)).map(l => l.expiry))].sort((a, b) => a - b);
 /** Work on `st` (a saved strategy, a Flow contract): its symbol, its first live expiration, at Now. */
 function openStrategy(st){
-  const off = symExpiries.get(st.symbol)?.off ?? NY_OFF, now = Date.now();
-  const exps = [...new Set(st.legs.filter(l => l.expiry && !expired(l.expiry, off, now)).map(l => l.expiry))];
+  const exps = liveExpiries(st);
   setLabSymbol(st.symbol);
   opSeq++; preview = null;
   strategy = st; strategy.held = true;
@@ -509,7 +524,7 @@ function ensureStrategy(sym){
   if(strategy && strategy.symbol === sym) return;
   const ch = getActiveChain(sym);
   if(!ch) return;
-  strategy = { id: newStrategyId(), symbol: sym, name: "Custom Strategy", templateId: "custom", legs: [], fillMode: "mid", commission: 0, rate: rateNow, divYield: ch.divYield ?? 0, showOnChart: false };
+  strategy = { id: newStrategyId(), symbol: sym, name: "Custom Strategy", templateId: "custom", legs: [], fillMode: fillPref, commission: commPref, rate: rateNow, divYield: ch.divYield ?? 0, showOnChart: false };
 }
 /** Replace the strategy by a template's at the selected expiration, at once or when the chains it needs are here. */
 function applyTemplate(templateId){
@@ -531,11 +546,11 @@ function applyTemplate(templateId){
       askChain(sym, missing).then(() => { if(live()) step(); });
       return;
     }
-    const built = buildTemplate(templateId, getChainsMap(sym), { primaryExpiry: near, farExpiry: farExp, fillMode: strategy?.fillMode || "mid", spot: labSpot(sym), rate: rateNow });
+    const built = buildTemplate(templateId, getChainsMap(sym), { primaryExpiry: near, farExpiry: farExp, fillMode: fillPref, spot: labSpot(sym), rate: rateNow });
     if(!built) return say(tpl.multiExpiry && farExp == null
       ? `${tpl.name} needs an expiration after ${fmtDay(near)}, the last one listed. Choose an earlier one.`
       : `The strikes listed for ${fmtDay(near)} do not fit a ${tpl.name}.`);
-    strategy = { ...built, showOnChart: strategy?.showOnChart ?? false, commission: strategy?.commission ?? 0 };
+    strategy = { ...built, showOnChart: strategy?.showOnChart ?? false, commission: commPref };
     preview = null;
     rangePct = null;
     payoffChanged();
@@ -549,15 +564,57 @@ function labNow(strat){
   for(const l of strat.legs) ref = Math.max(ref, chainFor(strat.symbol, l.expiry)?.refTs || 0);
   return ref || Math.floor(Date.now() / 1000);
 }
+/** What the first column and the start of the date slider are called: in the Overnight preview it is the stock's next open. */
+const nowLabel = sym => nightOn(sym) && night.open > Date.now() / 1000 ? `Open ${fmtDay(night.open)}` : "Now";
 function evalTsNow(sum, nowTs){
   if(!sum?.horizonTs || sum.horizonTs <= nowTs || dateFrac <= 0) return nowTs;
   return Math.round(nowTs + (sum.horizonTs - nowTs) * Math.min(1, dateFrac));
 }
+/* Legs as they stand today. A saved trade, or one left open while prices moved, keeps what was paid; its volatility is the
+   contract's own now, so that Now is what closing it is worth. A leg that has expired is settled at the stock's close of
+   its day. */
+const settles = new Map();             // "stock|expiration" -> {price, failed}
+const expiredLeg = (st, l) => l.kind !== "stock" && l.expiry > 0 && expired(l.expiry, symExpiries.get(st.symbol)?.off ?? NY_OFF, Date.now());
+const stockOf = sym => symExpiries.get(sym)?.optionSymbol || baseEquitySymbol(sym) || sym;
+/** The stock's close on the day of `exp`: asked for once, null until it is here. */
+function settleAt(sym, exp, { force = false } = {}){
+  const stock = stockOf(sym), key = `${stock}|${exp}`, had = settles.get(key);
+  if(had && !(force && had.failed)) return had.price;
+  const entry = { price: null, failed: false };
+  settles.set(key, entry);
+  const days = (Date.now() / 1000 - exp) / DAY, range = days < 25 ? "1mo" : days < 350 ? "1y" : days < 1800 ? "5y" : "max";
+  fetchChart({ symbol: stock, interval: "1d", range }, { channel: `optlab-settle:${key}` }).then(res => { entry.price = closeOfDay(res?.data, exp); }).catch(() => {})
+    .then(() => { entry.failed = entry.price == null; levelsChanged(); paintAllSoon(); });
+  return null;
+}
+/** Bring `st`'s legs up to now. False while the close an expired leg is settled at is not known. */
+function refreshLegs(st){
+  let known = true;
+  for(const l of st?.legs || []){
+    if(l.kind === "stock") continue;
+    if(expiredLeg(st, l)){
+      const at = settleAt(st.symbol, l.expiry);
+      if(at != null) l.settled = at; else { delete l.settled; if(l.enabled !== false) known = false; }
+      continue;
+    }
+    delete l.settled;
+    const ch = chainFor(st.symbol, l.expiry), c = contractAt(ch, l.strike, l.kind);
+    if(!(c?.iv > 0)) continue;
+    const r = st.rate ?? DEFAULT_RATE, q = st.divYield || 0;
+    // the chain's volatility was solved at its own rate and dividend: under others another one gives the same price
+    l.iv = Math.abs(r - (ch.rate ?? r)) < 1e-9 && Math.abs(q - (ch.divYield ?? 0)) < 1e-9 ? c.iv
+      : impliedVol(c.price, ch.spot, l.strike, Math.max(0, expiryClose(l.expiry, ch.off) - ch.refTs) / (365 * DAY), r, q, l.kind) ?? c.iv;
+  }
+  return known;
+}
+/** Every option that counts has expired, and no share is left open. */
+const tradeOver = st => { const on = (st?.legs || []).filter(l => l.enabled !== false); const opt = on.filter(l => l.kind !== "stock"); return opt.length > 0 && opt.every(l => expiredLeg(st, l)) && !sharesOpen(on); };
+const lastExpiry = st => Math.max(...st.legs.filter(l => l.enabled !== false && l.expiry).map(l => l.expiry));
 /** What the figures, the heatmap and the chart show: the strike being dragged, else the strategy. */
 const shown = () => preview || strategy;
-/** Null without legs, and while no price of the symbol is known. */
+/** Null without legs, and while no price of the symbol, or no close for an expired leg, is known. */
 function currentSummary(strat = shown()){
-  if(!strat?.legs.length) return null;
+  if(!strat?.legs.length || !refreshLegs(strat)) return null;
   const spot = labSpot(strat.symbol);
   if(spot == null) return null;
   const off = symExpiries.get(strat.symbol)?.off ?? NY_OFF, nowTs = labNow(strat);
@@ -692,11 +749,13 @@ function statusMeta(sym){
 export function optlabChartLevels(sym){
   const k = K(sym);
   // breakevens do not depend on the price: before one is known, a strike sets the scale they are looked for at
-  const levels = (st, shift) => strategyChartLevels(st, strategySummary(st, {
+  const levels = (st, shift) => !refreshLegs(st) || tradeOver(st) ? [] : strategyChartLevels(st, strategySummary(st, {
     spot: labSpot(k) ?? st.legs.find(l => l.strike)?.strike ?? st.legs[0]?.price, nowTs: labNow(st), off: symExpiries.get(k)?.off ?? NY_OFF, ivShift: shift }));
   if(strategy && strategy.showOnChart && K(strategy.symbol) === k && strategy.legs.length) return levels(strategy, ivShift);
+  const draft = K(strategy?.symbol) === k ? null : drafts.get(k);
+  if(draft?.showOnChart) return levels(draft, 0);
   // the strategy worked on speaks for its own saved copy: switched off there, it is off
-  const pinned = savedList().find(s => s.symbol === k && s.showOnChart && s.id !== strategy?.id);
+  const pinned = savedList().find(s => s.symbol === k && s.showOnChart && s.id !== strategy?.id && s.id !== draft?.id);
   return pinned ? levels(pinned, 0) : [];
 }
 
@@ -736,7 +795,7 @@ export function optlabTick(){
     if(s == null) return;
     if(onStock(cSym) && notItsStock(cSym, symExpiries.get(cSym).spot)){      // (the chart's price came after the chain)
       for(const k of [...chainCache.keys()]) if(k.startsWith(cSym + "|")) chainCache.delete(k);
-      symExpiries.delete(cSym); strategy = null; activeExpiry = null;
+      symExpiries.delete(cSym); drafts.delete(cSym); strategy = null; activeExpiry = null;
       useSynthetic(cSym);
       return;
     }
@@ -921,7 +980,7 @@ function paintSidebar(){
       };
       kpi.append(
         cell(sum.netCost >= 0 ? "Net debit" : "Net credit", fmtMoneyAbs(Math.abs(sum.netCost), 0)),
-        cell("Chance", sum.pop != null ? fmtPct(sum.pop, { digits: 0 }) : DASH),
+        tradeOver(strategy) ? cell("Expired", fmtDay(lastExpiry(strategy))) : cell("Chance", sum.pop != null ? fmtPct(sum.pop, { digits: 0 }) : DASH),
         cell("Max profit", fmtMoneyAbs(sum.maxProfit, 0), sum.maxProfit > 0 ? "up" : ""),
         cell("Max loss", fmtMoneyAbs(sum.maxLoss, 0), sum.maxLoss < 0 ? "down" : "")
       );
@@ -1053,7 +1112,7 @@ function doExportCsv(){
   if(!strategy?.legs?.length) return;
   const cur = currentSummary(strategy);
   if(!cur) return;
-  const mat = buildMatrix(strategy, { spot: cur.spot, nowTs: cur.nowTs, rangePct, ivShift, off: cur.off, mode: prefs.mode, rowCount: prefs.rowCount, summary: cur.sum });
+  const mat = buildMatrix(strategy, { spot: cur.spot, nowTs: cur.nowTs, rangePct, ivShift, off: cur.off, mode: prefs.mode, rowCount: prefs.rowCount, summary: cur.sum, nowLabel: nowLabel(strategy.symbol) });
   const csv = exportMatrixCsv(mat, strategy);
   downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `optlab-${strategy.symbol}-${strategy.templateId}.csv`);
   toast("Exported P&L matrix CSV", 2400, { id: "optlab-csv" });
@@ -1142,6 +1201,7 @@ function selectExpiry(exp){
 function paintBuildPage(prec){
   ensureChain(labSym, activeExpiry);
   ensureStrategy(labSym);
+  refreshLegs(strategy);
   preview = null;                                            // (the chip being dragged goes with the old rail)
   const se = symExpiries.get(labSym);
   const spot = labSpot(labSym);
@@ -1194,6 +1254,7 @@ function paintBuildPage(prec){
   // 2. OptionStrat Month-Grouped Expiration Bar & Minimal Strike Ruler (with floating Leg Inspector popover)
   const railHost = el("div", "olab-rail-host");
   viewCtx.railHost = railHost;
+  viewCtx.main.append(railHost);                             // (in the page first: the ruler is scrolled to its place as it is made)
   renderStrikeRail(railHost, {
     chain: ch,
     expiries: se?.expiries || (activeExpiry == null ? [] : [activeExpiry]),
@@ -1233,7 +1294,6 @@ function paintBuildPage(prec){
     onShiftAll: step => moveLegs(shiftBy(step)),
     onPickContract: (kind, side, strike, exp) => addContract(kind, side, strike, exp),
   });
-  viewCtx.main.append(railHost);
   if(!ch) viewCtx.main.append(chainNotice(labSym, activeExpiry));
 
   // 3. 5 Centered Summary Stats (OptionStrat-faithful, UNLOCKED Chance of Profit)
@@ -1413,8 +1473,8 @@ function buildLegsTable(se, prec){
       expTd.textContent = "—"; kTd.textContent = "—"; ivTd.textContent = "—";
     } else {
       const eSel = el("select", "scr-field olab-exp-sel");
-      for(const e of exps){
-        const o = el("option", null, `${fmtDay(e)} (${dteLabel(e, se?.off)})`); o.value = String(e); eSel.append(o);
+      for(const e of exps.includes(l.expiry) ? exps : [l.expiry, ...exps]){
+        const o = el("option", null, `${fmtDay(e)} (${expiredLeg(strategy, l) && e === l.expiry ? "expired" : dteLabel(e, se?.off)})`); o.value = String(e); eSel.append(o);
       }
       eSel.value = String(l.expiry);
       eSel.addEventListener("change", () => { const e = +eSel.value; if(e !== l.expiry) relistLeg(l, { expiry: e }); });
@@ -1453,7 +1513,7 @@ function buildLegsTable(se, prec){
       if(c){
         for(const [lbl, val] of [["B", c.bid], ["M", c.mid ?? c.price], ["A", c.ask]]){
           if(val == null) continue;
-          pxWrap.append(btn("olab-qb", lbl, () => { l.price = entryPx(val); payoffChanged(); }, `${lbl}: ${fmtPrice(val, prec)}`));
+          pxWrap.append(btn("olab-qb", lbl, () => { l.price = entryPx(val); if(lbl === "M") delete l.typed; else l.typed = true; payoffChanged(); }, `${lbl}: ${fmtPrice(val, prec)}`));
         }
       }
     }
@@ -1498,8 +1558,15 @@ function paintKpis(){
     box.append(el("span", "olab-stat5-l", lbl), el("strong", "num " + cls, val));
     return box;
   };
-  const beText = formatBreakevenText(strat, sum, spot, prec, { off, ivShift });
   const row = el("div", "olab-stats5");
+  if(tradeOver(strat)){                                      // nothing of it is open: what it made, no chances
+    const exp = lastExpiry(strat), at = settleAt(strat.symbol, exp);
+    row.append(k("EXPIRED", fmtDay(exp)), k(`${stockOf(strat.symbol)} THAT DAY`, fmtPrice(at, pricePrec(at))), k(sum.netCost >= 0 ? "NET DEBIT" : "NET CREDIT", fmtMoneyAbs(Math.abs(sum.netCost), 0)),
+      k("RESULT", fmtSignedMoney(sum.now.pnl, 0), sum.now.pnl > 0 ? "up" : sum.now.pnl < 0 ? "down" : ""));
+    viewCtx.kpiHost.append(row);
+    return;
+  }
+  const beText = formatBreakevenText(strat, sum, spot, prec, { off, ivShift });
   row.append(
     k(sum.netCost >= 0 ? "NET DEBIT" : "NET CREDIT", fmtMoneyAbs(Math.abs(sum.netCost), 0)),
     k("MAX LOSS", fmtMoneyAbs(sum.maxLoss, 0), sum.maxLoss < 0 ? "down" : ""),
@@ -1582,14 +1649,14 @@ function paintSliders(){
   // Show DATE slider when Graph or Split is visible
   if(prefs.view !== "table"){
     const dtWrap = el("label", "olab-sl");
-    const dateLbl = dateFrac >= 0.999 ? "DATE: Expiration" : dateFrac <= 0.001 ? `DATE: Now (${dteLeft.toFixed(0)}d)` : `DATE: ${fmtDay(evTs)} (${dteLeft.toFixed(1)}d)`;
+    const dateLbl = dateFrac >= 0.999 ? "DATE: Expiration" : dateFrac <= 0.001 ? `DATE: ${nowLabel(labSym)} (${dteLeft.toFixed(0)}d)` : `DATE: ${fmtDay(evTs)} (${dteLeft.toFixed(1)}d)`;
     const dtTxt = el("span", "olab-sl-cap num", dateLbl);
     const dtIn = el("input"); dtIn.type = "range"; dtIn.min = "0"; dtIn.max = "1000"; dtIn.step = "1"; dtIn.value = String(Math.round(dateFrac * 1000));
     dtIn.addEventListener("input", () => {
       dateFrac = Number(dtIn.value) / 1000;
       const c2 = currentSummary();
       const dl = c2?.sum?.horizonTs ? Math.max(0, (c2.sum.horizonTs - c2.evalTs) / 86400) : 0;
-      dtTxt.textContent = dateFrac >= 0.999 ? "DATE: Expiration" : dateFrac <= 0.001 ? `DATE: Now (${dl.toFixed(0)}d)` : `DATE: ${fmtDay(c2.evalTs)} (${dl.toFixed(1)}d)`;
+      dtTxt.textContent = dateFrac >= 0.999 ? "DATE: Expiration" : dateFrac <= 0.001 ? `DATE: ${nowLabel(labSym)} (${dl.toFixed(0)}d)` : `DATE: ${fmtDay(c2.evalTs)} (${dl.toFixed(1)}d)`;
       paintKpis();
       paintVisSoon();
     });
@@ -1612,7 +1679,7 @@ function paintSliders(){
     const fillSeg = el("div", "olab-seg");
     for(const [id, lbl] of [["mid", "Mid"], ["natural", "Natural"], ["last", "Last"]]){
       const fb = btn("olab-seg-b", lbl, () => {
-        strategy.fillMode = id;
+        strategy.fillMode = fillPref = id;
         for(const l of strategy.legs) repriceLegFromChain(l);
         payoffChanged();
       });
@@ -1646,7 +1713,7 @@ function paintSliders(){
     asRow.append(
       numField("Rate", +(strategy.rate * 100).toFixed(2), 0.1, 0, 20, v => { strategy.rate = v / 100; strategy.rateManual = true; payoffChanged(); }, "%"),
       numField("Div", +(strategy.divYield * 100).toFixed(2), 0.1, 0, 20, v => { strategy.divYield = v / 100; payoffChanged(); }, "%"),
-      numField("Comm/ct", strategy.commission, 0.05, 0, 25, v => { strategy.commission = v; payoffChanged(); }, "$")
+      numField("Comm/ct", strategy.commission, 0.05, 0, 25, v => { strategy.commission = commPref = v; payoffChanged(); }, "$")
     );
     if(se?.synthetic){
       asRow.append(numField("Sim IV", Math.round(simIv * 100), 1, 5, 300, v => { simIv = v / 100; refreshSyntheticChains(labSym); for(const l of strategy.legs) repriceLegFromChain(l); payoffChanged(); }, "%"));
@@ -1707,6 +1774,15 @@ function paintVisuals(){
   cleanupChartRO();
   host.textContent = "";
   const cur = currentSummary();
+  const waits = strategy.legs.filter(l => l.enabled !== false && expiredLeg(strategy, l) && l.settled == null);
+  if(waits.length || tradeOver(strategy)){
+    const sym = stockOf(strategy.symbol), exp = waits[0]?.expiry ?? lastExpiry(strategy), box = el("div", "olab-empty olab-chain-note");
+    if(!waits.length) box.textContent = `This trade expired on ${fmtDay(exp)}.`;
+    else if(!settles.get(`${sym}|${exp}`)?.failed) box.textContent = `Loading the close of ${sym} on ${fmtDay(exp)}…`;
+    else box.append(el("p", null, `The close of ${sym} on ${fmtDay(exp)} did not load.`), btn("olab-btn", "Retry", () => { for(const l of waits) settleAt(strategy.symbol, l.expiry, { force: true }); paintAllSoon(); }));
+    host.append(box);
+    return;
+  }
   if(!cur){
     host.append(el("div", "olab-empty", strategy.legs.length ? `No price of ${strategy.symbol} is known yet, so its profit and loss cannot be worked out.`
       : "No active positions. Click Add + or pick a strategy template above."));
@@ -1717,7 +1793,7 @@ function paintVisuals(){
 
   if(prefs.view === "table" || prefs.view === "split"){
     const tHost = el("div", "olab-vis-pane");
-    const mat = buildMatrix(strat, { spot, nowTs, rangePct, ivShift, off, mode: prefs.mode, rowCount: prefs.rowCount, summary: sum });
+    const mat = buildMatrix(strat, { spot, nowTs, rangePct, ivShift, off, mode: prefs.mode, rowCount: prefs.rowCount, summary: sum, nowLabel: nowLabel(strat.symbol) });
     let selCol = 0, bestD = Infinity;
     for(let i = 0; i < mat.dates.length; i++){
       const d = Math.abs(mat.dates[i].ts - evalTs);
@@ -1964,7 +2040,7 @@ function paintOptimizerPage(spot, prec){
         resHost.append(el("div", "olab-empty", "No strategy fits a budget of $0. Raise the budget, or clear it for no limit."));
         return;
       }
-      const move = Math.max(spot * 0.01, isDir ? optState.expectedMove : Math.abs(optState.targetPrice - spot));
+      const move = optState.expectedMove;
       const targetLo = isDir ? Math.max(Math.min(0.01, spot * 0.01), spot - move) : null;
       const targetHi = isDir ? spot + move : null;
       optState.results = recommendStrategies(map, {
@@ -1981,6 +2057,7 @@ function paintOptimizerPage(spot, prec){
         liquidOnly: !se?.synthetic,
         r: rateNow,
         q: se?.divYield ?? 0,
+        commission: commPref,
       });
       paintOptCards(resHost, prec, spot, isDir ? { targetLo, targetHi } : { targetPrice: optState.targetPrice });
     };
@@ -2060,7 +2137,7 @@ function paintOptCards(host, prec, spot, targetOpts = {}){
 }
 
 /* ---- Flow Page (js/optlab-flow.js does the figures) ---- */
-const FLOW_LIVE_MS = 20000, FLOW_GAP_MS = 200, FLOW_EXPIRIES = 4, FLOW_LIVE_EXPIRIES = 2, FLOW_MAX_ROWS = 200, FLOW_STRIKES = 21;
+const FLOW_LIVE_MS = 20000, FLOW_GAP_MS = 200, RADAR_AT_ONCE = 3, FLOW_EXPIRIES = 4, FLOW_LIVE_EXPIRIES = 2, FLOW_MAX_ROWS = 200, FLOW_STRIKES = 21;
 const FLOW_CHANNEL = "optlab-flow";
 const newFlow = () => ({
   scope: "sym", live: false,
@@ -2083,7 +2160,7 @@ function stopFlow(){
   const polled = flow.polling;
   flow.busy = false; flow.polling = [];
   if(polled.length) for(const ch of polled) abortChannel(ch);
-  else { abortChannel(FLOW_CHANNEL); flow.key = null; }        // half a scan: the next visit starts over
+  else { for(let n = 0; n < RADAR_AT_ONCE; n++) abortChannel(`${FLOW_CHANNEL}:${n}`); flow.key = null; }        // half a scan: the next visit starts over
 }
 function flowChanged(){ flow.ver++; if(viewCtx?.flow) refreshFlow(); }
 
@@ -2136,23 +2213,27 @@ async function scanFlowSymbol(sym, alive, { force, poll }){
   flow.note = !poll && got.length < exps.length ? `${got.length} of ${exps.length} expirations loaded` : `${n} expiration${n === 1 ? "" : "s"}`;
   analyzeFlow(flow.chains, flow.live ? flow.vols : null);
 }
-/** The watchlist's symbols one after another, each one's nearest expiration. The chains are kept for Build. */
+/** All of the watchlist's symbols, a few at a time, each one's nearest expiration. The chains are kept for Build. */
 async function scanFlowRadar(alive){
   const syms = flowRadarList(), chains = [], none = [];
-  for(const [i, sym] of syms.entries()){
+  let next = 0;
+  const scan = async lane => { while(next < syms.length){
+    const i = next++, sym = syms[i];
     if(i) await new Promise(ok => setTimeout(ok, FLOW_GAP_MS));
     if(!alive()) return;
     flow.note = `Scanning ${sym} (${i + 1} of ${syms.length})`;
     flowChanged();
     let ch = null, raw = null, history = null;
-    try{ raw = (await fetchOptions(sym, null, { channel: FLOW_CHANNEL }))?.data; ({ ch, history } = await readChain(raw, sym)); }
+    try{ raw = (await fetchOptions(sym, null, { channel: `${FLOW_CHANNEL}:${lane}` }))?.data; ({ ch, history } = await readChain(raw, sym)); }
     catch(e){ if(isAbortError(e)) return; }
     if(!alive()) return;
     if(!ch?.rows.length || ch.expiry == null){ none.push(sym); continue; }
     keepChain(sym, ch, raw, sym, history);
     chains.push(ch);
     analyzeFlow(chains);
-  }
+  } };
+  await Promise.all(Array.from({ length: RADAR_AT_ONCE }, (_, lane) => scan(lane)));
+  if(!alive()) return;
   flow.note = `${chains.length} symbol${chains.length === 1 ? "" : "s"}, nearest expiration${none.length ? ` · no chain: ${none.join(", ")}` : ""}`;
   if(!syms.length) flow.error = "This watchlist has no symbols with options.";
   else if(!chains.length) flow.error = "No option chain loaded for this watchlist. Press Refresh to try again.";
@@ -2172,7 +2253,7 @@ function openFlowContract(r){
   const st = cleanStrategy({
     symbol: r.symbol, name: r.kind === "call" ? "Long Call" : "Long Put", templateId: r.kind === "call" ? "long-call" : "long-put",
     legs: [{ kind: r.kind, side: 1, qty: 1, strike: r.strike, expiry: r.expiry, price: r.mark ?? r.price, iv: r.iv }],
-    rate: rateNow, divYield: symExpiries.get(r.symbol)?.divYield ?? 0,
+    rate: rateNow, divYield: symExpiries.get(r.symbol)?.divYield ?? 0, commission: commPref,
   });
   if(!st) return;
   openStrategy(st);
@@ -2270,7 +2351,7 @@ function refreshFlow(){
   const held = document.activeElement?.closest?.("[data-flow]"), heldIn = held && (ui.table.contains(held) ? ui.table : ui.prints);
   const heldKey = held?.dataset.flow;
 
-  const message = flow.synthetic ? `No Yahoo option chain for ${labSym}. The chain in Build is simulated: it has no volume or open interest, so there is no flow to show.`
+  const message = flow.synthetic ? `No Yahoo option chain for ${labSym}. The chain in Builder is simulated: it has no volume or open interest, so there is no flow to show.`
     : flow.error || (!data ? flow.note || "Loading…" : "");
   ui.bar.hidden = !!message;
   ui.head.replaceChildren(...(message || !data ? [] : flowHeader(data, radar, ui.table.clientWidth - 24)));
@@ -2374,7 +2455,7 @@ function flowPrints(){
   const strip = el("div", "olab-flow-strip");
   if(!flow.prints.length) strip.append(el("span", "olab-muted", "No new volume yet."));
   for(const p of flow.prints.slice(0, 20)){
-    const b = btn("olab-flow-print num", "", () => {}, `${flowSideText(p)}, ${fmtDay(p.expiry)}, ${new Date(p.at * 1000).toLocaleTimeString()}. Open in Build.`);
+    const b = btn("olab-flow-print num", "", () => {}, `${flowSideText(p)}, ${fmtDay(p.expiry)}, ${new Date(p.at * 1000).toLocaleTimeString()}. Open in Builder.`);
     b.dataset.flow = p.key;
     b.append(el("strong", null, `${p.strike}${p.kind === "call" ? "C" : "P"}`), el("span", null, `${p.dte}d`), el("span", flowTone(p.sentiment), `+${fmtInt(p.deltaVol)}`), el("span", null, flowMoney(p.deltaPremium)));
     strip.append(b);
@@ -2394,7 +2475,7 @@ function flowTable(d, radar){
     const tr = el("tr"), td = (text, cls = "num") => { const c = el("td", cls, text); tr.append(c); return c; };
     tr.dataset.flow = r.key;
     const open = el("button", "olab-flow-open num", `${radar ? r.symbol + " " : ""}${r.strike}${r.kind === "call" ? "C" : "P"}`);
-    open.type = "button"; open.dataset.flow = r.key; open.title = `Open as a long ${r.kind} in Build`;
+    open.type = "button"; open.dataset.flow = r.key; open.title = `Open as a long ${r.kind} in Builder`;
     td("", "l").append(open);
     td(`${fmtDay(r.expiry)} (${r.dte}d)`, "l num");
     td(flowSideText(r), `l ${flowTone(r.sentiment)}`);
@@ -2441,8 +2522,11 @@ function paintSavedPage(){
   for(const s of rows){
     const tr = el("tr");
     const se = symExpiries.get(s.symbol), at = labSpot(s.symbol);
+    const closed = tradeOver(s), live = closed ? [] : liveExpiries(s);
+    if(symExpiries.has(s.symbol)) for(const e of live) ensureChain(s.symbol, e);      // (its volatility and chance are today's)
+    const settled = refreshLegs(s);
     const sm = strategySummary(s, { spot: at, chanceIv: oddsIvOf(s), nowTs: labNow(s), off: se?.off ?? NY_OFF });
-    const risk = v => at == null ? DASH : v;                 // the price is not known: only what was paid is
+    const risk = v => closed || !settled || at == null || (live.length > 1 && live.some(e => !chainFor(s.symbol, e))) ? DASH : v;                 // the price is not known: only what was paid is
     if(at == null) tr.title = `Open ${s.symbol} to see its risk: no price of it is loaded.`;
     const nameTd = el("td", "olab-opt-name");
     nameTd.append(el("strong", null, s.name), el("small", "num", fmtLegsSummary(s.legs)));
@@ -2473,7 +2557,7 @@ function paintSavedPage(){
       el("td", "num", `${sm.netCost >= 0 ? "DR" : "CR"} ${fmtMoneyAbs(Math.abs(sm.netCost), 0)}`),
       el("td", "num up", risk(fmtMoneyAbs(sm.maxProfit, 0))),
       el("td", "num down", risk(fmtMoneyAbs(sm.maxLoss, 0))),
-      el("td", "num", risk(sm.pop != null ? fmtPct(sm.pop, { digits: 0 }) : DASH)),
+      el("td", "num", closed ? "Expired" : risk(sm.pop != null && oddsIvOf(s) != null ? fmtPct(sm.pop, { digits: 0 }) : DASH)),
       chkTd, acts
     );
     tbody.append(tr);
@@ -2508,6 +2592,7 @@ export function resetOptLabForTests(){
   chainCache.clear(); symExpiries.clear(); histories.clear(); overnight = false; strategy = null; preview = null; labSym = null; seenChartSym = null; activeExpiry = null;
   ivShift = 0; dateFrac = 0; rangePct = null; started = false; sideTab = null; sideEl = null; drawerApi = null;
   savePopOpen = false; addPopOpen = false; morePopOpen = false; greeksOpen = false;
+  drafts.clear(); settles.clear(); fillPref = "mid"; commPref = 0;
   opSeq++; optState = newOptState(); prefs = cleanOptLabPrefs(null); savedScope = "sym";
   rateNow = DEFAULT_RATE; rateAsked = false; simIv = SYNTH_IV; lastLiveSpot = null;
   if(isOptLabFullscreen()) coverPage(false);

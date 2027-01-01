@@ -4,7 +4,9 @@
     where the surrounding markup is static. */
 const HTML_ESC = { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" };
 export function escapeHtml(s){ return s == null ? "" : String(s).replace(/[&<>"']/g, c => HTML_ESC[c]); }
-export function precFor(p){ p = Math.abs(p||0); return p >= 1 ? 2 : p >= 0.01 ? 4 : 6; }
+/** Decimals by size: 2 from 1, 4 from 0.01, 6 below; under 0.0001 as many as show three figures of it (PEPE at
+    0.00000372 read "0.000004", its day's change "-0.000000"), 12 at most. */
+export function precFor(p){ p = Math.abs(p||0); return p >= 1 ? 2 : p >= 0.01 ? 4 : p >= 0.0001 || !p ? 6 : Math.min(12, 2 - Math.floor(Math.log10(p))); }
 /* Item 49: one cached Intl.NumberFormat per precision. Number#toLocaleString with options builds a
    formatter on every call, which made the price formatting a large share of a live tick. */
 const PRICE_FMT = new Map();

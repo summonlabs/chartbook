@@ -20,10 +20,11 @@
    - the skip links (to the chart, to the watchlist) show the view they jump into first. */
 import { $ } from "./dom.js";
 import { state } from "./state.js";
-import { MEDIA, layoutMode, tabBarItems, tabBarOverflow, tabBarBudget, tabTarget } from "./responsive.js";
+import { MEDIA, layoutMode, tabBarItems, tabBarOverflow, tabBarBudget, tabBarBudgetTall, tabTarget } from "./responsive.js";
 import { setSidebarMode, setSidebarOpen, selectTab, listSidebarTabs, onSidebarChange, onSidebarTabsChange,
          selectedTab, sidebarMode, isSidebarOpenNow, sidebarOpener, sidebarReturn } from "./sidebar.js";
-import { renderIntervalButtons, renderRangeButtons, closeMenus } from "./toolbar.js";
+import { renderIntervalButtons, renderRangeButtons, closeMenus, isMenuOpen } from "./toolbar.js";
+import { rememberTheme, initPopupThemes } from "./theme-scope.js";
 import { resizeAllNow } from "./drawings.js";   // item 39: every chart and its overlay
 import { setTip } from "./tooltip.js";
 import { setLegendCompact } from "./legend.js";
@@ -46,7 +47,7 @@ const mq = q => (typeof matchMedia === "function" ? matchMedia(q) : null);
 function measure(){
   const w = typeof innerWidth === "number" ? innerWidth : 1440;
   const c = mq(MEDIA.coarse);
-  return layoutMode(w, !!(c && c.matches));
+  return layoutMode(w, !!(c && c.matches), typeof innerHeight === "number" ? innerHeight : Infinity);
 }
 
 /** Item 25 fix round 1: the sidebar takes this window's presentation before initSidebar shows the saved tab (main.js boot):
@@ -55,7 +56,7 @@ export const presentSidebar = () => setSidebarMode(measure().sidebar);
 /** Wire it all (main.js boot, after the sidebar's tabs are registered). */
 export function initLayout(){
   if(started) return; started = true;
-  for(const q of [MEDIA.phone, MEDIA.compact, MEDIA.overlay, MEDIA.touchCompact, MEDIA.coarse]){
+  for(const q of [MEDIA.phone, MEDIA.short, MEDIA.compact, MEDIA.overlay, MEDIA.touchCompact, MEDIA.coarse]){
     const m = mq(q); if(m && m.addEventListener) m.addEventListener("change", () => apply(measure()));
   }
   // the More panel and its button: the button closes what it opened (fix round 1: on a phone the
@@ -96,6 +97,14 @@ export function initLayout(){
     e.preventDefault(); e.stopPropagation();
     closeSide();
   });
+  // with nothing focused (a click on the panel's own text) Escape reaches the page alone. Before the page's own Escape,
+  // which closes an open menu: that press is the menu's
+  document.addEventListener?.("keydown", e => {
+    if(e.key !== "Escape" || e.target !== document.body || sidebarMode() === "docked" || !isSidebarOpenNow()) return;
+    if(topModal() || isMenuOpen()) return;
+    e.preventDefault(); e.stopPropagation();
+    closeSide();
+  }, true);
   onSidebarChange(({ open }) => {
     if(!mode.phone) return;
     if(open && view !== "side") showView("side");
@@ -133,6 +142,7 @@ export function initLayout(){
   $("#skipChart")?.addEventListener("click", e => { e.preventDefault(); skipTo("chart"); });
   $("#skipWatch")?.addEventListener("click", e => { e.preventDefault(); skipTo("watch"); });
   apply(measure());
+  rememberTheme(); initPopupThemes();
 }
 
 const inMenu = t => !!(t && t.closest && t.closest(".menu"));
@@ -145,6 +155,7 @@ function apply(next){
   const pointerChanged = prev.coarse !== next.coarse && html.hasAttribute("data-laid");
   html.dataset.layout = next.name;
   html.toggleAttribute("data-coarse", next.coarse);
+  html.toggleAttribute("data-short", next.short);
   const sheet = $("#moreSheet");
   if(prev.compact !== next.compact || prev.phone !== next.phone || !html.hasAttribute("data-laid")){
     closeMenus();
@@ -307,7 +318,7 @@ let tabSig = null;
 function renderTabBar(){
   const bar = $("#tabBar"); if(!bar) return;
   if(!mode.tabBar){ if(bar.childElementCount){ bar.textContent = ""; tabSig = null; } renderMoreViews([]); return; }
-  const max = tabBarBudget(typeof innerWidth === "number" ? innerWidth : 375);
+  const max = mode.short ? tabBarBudgetTall(innerHeight) : tabBarBudget(typeof innerWidth === "number" ? innerWidth : 375);
   const items = tabBarItems(listSidebarTabs(), { view, tab: selectedTab(), max });
   renderMoreViews(tabBarOverflow(listSidebarTabs(), { view, tab: selectedTab(), max }));
   const sig = items.map(i => `${i.id}:${i.label}:${i.badge ?? ""}`).join("|");

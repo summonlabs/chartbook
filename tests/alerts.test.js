@@ -202,6 +202,14 @@ export default function(t){
     a.eq(zoneTime(normAlert({ ...al, zone: null, zoneAt: 7 })), null, "no zone: nothing to compare with");
     a.ok(staleInput(normAlert({ ...al, zone: "below", zoneAt: 7 }), 7) && !staleInput(normAlert({ ...al, zone: "below", zoneAt: 7 }), 8));
     a.ok(!staleInput(normAlert({ ...al, zone: "below", zoneAt: 7 }), null), "data of unknown time: evaluated");
+    // 2.3.3: a zone from a time still to come (the PC's clock was ahead when it was stored) says nothing: the alert
+    // was silent until that time came
+    const T0 = 1e12, ahead = normAlert({ ...al, zone: "below", zoneAt: T0 + 2 * 864e5, stateAt: T0 + 2 * 864e5, repeat: "every", cooldownMin: 15, lastFiredAt: T0 + 2 * 864e5, armed: false });
+    a.ok(!staleInput(ahead, T0, T0)); a.ok(staleInput(normAlert({ ...al, zone: "below", zoneAt: T0 + 5000 }), T0, T0), "a few seconds: the clock set right, as before");
+    const up = { ok: true, zone: "above", input: 101, ref: 100 }, r = stepAlert(ahead, up, { now: T0, day: "2001-09-09", at: T0 });
+    a.ok(r.fire, "it crosses: it fires, its cooldown from that time over too"); a.eq(r.patch.zoneAt, T0); a.eq(r.patch.lastFiredAt, T0);
+    const below = stepAlert(ahead, { ...up, zone: "below" }, { now: T0, day: "2001-09-09", at: T0 });
+    a.ok(!below.fire); a.eq(below.patch.zoneAt, T0, "its time set right, though the zone is the same");
     a.eq(condText(al, { prec: 2 }), "Crosses above 63,100.00");
     a.eq(firedText(al, measure(al, { price: 63112.4 }), { prec: 2 }), "BTC-USD crossed above 63,100.00 (63,112.40)");
     a.eq(condText(normAlert({ kind: "change", value: 3, params: { dir: "either" } })), "Day change beyond ±3%");

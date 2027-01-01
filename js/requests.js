@@ -212,7 +212,7 @@ export function createSource(deps){
   // FRED can try the optional API followed by a large CSV. Yahoo retains its fast timeout.
   const fredTimeout = deps.fredTimeout ?? deps.timeout ?? 35000;
   const dedupe = createDeduper((url, signal) => getJson(fetchImpl, url,
-    url.startsWith(API_PREFIX + "fred?") ? fredTimeout : timeout, signal, onAnswer));
+    url.startsWith(API_PREFIX + "fred?") || url.startsWith(API_PREFIX + "company?") ? fredTimeout : timeout, signal, onAnswer));      // (the SEC's whole file of a company, the first time)
   const resolved = (r, fallback) => ({ ...r, source: r.fred === "api" ? "FRED API"
     : r.fred === "csv-fallback" ? "FRED CSV (API unavailable)" : r.fred === "csv" ? "FRED CSV" : fallback });
   function probe(){

@@ -24,13 +24,14 @@
    (legendTop, ohlc, indLegend, legendMore, legendPos, rsiLabel, macdLabel, rsLabel inside its column), what it
    built and last rendered is the instance's record, its values come from that chart's view and model, and a
    press on one of its controls acts on that chart. */
-import { persist, persistView, setIndicatorOn, removeInstance, replaceInstance, viewOnScreen, ivLabel } from "./state.js";
-import { instancesOf, labelEntries, valueKeyOn, valuesAll } from "./indicator-model.js";
+import { toast } from "./dom.js";
+import { persist, persistView, setIndicatorOn, removeInstance, putBackInstance, setRemovedListener, replaceInstance, viewOnScreen, ivLabel } from "./state.js";
+import { instancesOf, instName, labelEntries, valueKeyOn, valuesAll } from "./indicator-model.js";
 import { offsetFnFor } from "./time.js";                  // item 36
 import { chartPalette, resolvePageTheme } from "./theme.js";
 import { readableOn } from "./color.js";
 import { charts, forEachChart } from "./chart-instance.js";
-import { wantsCross, redrawDrawings, requestRedraw } from "./drawings.js";
+import { wantsCross, redrawDrawings, requestRedraw, lastDrawingAction } from "./drawings.js";
 import { togglePaneFolded, setPaneFolded, isPaneFolded } from "./panes.js";
 import { legendLayout, legendReadout, legendTitle, legendFold } from "./legend-model.js";
 import { setTip } from "./tooltip.js";
@@ -428,12 +429,41 @@ export function toggleHidden(inst, key){
 export function removeIndicator(inst, key){
   const m = inst.model;
   if(instancesOf(m).some(x => x.id === key)) removeInstance(m, key);
-  else if(m.ind[key]) setIndicatorOn(key, false, m);
+  else if(m.ind[key]){
+    const hidden = !!m.indHidden?.[key];
+    setIndicatorOn(key, false, m);
+    offerUndo(inst, IND_DEFS.find(d => d.key === key)?.name || "the indicator", () => { setIndicatorOn(key, true, m); if(hidden) m.indHidden = { ...m.indHidden, [key]: true }; });
+  }
   else return;
   persistView();
   inst.view.syncIndicators();
   renderLast(inst);
   removedListeners.forEach(fn => { try{ fn(inst, key); }catch(e){ /* a listener must not stop the others */ } });
+}
+/* 2.3.3: an indicator taken off is put back as a deleted drawing is, by its toast's Undo or Ctrl+Z: {name, sym, last (the
+   symbol's last drawing action then: a newer one is what Ctrl+Z undoes first), back(), toast}, the newest last, per chart. */
+const removals = new WeakMap();
+function offerUndo(inst, name, back){
+  const list = removals.get(inst) || [], sym = inst.model.symbol, r = { sym, last: lastDrawingAction(sym), back };
+  removals.set(inst, [...list, r].slice(-20));
+  r.toast = toast(`Removed ${name}`, 8000, { id: "ind-del", action: { label: "Undo", run: () => putBack(inst, r) } });
+}
+function putBack(inst, r){
+  const list = removals.get(inst) || [];
+  if(!list.includes(r) || !charts().includes(inst)) return false;
+  removals.set(inst, list.filter(x => x !== r));
+  r.toast?.remove();
+  const key = r.back();
+  persistView();
+  inst.view.syncIndicators();
+  renderLast(inst);
+  removedListeners.forEach(fn => { try{ fn(inst, key); }catch(e){ /* a listener must not stop the others */ } });
+  return true;
+}
+/** Ctrl+Z on chart `inst`: its last removed indicator back, unless a drawing was changed since (commands.js). */
+export function undoIndicatorRemoval(inst){
+  const r = (removals.get(inst) || []).at(-1);
+  return !!r && r.sym === inst.model.symbol && r.last === lastDrawingAction(r.sym) && putBack(inst, r);
 }
 /* Item 36: told when an indicator was taken off a chart by its ✕ (the Indicators dialog's counts). */
 const removedListeners = new Set();
@@ -521,7 +551,14 @@ export function attachLegend(inst){
   }, { signal: inst.signal });
 }
 /** Wire every chart's legend (main.js boot). */
-export function initLegend(){ forEachChart(attachLegend); }
+export function initLegend(){
+  forEachChart(attachLegend);
+  // every way an instance goes (the ✕, the Indicators dialog, the palette) has the same Undo
+  setRemovedListener((m, gone) => {
+    const inst = charts().find(c => c.model === m);
+    if(inst) offerUndo(inst, instName(gone.inst), () => putBackInstance(m, gone).id);
+  });
+}
 
 /* one frame's crosshair work on chart `inst`: its legend at the latest position, a trend line being placed, and
    (item 16) the event tooltip of a marker under the pointer on its main pane */

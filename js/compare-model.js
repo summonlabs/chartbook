@@ -15,7 +15,7 @@
      in view (rsRebased), with its RS_AVG-bar simple average. */
 import { parseCandles } from "./candles.js";
 import { parseRatio, isRatio, isFred, isChartSymbol, MAX_COMPARES, cleanCompares, SYMBOL_RE } from "./userdata.js";
-import { resolveFutureInput } from "./tv-symbols.js";
+import { resolveFutureInput, fromTradingView } from "./tv-symbols.js";
 
 export { parseRatio, isRatio, isChartSymbol, MAX_COMPARES, cleanCompares };
 
@@ -59,12 +59,22 @@ export const shareClassLike = r => !!r && /^[A-Z]{1,5}$/.test(r.num) && /^[A-Z]$
 export const shareClassSymbol = r => `${r.num}-${r.den}`;
 /** The one result a typed ratio gets (no request: Yahoo's search knows no ratios). */
 export const ratioResult = r => ({ symbol: r.symbol, shortname: `Ratio: ${r.num} ÷ ${r.den}`, quoteType: "RATIO", exchDisp: "" });
+/** 2.3.3: "eur/usd" is the currency pair and "btc/usd" the coin, not one ticker divided by another: its result, or null. */
+const COINS = new Set("BTC ETH SOL XRP DOGE ADA BNB LTC AVAX LINK".split(" "));
+function pairOf(ratio){
+  if(!ratio || !/^[A-Z]{3,4}$/.test(ratio.num) || !/^[A-Z]{3}$/.test(ratio.den)) return null;
+  const symbol = fromTradingView(ratio.num + ratio.den), fx = symbol.endsWith("=X");
+  if(!fx && !(COINS.has(ratio.num) && symbol === ratio.num + "-USD")) return null;
+  return { symbol, shortname: ratio.symbol, quoteType: fx ? "CURRENCY" : "CRYPTOCURRENCY", exchDisp: "" };
+}
 /** Item 40 fix round 1: what a typed text means in a symbol search (search.js and the command palette): its ratio
     (null: none), and the share class it may be instead ("BRK/B": `cls` "BRK-B"), which is then what to ask the search
-    for, with Enter waiting for the answer. */
+    for, with Enter waiting for the answer. 2.3.3: so is a class with a dot ("brk.b", no ratio); `pair`: pairOf. */
 export function ratioQuery(q){
-  const ratio = parseRatio(q);
-  return { ratio, cls: ratio && shareClassLike(ratio) ? shareClassSymbol(ratio) : null };
+  const ratio = parseRatio(q), pair = pairOf(ratio);
+  if(pair) return { ratio: null, cls: null, pair };
+  const dot = /^[A-Z]{1,5}\.[A-Z]$/i.test(String(q ?? "").trim()) ? fromTradingView(q) : "";
+  return { ratio, cls: ratio && shareClassLike(ratio) ? shareClassSymbol(ratio) : dot.includes("-") ? dot : null, pair: null };
 }
 /** The results of such a text: Yahoo knows the class: its own row first, the ratio second, its other answers; else
     (GM/F, or no answer) the ratio alone, as for any other ratio. */

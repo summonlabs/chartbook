@@ -612,7 +612,7 @@ export default function(t){
     a.ok(/\.pane-label b\[data-ind\]\{display:inline-block; min-width:6\.5ch; flex:none\}/.test(APP_CSS),
          "pane label values keep a width (item 44's deferred piece), never less than their text (fix round 1: flex:none)");
     a.ok(/\.pane-label \.pl-name\{flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap\}/.test(APP_CSS), "the name gives way, on one line");
-    const phone = APP_CSS.slice(APP_CSS.indexOf("@media (max-width: 699.98px){"));
+    const phone = APP_CSS.slice(APP_CSS.indexOf("@media " + MEDIA.phone + "{"));
     a.ok(/\.pane-label \.pl-args\{display:none\}/.test(phone.slice(0, phone.indexOf("\n}\n"))), "its parameters go on a phone");
     // fix round 1: under a finger a splitter's touch area never covers a pane label's 40 px buttons
     // item 41 part 2: the separators are the library's (its drag zone 4 px either side of the line); the app's take no pointer

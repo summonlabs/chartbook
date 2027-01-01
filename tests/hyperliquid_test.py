@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import time
 import unittest
 import urllib.parse
 
@@ -104,6 +105,7 @@ class FakeYahoo:
     def __init__(self):
         self.calls = []
         self.chart_status = 200
+        self.search = None              # the search's answer, when it is not the symbol asked for
 
     def __call__(self, url):
         self.calls.append(url)
@@ -124,6 +126,8 @@ class FakeYahoo:
         if u.path == "/v8/finance/spark":
             return resp(200, {s: {"symbol": s, "close": [1, 2]} for s in q["symbols"].split(",")})
         if u.path == "/v1/finance/search":
+            if self.search is not None:
+                return self.search
             return resp(200, {"quotes": [{"symbol": q["q"].upper()}], "news": []})
         return resp(404, {})
 
@@ -253,6 +257,37 @@ class Routes(unittest.TestCase):
         self.assertEqual(place("btc", ["BTC"], ["BTC-USD", "BTC"]), ["BTC-USD", "BTCUSDC.P", "BTC"])
         self.assertEqual(place("HYPE", ["HYPE", "HYPER"], ["HYPD"]), ["HYPEUSDC.P", "HYPD", "HYPERUSDC.P"])
         self.assertEqual(place("muusdc.p", ["MU"], ["MU"]), ["MUUSDC.P", "MU"])
+
+    def test_search_never_guesses_when_yahoo_has_nothing(self):
+        """`ko` opened KORUUSDC.P (2026-12-31): Yahoo answered with nothing, and a perp that only starts so was the list."""
+        perps = lambda d: [x["symbol"] for x in d.get("quotes", [])]
+        for text, empty, failed in (("SND", [], None), ("SNDK", ["SNDKUSDC.P"], None), ("SNDKUSDC", ["SNDKUSDC.P"], ["SNDKUSDC.P"]),
+                                    ("SNDKUSDC.P", ["SNDKUSDC.P"], ["SNDKUSDC.P"])):
+            app, _, _ = make()
+            app.client.yahoo.search = resp(200, {"count": 0, "quotes": []})
+            st, d = call(app, "search", "q=" + text)
+            self.assertEqual((st, perps(d)), (200, empty), text + ": an empty answer")
+            app, _, _ = make()
+            app.client.yahoo.search = resp(500, {})
+            st, d = call(app, "search", "q=" + text)
+            if failed is None:
+                self.assertGreaterEqual(st, 500, text + ": the failure is the page's to see")
+            else:
+                self.assertEqual((st, perps(d)), (200, failed), text)
+
+    def test_search_lists_the_usual_market_before_the_perp(self):
+        place = lambda text, perps, quotes: [x["symbol"] for x in shl.place_perps(
+            text, [{"symbol": p + "USDC.P"} for p in perps], [{"symbol": s} for s in quotes])]
+        self.assertEqual(place("eurusd", ["EUR"], ["EURUSD=X", "M6E=F", "EURUSD-USD"]), ["EURUSD=X", "EURUSDC.P", "M6E=F", "EURUSD-USD"])
+        self.assertEqual(place("GBPUSD", ["GBP"], ["GBPUSD=X", "M6B=F"]), ["GBPUSD=X", "GBPUSDC.P", "M6B=F"])
+        self.assertEqual(place("eur", ["EUR"], ["EURUSD=X", "EUR.AX"]), ["EURUSD=X", "EURUSDC.P", "EUR.AX"])
+        self.assertEqual(place("usdjpy", ["JPY"], ["JPY=X", "USDJPY-USD"]), ["JPY=X", "JPYUSDC.P", "USDJPY-USD"])
+        self.assertEqual(place("btcusd", ["BTC"], ["BTC-USD", "BTCUSDT"]), ["BTC-USD", "BTCUSDC.P", "BTCUSDT"])
+        self.assertEqual(place("silver", ["SILVER"], ["SI=F", "SLV", "AG"]), ["SI=F", "SILVERUSDC.P", "SLV", "AG"])
+        self.assertEqual(place("copper", ["COPPER"], ["HG=F", "SCCO"]), ["HG=F", "COPPERUSDC.P", "SCCO"])
+        self.assertEqual(place("platinum", ["PLATINUM"], ["PPLT", "PL=F", "PLG"]), ["PL=F", "PLATINUMUSDC.P", "PPLT", "PLG"])
+        self.assertEqual(place("hype", ["HYPE"], ["HYPD", "HYPR"]), ["HYPEUSDC.P", "HYPD", "HYPR"], "no usual market: the perp is it")
+        self.assertEqual(place("eurusdc", ["EUR"], ["EURUSD=X"]), ["EURUSDC.P", "EURUSD=X"], "typed as a perp")
 
     def test_plain_yahoo_untouched(self):
         app, _, h = make()
@@ -576,6 +611,32 @@ class Derived(unittest.TestCase):
         self.assertEqual(len(intervals.aggregate(self.result(ts, p), "2h")["timestamp"]), 4)
         # the closing print stays in the last bar
         self.assertEqual(intervals.aggregate(self.result(ts + [o + 23400], p), "2h")["timestamp"][-1], o + 21600)
+
+    def test_after_hours_of_today_are_no_part_of_the_last_regular_bar(self):
+        """Yahoo's list of periods lacked today's after hours (SPY, 2026-12-31: the 13:30 bar ran to 17:30)."""
+        o = DAY0 + 52200
+        pre, post = {"start": o - 19800, "end": o}, {"start": o + 23400, "end": o + 37800}
+        reg = {"start": o, "end": o + 23400}
+        ts = [o + i * 3600 for i in range(7)] + [o + 23400 + i * 3600 for i in range(4)]
+        res = self.result(ts, {"pre": [[pre]], "regular": [[reg]], "post": [[]]})
+        res["meta"]["currentTradingPeriod"] = {"pre": pre, "regular": reg, "post": post}
+        r = intervals.aggregate(res, "4h")
+        self.assertEqual(r["timestamp"], [o, o + 14400, o + 23400])
+        self.assertEqual(r["indicators"]["quote"][0]["close"][1], 106.5, "the close of the 15:30 hour, not an after-hours one")
+
+    def test_futures_count_from_eighteen_hundred_new_york(self):
+        """A bar never spans the break from 17:00 to 18:00, in winter and in summer."""
+        for day, off in (("2026-12-29", 18000), ("2026-07-14", 14400)):
+            mid = calendar.timegm(time.strptime(day, "%Y-%m-%d")) + off          # local midnight, UTC
+            ts = [mid + h * 3600 for h in range(24) if h != 17]
+            res = self.result(ts, None)
+            res["meta"].update(instrumentType="FUTURE", exchangeTimezoneName="America/New_York")
+            hours = lambda iv: [(t - mid) // 3600 for t in intervals.aggregate(res, iv)["timestamp"]]      # noqa: E731
+            self.assertEqual(hours("4h"), [-2, 2, 6, 10, 14, 18, 22])
+            self.assertEqual(hours("12h"), [-6, 6, 18])
+            self.assertEqual(hours("2h"), list(range(0, 18, 2)) + [18, 20, 22])
+            b = intervals.aggregate(res, "4h")["indicators"]["quote"][0]
+            self.assertEqual((b["open"][4], b["close"][4], b["open"][5]), (114, 116.5, 117), "14:00-17:00, then the next day")
 
     def test_short_columns_end_in_empty_rows(self):
         o = DAY0 + 52200

@@ -7,6 +7,7 @@ import { fmtBig, fmtPct, fmtRatio, fmtNum, fmtInt, fmtDay, pricePrec, quoteFigur
 import { instrumentKind, stripChips, detailsModel, keyFigures, extInfo, keepExtended, quoteDue, summaryDue, summaryEntry, summaryWanted,
          rvolClass, rangePos, safeUrl, sessionOfMarketState, STRIP_CHIPS, SUMMARY_MODULES, QUOTE_MAX_AGE, QUOTE_MIN_GAP,
          SUMMARY_MAX_AGE, RETRY_MS, EXT_HOLD_MAX, EX_DIV_RECENT } from "../js/keystats-model.js";
+import * as KM from "../js/keystats-model.js";
 import { answerAt, dataTime } from "../js/market.js";
 import { extLine } from "../js/topbar-model.js";
 import { legendReadout } from "../js/legend-model.js";
@@ -326,6 +327,27 @@ export default function(t){
     a.eq(v("owners", "inst"), "66.48%"); a.eq(v("owners", "sf"), "1.00%"); a.eq(v("profile", "emp"), "167,000");
     a.eq(m.profile.website, "https://www.apple.com/"); a.eq(m.profile.websiteText, "apple.com");
     a.ok(m.profile.description.startsWith("Apple Inc. designs"));
+  });
+  t.test("2026-12-31: TSM: a dollar price over accounts in Taiwan dollars: the ratios at the currency's rate, dashes without it, the amounts named TWD", a => {
+    const quote = { symbol: "TSM", quoteType: "EQUITY", currency: "USD", regularMarketPrice: 339.09, marketCap: 1758681104384, priceToBook: 65.13 };
+    const summary = { summaryDetail: { priceToSalesTrailing12Months: 0.35566 }, defaultKeyStatistics: { enterpriseValue: 11167548309504, enterpriseToEbitda: 3.102 },
+      financialData: { financialCurrency: "TWD", totalCash: 4016968302592, totalDebt: 1069741834240, totalRevenue: 4944817553408, ebitda: 3600238510080, debtToEquity: 15.19 } };
+    const of = (fx, s = summary, q = quote) => keyFigures({ sym: "TSM", meta: null, quote: q, summary: s, now: Date.UTC(2026, 11, 31), fx });
+    const f = of(0.0302);
+    a.near(f.ps, 1758681104384 / (4944817553408 * 0.0302), 1e-9); a.near(f.ps, 11.78, 0.01, "was 0.36");
+    a.near(f.ev, 1758.68e9 - 89.00e9, 0.02e9, "was 11.2T"); a.near(f.evEbitda, 15.36, 0.01, "was 3.10"); a.near(f.pb, 1758.68 / (1069.742 / 0.1519 * 0.0302), 0.01, "8.27, was 65.13");
+    const n = of(null); a.eq([n.ps, n.ev, n.evEbitda, n.pb].join(), ",,,", "no rate yet: none");
+    const d = detailsModel({ sym: "TSM", meta: null, quote, summary, quoteStatus: "ok", summaryStatus: "ok", now: Date.UTC(2026, 11, 31), fx: 0.0302 }), row = id => d.groups.flatMap(g => g.rows).find(x => x.id === id).value;
+    a.eq(row("cash"), "4.02T TWD"); a.eq(row("debt"), "1.07T TWD"); a.eq(row("mcap"), "1.76T");
+    const same = of(null, { ...summary, financialData: { ...summary.financialData, financialCurrency: "USD" } }); a.eq(same.ps, 0.35566, "one currency: Yahoo's own"); a.eq(same.pb, 65.13);
+    a.eq(of(null, { ...summary, financialData: { ...summary.financialData, financialCurrency: "GBP" } }, { ...quote, currency: "GBp" }).ps, 0.35566, "pence are pounds");
+    a.eq(KM.rateNeeded({ quote, summary }), "TWDUSD=X"); a.eq(KM.rateNeeded({ quote, summary: null }), null);
+  });
+  t.test("2026-12-31: a fund's page lists its largest holdings; a fund without them has no such group", a => {
+    const quote = { symbol: "SCHD", quoteType: "ETF", currency: "USD", regularMarketPrice: 34.7 }, src = h => ({ sym: "SCHD", meta: null, quote, summary: { summaryDetail: {}, topHoldings: h }, quoteStatus: "ok", summaryStatus: "ok", now: 0 });
+    const g = detailsModel(src({ holdings: [{ symbol: "PG", holdingName: "Procter & Gamble Co", holdingPercent: 0.045981 }, { symbol: "", holdingName: "Cash", holdingPercent: 0.01 }, { symbol: "X" }] })).groups.find(x => x.id === "holdings");
+    a.eq(g.rows.map(x => `${x.label} ${x.value}`).join("|"), "Procter & Gamble Co 4.60%|Cash 1.00%"); a.eq(g.rows[0].tip, "PG");
+    a.ok(!detailsModel(src({ holdings: [] })).groups.some(x => x.id === "holdings")); a.ok(SUMMARY_MODULES.includes("topHoldings"));
   });
   t.test("item 12: the Details tab for an ETF (fund figures), crypto (supply, profile), an index, futures and FX", a => {
     const e = detailsModel(src("SPY"));

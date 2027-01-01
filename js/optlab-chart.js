@@ -133,12 +133,13 @@ export function renderRecCardChart(points, { spot, targetPrice = null, targetLo 
     svg.append(lbl);
   }
 
-  // X ticks (4 evenly spaced clean dollar values)
+  // X ticks (4 evenly spaced dollar values, with the decimals that tell them apart)
+  const xDec = Math.max(0, Math.min(8, Math.ceil(-Math.log10((xMax - xMin) / 4))));
   for(let i = 0; i < 4; i++){
     const p = xMin + ((xMax - xMin) * (i + 0.4)) / 3.8;
     const xp = sx(p);
     const lbl = svgEl("text", { x: xp.toFixed(1), y: height - 6, "text-anchor": "middle", class: "olab-rec-axis" });
-    lbl.textContent = p >= 100 ? `$${Math.round(p)}` : `$${Math.round(p)}`;
+    lbl.textContent = `$${p.toFixed(xDec)}`;
     svg.append(lbl);
   }
 
@@ -170,11 +171,16 @@ export function renderRecCardChart(points, { spot, targetPrice = null, targetLo 
   }
 
   // Blue Breakeven vertical line(s) + top label(s)
-  for(const [bi, be] of (breakevens || []).slice(0, 2).entries()){
+  const beX = (breakevens || []).slice(0, 2).filter(be => be >= xMin && be <= xMax).map(sx), BE_W = 46;
+  if(beX.length === 2 && beX[1] - beX[0] < BE_W){            // two labels side by side, not on top of each other
+    const mid = Math.max(padL + BE_W - 7, Math.min(width - padR - BE_W + 7, (beX[0] + beX[1]) / 2));
+    beX[0] = mid - BE_W / 2; beX[1] = mid + BE_W / 2;
+  }
+  for(const be of (breakevens || []).slice(0, 2)){
     if(be >= xMin && be <= xMax){
       const xB = sx(be);
       svg.append(svgEl("line", { x1: xB.toFixed(1), y1: padT, x2: xB.toFixed(1), y2: padT + ph, class: "olab-rec-be" }));
-      const bLbl = svgEl("text", { x: Math.max(padL + 16, Math.min(width - padR - 16, xB)).toFixed(1), y: (padT - 5 - (bi === 1 && breakevens.length === 2 ? 0 : 0)).toFixed(1), "text-anchor": "middle", class: "olab-rec-be-txt" });
+      const bLbl = svgEl("text", { x: Math.max(padL + 16, Math.min(width - padR - 16, beX.shift())).toFixed(1), y: (padT - 5).toFixed(1), "text-anchor": "middle", class: "olab-rec-be-txt" });
       bLbl.textContent = fmtPrice(be, prec).startsWith("$") ? fmtPrice(be, prec) : `$${fmtPrice(be, prec)}`;
       svg.append(bLbl);
     }

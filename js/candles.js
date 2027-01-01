@@ -54,7 +54,14 @@ function parseRows(result, interval){
   // final audit A10: a future's evening row (the next trade date's session, under today's calendar date)
   const evening = daily && !result.eveningCut ? eveningRow(result) : null;
   const out = [], blank = new Set();
+  // local: Yahoo counts the weeks of a range from its first day: from a Saturday or Sunday, the row holds the trading week
+  // AFTER it (SPY, 2026-12-20: Dec 21-24). Not the trailing row, which is a day of its own
+  const weekDay = (i, day) => { if(interval !== "1wk" || (i === lastIdx && ts[i] === rmt)) return day;
+    const wd = new Date(dayToEpoch(day) * 1000).getUTCDay(); return wd === 6 || wd === 0 ? dateStr(dayToEpoch(day) + (wd ? 2 : 1) * 86400) : day; };
+  let lastPriced = -1;
+  if(daily && meta.instrumentType === "CURRENCY") for(let i = lastIdx; i >= 0 && lastPriced < 0; i--) if(q.close?.[i] != null) lastPriced = i;
   const timeOf = i => isTick ? ts[i]
+                    : interval === "1wk" ? bucketStart(weekDay(i, localDateStr(ts[i], offsetAt)), interval)
                     : bucketed ? bucketStart(localDateStr(ts[i], offsetAt), interval)
                     : daily ? localDateStr(ts[i], offsetAt) : ts[i] + offsetAt(ts[i]);
   for(let i=0;i<ts.length;i++){
@@ -68,6 +75,14 @@ function parseRows(result, interval){
       c = meta.regularMarketPrice; h = Math.max(h, c); l = Math.min(l, c);
     }
     if(trailing && c != null) ({ o, h, l } = sanitizeTrailing(o, h, l, c));
+    // local: a day's row with a close and zeros (ES=F, 2026-12-31): no price of 0. Its range is asked for (daysLacking)
+    let thin = false;
+    if(c != null && c !== 0 && (o === 0 || h === 0 || l === 0)){ thin = true; o = o || c; h = h || Math.max(o, c); l = l || Math.min(o, c); }
+    // local: a currency's day is still the morning's row long after (EURUSD=X 1.0597, the quote 1.054): it ends at the quote
+    if(i === lastPriced && o != null && h != null && l != null && rmtBucket && timeOf(i) === rmtBucket){
+      const p = meta.regularMarketPrice, hi = meta.regularMarketDayHigh, lo = meta.regularMarketDayLow;
+      c = p; h = Math.max(h, p, hi > 0 && hi < p * 1.2 ? hi : p); l = Math.min(l, p, lo > p * 0.8 ? lo : p);
+    }
     if(c==null || o==null || h==null || l==null){ if(Number.isFinite(ts[i])) blank.add(timeOf(i)); continue; }
     const v = q.volume?.[i]||0;
     // item 38: an intraday answer's live row goes onto the interval's grid (see liveRowStart). Final audit A10: the grid
@@ -121,6 +136,7 @@ function parseRows(result, interval){
       if(trailing){ out[out.length-1] = foldTrailing(prev, o, h, l, c, v, af); continue; }
       if(!daily && ts[i] !== prev.ts){ out[out.length-1] = mergeInto(prev, o, h, l, c, v); continue; }  // see below
       out[out.length-1] = bar(t, o, h, l, c, v, rowTs, af);
+      if(thin && interval === "1d") out[out.length-1].thin = true;
     }
     else if(trailing){
       // item 18 (the deferred piece of item 1): Yahoo sent no period row for this W/M bucket (GC=F and CL=F M,
@@ -139,6 +155,7 @@ function parseRows(result, interval){
     }
     else{
       const b = bar(t, o, h, l, c, v, rowTs, af);
+      if(thin && interval === "1d") b.thin = true;
       if(i < filled) b.est = true;                         // from the 1-minute prices: a live bar takes its place
       if(tids && tids[i] != null) b.tid = tids[i];         // a tick chart's trade by its id (stream-model.js seedTids)
       out.push(b);
@@ -291,6 +308,51 @@ export function lackBucket(result, bucket, interval){
   for(const d of blank) if(typeof d === "string" && bucketStart(d, interval) === bucket) return { bar: null, short: true };
   return { bar: wholeBucket(bars, bucket, interval), short: false };
 }
+/* ---- local: days Yahoo's daily answer leaves out or sends without a range, made from their hours ---- */
+const LACK_REACH = 6;                    // the newest days looked at
+/** The days ("YYYY-MM-DD") among the newest bars `cs` (1d) whose bar is missing (a coin trades every day) or has only a
+    close (`thin`). */
+export function daysLacking(cs, meta){
+  const n = cs ? cs.length : 0, out = [];
+  for(let i = Math.max(1, n - LACK_REACH); i < n; i++){
+    if(meta?.instrumentType === "CRYPTOCURRENCY") for(let d = dayToEpoch(cs[i - 1].time) + 86400; d < dayToEpoch(cs[i].time) && out.length < LACK_REACH; d += 86400) out.push(dateStr(d));
+    if(cs[i].thin || cs[i].made === "part") out.push(cs[i].time);
+  }
+  return out;
+}
+/** The daily bar of `day` from parsed 60m bars `hours`, by the symbol's trade-date rule (a future's day starts at 18:00 New
+    York the evening before), or null. */
+export function wholeDay(hours, day, meta){
+  const rule = tradeDateRule(meta), epoch = dayToEpoch(day);
+  const keyOf = t => { let d = Math.floor(t / 86400) * 86400; if(rule){ if(rule.open != null && t - d >= rule.open) d += 86400; if(rule.roll){ const wd = new Date(d * 1000).getUTCDay(); if(wd === 6) d += 172800; else if(wd === 0) d += 86400; } } return d; };
+  const of = (hours || []).filter(b => b && typeof b.time === "number" && !b.ext && keyOf(b.time) === epoch);
+  if(!of.length) return null;
+  let high = -Infinity, low = Infinity, volume = 0;
+  for(const b of of){ high = Math.max(high, b.high); low = Math.min(low, b.low); volume += b.volume || 0; }
+  const b = bar(day, of[0].open, high, low, of[of.length - 1].close, volume, of[0].ts);
+  // without the day's last hour (Yahoo sends it later, or it is still to come) the bar is asked for again
+  const end = rule ? (rule.open != null ? epoch + rule.open - 3600 : epoch + 86400) : epoch + 86400;
+  b.made = of[of.length - 1].time >= end - 3600 ? "day" : "part";
+  return b;
+}
+/** Daily bars `cs` with the made days `made` put in where they are missing or thin (the close stays Yahoo's): a new array,
+    or `cs` when nothing is to be done. */
+export function withDays(cs, made){
+  let out = cs;
+  for(const d of made || []){
+    if(!d) continue;
+    const i = out.findIndex(b => b.time >= d.time);
+    if(i < 0) continue;
+    if(out[i].time === d.time){
+      const { thin, ...b } = out[i];
+      if(!thin && !(b.made === "part" && (d.made === "day" || d.close !== b.close || d.high !== b.high || d.low !== b.low))) continue;
+      if(out === cs) out = cs.slice();
+      if(thin){ d.high = Math.max(d.high, b.close); d.low = Math.min(d.low, b.close); }        // (kept with the made day: a later price takes no high back)
+      out[i] = thin ? { ...b, open: d.open, high: d.high, low: d.low, volume: b.volume || d.volume } : d;
+    } else if(i > 0){ out = out.slice(); out.splice(i, 0, d); }
+  }
+  return out;
+}
 /** Item 18: bar `b` (a trailing-row-only W/M bar of day `base.upTo`) on top of the earlier days `base`. */
 export function refill(b, base){
   const out = { ...b, open: base.open, high: Math.max(base.high, b.high), low: Math.min(base.low, b.low),
@@ -373,7 +435,7 @@ export function liveTrade(result, interval){
 export function liveRangeFor(interval, prepost=false){   // eslint-disable-line no-unused-vars
   if(interval === "1wk") return "1mo";
   if(interval === "1mo") return "3mo";
-  if(DAILY.includes(interval)) return "5d";
+  if(DAILY.includes(interval) || interval === "2h" || interval === "4h" || interval === "12h") return "5d";   // (local: a future's bar begins the evening before)
   return "1d";
 }
 

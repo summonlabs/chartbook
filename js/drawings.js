@@ -995,6 +995,8 @@ function dropActionToast(e){ const t = actionToasts.get(e); if(t){ actionToasts.
 export const toastLastAction = (inst, msg, ms, opts) => actionToast(history.peek(inst.model.symbol), msg, ms, opts);
 /** Item 37: the history of `sym` (tests, the checker, the rail's buttons): {undo, redo} counts and the labels on top. */
 export const historyInfo = sym => ({ ...history.sizes(sym), next: history.peek(sym)?.label ?? null, nextRedo: history.peekRedo(sym)?.label ?? null });
+/** 2.3.3: the last action of `sym`'s history (legend.js: was a drawing changed since an indicator was removed?), or null. */
+export const lastDrawingAction = sym => history.peek(sym);
 /** Item 37: forget every symbol's history (Import / Reset replaced the document; tests). */
 export function clearDrawingHistory(){ history.clear(); }
 /** Undo one entry wherever it is in its symbol's history (an Undo toast of an action that is no longer the last): false

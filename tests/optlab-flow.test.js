@@ -66,20 +66,32 @@ export default t => {
     a.eq(four.prints.length, 0, "a new session's lower volume is no print"); a.eq(four.nextVols.get(`TEST|${D0}|call|105`), 20);
   });
 
-  t.test("optlab flow: GEX by strike, the walls and the gamma flip", a => {
+  t.test("optlab flow: GEX by strike and the walls", a => {
     const ch = chain([[110, { oi: 300 }, { oi: 0 }], [90, { oi: 0 }, { oi: 200 }], [100, { oi: 100 }, { oi: 50 }]]);
     const g = F.analyzeChainFlow(new Map([[D0, ch]]), { spot: 100, nowTs: NOW });
     const unit = 0.02 * 100 * 100 * 100 * 0.01;       // gamma * 100 shares * spot^2 * 1%
     a.eq(g.gexByStrike.map(x => x.strike).join(), "90,100,110");
     a.near(g.gexByStrike[0].netGex, -200 * unit); a.near(g.gexByStrike[1].callGex, 100 * unit); a.near(g.gexByStrike[1].putGex, -50 * unit);
     a.near(g.netGexTotal, 150 * unit); a.eq(g.callWall, 110); a.eq(g.putWall, 90);
-    a.near(g.gammaFlip, 105, 1e-9, "the running total goes -150 -> +150 between 100 and 110");
     const two = F.analyzeChainFlow([ch, { ...ch, expiry: D0 + DAY }], { spot: 100, nowTs: NOW });
     a.near(two.netGexTotal, 300 * unit, 1e-6, "expirations add up");
-    const own = F.analyzeChainFlow([chain([[90, null, { oi: 300 }], [110, { oi: 100 }, null]])], { nowTs: NOW });
-    a.near(own.gammaFlip, 105, 1e-9, "the total stays negative: the strikes' own net crosses");
     const calls = F.analyzeChainFlow([chain([[90, { oi: 10 }, null], [110, { oi: 10 }, null]])], { nowTs: NOW });
     a.eq(calls.gammaFlip, null); a.eq(calls.putWall, null);
+  });
+
+  t.test("optlab flow: the gamma flip is the price where all contracts' gamma, worked out again at that price, comes to nothing", a => {
+    const Y = 365 * DAY, K = [70, 80, 90, 95, 100, 105, 110, 120, 130], exps = [D0 + 11 * DAY, D0 + 39 * DAY];
+    const coi = { 100: 300, 105: 900, 110: 1500, 120: 1200, 130: 900 }, poi = { 70: 900, 80: 1400, 90: 1500, 95: 800, 100: 400 };
+    const chs = exps.map(expiry => chain(K.map(k => [k, { oi: coi[k] || 0, iv: 0.4 }, { oi: poi[k] || 0, iv: 0.45 }]), { expiry, refTs: NOW }));
+    const g = F.analyzeChainFlow(chs, { spot: 100, nowTs: NOW });
+    // this file's own sum: normal density of d1 over S sigma sqrt(T), times open interest and S squared; puts against
+    const total = S => chs.reduce((t, ch) => { const T = (ch.expiry + 21 * 3600 - NOW) / Y; return t + ch.rows.reduce((u, r) => u + [[r.call, 1], [r.put, -1]].reduce((v, [c, w]) => {
+      const s = c.iv * Math.sqrt(T), d = Math.log(S / r.strike) / s + s / 2; return v + w * c.oi * Math.exp(-d * d / 2) / (S * s) * S * S; }, 0), 0); }, 0);
+    const size = Math.abs(total(90)) + Math.abs(total(110));
+    a.ok(total(90) < 0 && total(110) > 0, "fixture: it changes sign in between");
+    a.ok(Math.abs(total(g.gammaFlip)) < 0.02 * size, `at ${g.gammaFlip}: ${(total(g.gammaFlip) / size).toFixed(3)} of it is left`);
+    const calls = F.analyzeChainFlow([chain([[100, { oi: 500 }, null], [110, { oi: 500 }, null]], { refTs: NOW })], { spot: 100, nowTs: NOW });
+    a.eq(calls.gammaFlip, null, "only calls: no such price");
   });
 
   t.test("optlab flow: max pain is the strike with the least payout, of the first expiration with open interest", a => {
@@ -115,6 +127,6 @@ export default t => {
 
   t.test("optlab flow: the watchlist scan's symbols", a => {
     a.eq(F.radarSymbols(["spy", "FRED:DGS10", "SNDKUSDC.P", "SNDK", "BTC-USD", "ES=F", "EURUSD=X", "SPY/QQQ", "^VIX"]).join(), "SPY,SNDK,^VIX");
-    a.eq(F.radarSymbols("ABCDEFGHIJ".split("")).length, 8); a.eq(F.radarSymbols(null).length, 0);
+    a.eq(F.radarSymbols("ABCDEFGHIJ".split("")).length, 10, "the whole list"); a.eq(F.radarSymbols(null).length, 0);
   });
 };

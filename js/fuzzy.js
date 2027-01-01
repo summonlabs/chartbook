@@ -64,3 +64,43 @@ export function fuzzyScore(query, text, more = ""){
   score = Math.max(score, whole);
   return Math.max(1, score - Math.min(label.length, 60) / 60);  // of two alike, the shorter label
 }
+
+/* 2.3.3: a company name typed wrong ("mircosoft"), once the symbol search found nothing: the closest names. */
+const KNOWN = `AAPL Apple|MSFT Microsoft|NVDA Nvidia|GOOGL Alphabet|GOOGL Google|AMZN Amazon|META Meta Platforms|META Facebook|TSLA Tesla|BRK-B Berkshire Hathaway|AVGO Broadcom|TSM Taiwan Semiconductor
+LLY Eli Lilly|JPM JPMorgan Chase|JPM JP Morgan|V Visa|MA Mastercard|WMT Walmart|COST Costco|NFLX Netflix|ORCL Oracle|XOM Exxon Mobil|CVX Chevron|UNH UnitedHealth|JNJ Johnson & Johnson|PG Procter & Gamble
+HD Home Depot|KO Coca-Cola|PEP PepsiCo|ABBV AbbVie|MRK Merck|PFE Pfizer|MRNA Moderna|AMD Advanced Micro Devices|INTC Intel|QCOM Qualcomm|MU Micron|TXN Texas Instruments|ASML ASML|ARM Arm Holdings|AMAT Applied Materials
+CRM Salesforce|ADBE Adobe|CSCO Cisco|IBM IBM|NOW ServiceNow|PLTR Palantir|SNOW Snowflake|CRWD CrowdStrike|PANW Palo Alto Networks|SHOP Shopify|UBER Uber|ABNB Airbnb|BKNG Booking|PYPL PayPal|XYZ Block|COIN Coinbase|HOOD Robinhood
+MSTR MicroStrategy|SPOT Spotify|RBLX Roblox|DELL Dell|HPQ Hewlett Packard|SMCI Super Micro Computer|BAC Bank of America|WFC Wells Fargo|GS Goldman Sachs|MS Morgan Stanley|C Citigroup|AXP American Express|BLK BlackRock|SCHW Charles Schwab
+BA Boeing|LMT Lockheed Martin|CAT Caterpillar|DE Deere|GE General Electric|GM General Motors|F Ford|TM Toyota|HMC Honda|RIVN Rivian|LCID Lucid|NIO Nio|MCD McDonald's|SBUX Starbucks|CMG Chipotle|NKE Nike|LULU Lululemon|TGT Target|DIS Disney
+CMCSA Comcast|T AT&T|VZ Verizon|TMUS T-Mobile|UPS United Parcel Service|FDX FedEx|DAL Delta Air Lines|AAL American Airlines|UAL United Airlines|GME GameStop|AMC AMC Entertainment|BABA Alibaba|BIDU Baidu|SONY Sony|NVO Novo Nordisk|SAP SAP
+BTC-USD Bitcoin|ETH-USD Ethereum|SOL-USD Solana|XRP-USD Ripple|DOGE-USD Dogecoin|ADA-USD Cardano`.split(/[|\n]/).map(x => ({ symbol: x.slice(0, x.indexOf(" ")), name: x.slice(x.indexOf(" ") + 1) }));
+const plain = s => norm(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/ (?:inc|corp|corporation|company|co|plc|ltd|limited|ag|se|sa|nv)$/, "");
+/** Letters changed, missing, added or swapped with the next between `a` and `b`; `max` + 1 when more than `max`. */
+function apart(a, b, max){
+  if(Math.abs(a.length - b.length) > max) return max + 1;
+  let prev2 = null, prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for(let i = 1; i <= a.length; i++){
+    const row = [i];
+    for(let j = 1; j <= b.length; j++){
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if(prev2 && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], prev2[j - 2] + 1);
+    }
+    prev2 = prev; prev = row;
+  }
+  return Math.min(prev[b.length], max + 1);
+}
+/** The names closest to `query` ([{symbol, name}], the closest first, at most `limit`): among `own` (the user's symbols with
+    the names on screen) and the well-known ones, one letter off, two from eight letters on. Under four letters: none. */
+export function nearNames(query, own = [], limit = 3){
+  const q = plain(query);
+  if(q.length < 4) return [];
+  const max = q.length >= 8 ? 2 : 1, best = new Map();
+  for(const x of [...own, ...KNOWN]){
+    if(!x?.symbol) continue;
+    const name = plain(x.name), words = new Set([name, name.split(" ")[0], plain(x.symbol)]);
+    let d = max + 1;
+    for(const w of words) if(w.length >= 4) d = Math.min(d, apart(q, w, max));
+    if(d <= max && !(best.get(x.symbol)?.d <= d)) best.set(x.symbol, { d, symbol: x.symbol, name: x.name || "" });
+  }
+  return [...best.values()].sort((a, b) => a.d - b.d).slice(0, limit).map(({ symbol, name }) => ({ symbol, name }));
+}

@@ -1,12 +1,12 @@
-' Chartbook.vbs - start Chartbook with no console window (plan item 11).
+' Chartbook.vbs - start ChartBook with no console window (plan item 11).
 '
-' Double-click it. It finds Python, then runs launch\launch.py hidden: that starts the Chartbook
+' Double-click it. It finds Python, then runs launch\launch.py hidden: that starts the ChartBook
 ' server if it is not already running and opens the app (errors appear in a message box).
 ' Chartbook.bat does the same in a visible console window, for troubleshooting.
 '
 ' Optional arguments, passed on to launch.py (a double-click uses the defaults):
 '   --port N          port (default 8086)
-'   --userdata DIR    data folder (default: userdata\ in the Chartbook folder)
+'   --userdata DIR    data folder (default: userdata\ in the ChartBook folder)
 '   --dry-run         start the server if needed, then print what would be opened instead of
 '                     opening it (alias --no-browser). Run it with cscript so the output has
 '                     somewhere to go:
@@ -48,7 +48,7 @@ Sub Say(text)
   If isConsole Then
     WScript.StdErr.WriteLine text
   Else
-    MsgBox text, vbExclamation, "Chartbook"
+    MsgBox text, vbExclamation, "ChartBook"
   End If
 End Sub
 
@@ -256,7 +256,7 @@ End Function
 Dim i, a, dryRun, extra, cmd, ex, line, outText, errText
 
 If Not fso.FileExists(launcher) Then
-  Say "Chartbook's launcher is missing: " & launcher & vbCrLf & "Copy the whole Chartbook folder again."
+  Say "ChartBook's launcher is missing: " & launcher & vbCrLf & "Copy the whole ChartBook folder again."
   WScript.Quit 1
 End If
 
@@ -275,9 +275,9 @@ For i = 0 To WScript.Arguments.Count - 1
 Next
 
 If Not FindPython() Then
-  Say "Chartbook needs Python 3.9 or newer, and none was found on this computer." & vbCrLf & vbCrLf & _
+  Say "ChartBook needs Python 3.9 or newer, and none was found on this computer." & vbCrLf & vbCrLf & _
       "Install it from https://www.python.org/downloads/ (tick ""Add python.exe to PATH"" in the " & _
-      "installer), then start Chartbook again."
+      "installer), then start ChartBook again."
   WScript.Quit 6
 End If
 
@@ -285,7 +285,7 @@ If whichOnly Then
   If isConsole Then
     WScript.StdOut.WriteLine "PYTHON " & pyExe & pyArgs & "  (" & pyHow & ")"
   Else
-    MsgBox "PYTHON " & pyExe & pyArgs & "  (" & pyHow & ")", vbInformation, "Chartbook"
+    MsgBox "PYTHON " & pyExe & pyArgs & "  (" & pyHow & ")", vbInformation, "ChartBook"
   End If
   WScript.Quit 0
 End If
@@ -320,6 +320,6 @@ If isConsole Then
   If errText <> "" Then WScript.StdErr.Write errText
 Else
   MsgBox "PYTHON " & pyExe & pyArgs & "  (" & pyHow & ")" & vbCrLf & outText & errText, _
-         vbInformation, "Chartbook (dry run)"
+         vbInformation, "ChartBook (dry run)"
 End If
 WScript.Quit ex.ExitCode

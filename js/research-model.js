@@ -34,10 +34,12 @@ export const STATEMENTS = [
 const FLOWS = ["revenue", "cogs", "gross", "rnd", "sga", "opinc", "interest", "pretax", "tax", "netinc", "eps", "dps", "cfo", "da", "sbc", "capex", "fcf",
                "acquisitions", "cfi", "divpaid", "buybacks", "debtissued", "debtrepaid", "cff"];
 
+/** Are the debt and the cash known? Neither is ever taken as 0 (short-term investments not given: there are none). */
+const owes = p => fin(p?.debt) && fin(p?.cash);
 /** One period's ratios (fractions; multiples where named so), from the period's own lines. */
 export function ratiosOf(p){
   if(!p) return {};
-  const invested = fin(p.equity) ? p.equity + (p.debt ?? 0) - (p.cash ?? 0) - (p.stinv ?? 0) : null;
+  const invested = fin(p.equity) && owes(p) ? p.equity + p.debt - p.cash - (p.stinv ?? 0) : null;
   const rate = over(p.tax, p.pretax), kept = rate == null ? 0.79 : 1 - Math.min(0.5, Math.max(0, rate));
   return { grossm: over(p.gross, p.revenue), opm: over(p.opinc, p.revenue), netm: over(p.netinc, p.revenue), fcfm: over(p.fcf, p.revenue),
            roe: over(p.netinc, p.equity), roa: over(p.netinc, p.assets), roic: fin(p.opinc) ? over(p.opinc * kept, invested) : null,
@@ -55,8 +57,23 @@ export function yoyOf(list, i, id){
   }
   return null;
 }
+/** `p` with the last total debt filed before it when it gives none (a 10-Q that leaves it out), at most 400 days old; `debtEnd`:
+    that day. Without one the debt stays unknown. */
+function withDebt(company, p){
+  if(!p || fin(p.debt)) return p;
+  let best = null;
+  for(const x of [...(company?.annual || []), ...(company?.quarterly || [])])
+    if(fin(x.debt) && x.end < p.end && daysBetween(x.end, p.end) <= 400 && (!best || x.end > best.end)) best = x;
+  return best ? { ...p, debt: best.debt, debtEnd: best.end } : p;
+}
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const periodLabel = end => `${MON[+end.slice(5, 7) - 1]} ${end.slice(0, 4)}`;
+/** What a period of latestYear covers: "12 months to Sep 2026", "Year to Dec 2025". */
+export const coversText = p => p ? `${p.annual ? "Year" : "12 months"} to ${periodLabel(p.end)}` : "";
+/** "debt of Dec 2025" when the period's own is not given (withDebt), else "". */
+export const debtWords = p => p?.debtEnd ? `debt of ${periodLabel(p.debtEnd)}` : "";
+/** The periods of a table that come from Yahoo (server/sec.py fill_from): "Jun 2026, Sep 2026", or "". */
+export const fromYahoo = (company, period) => ((period === "quarterly" ? company?.quarterly : company?.annual) || []).filter(p => p.from === "yahoo").map(p => periodLabel(p.end)).join(", ");
 /** A statement as a table: {cols: [{end, label}], rows: [{id, label, kind, cells: [{v, g}]}]}, newest first.
     A line no period has is left out. `period`: "annual" | "quarterly"; `max` columns. */
 export function statementTable(company, statementId, period = "annual", max = 20){
@@ -114,21 +131,21 @@ export function closeOn(bars, day){
 /** The multiples of period `p` at a market value `cap` (the price's currency). */
 export function multiplesAt(p, cap, fx = 1){
   if(!p || !fin(cap) || cap <= 0 || !fin(fx)) return {};
-  const ev = cap + ((p.debt ?? 0) - (p.cash ?? 0) - (p.stinv ?? 0)) * fx;
+  const ev = owes(p) ? cap + (p.debt - p.cash - (p.stinv ?? 0)) * fx : null;
   const ebitda = fin(p.opinc) && fin(p.da) ? p.opinc + p.da : null, x = v => fin(v) ? v * fx : null;
   return { pe: over(cap, x(p.netinc)), ps: over(cap, x(p.revenue)), pb: over(cap, x(p.equity)), pfcf: over(cap, x(p.fcf)),
-           evebitda: ev > 0 ? over(ev, x(ebitda)) : null, divy: fin(p.divpaid) ? p.divpaid * fx / cap : null };
+           evebitda: fin(ev) && ev > 0 ? over(ev, x(ebitda)) : null, divy: fin(p.divpaid) ? p.divpaid * fx / cap : null };
 }
 /** Everything one company's comparison and valuation read. `quote`: {price, marketCap}; `bars` its daily closes.
     -> {company, last, price, cap, shares, fx, now: {ratios, multiples, growth}, past: [{end, ...}]} */
 export function companyFigures(company, quote, { bars = null, fx = 1 } = {}){
-  const last = latestYear(company), price = num(quote?.price), cap = num(quote?.marketCap), annual = company?.annual || [];
-  const a0 = annual[annual.length - 1];
-  const shares = over(cap, price), ref = num(a0?.shares) ?? num(last?.shares);
+  const last = withDebt(company, latestYear(company)), price = num(quote?.price), cap = num(quote?.marketCap), annual = company?.annual || [];
+  const shares = over(cap, price), ref = num(annual.findLast(p => fin(p.shares))?.shares) ?? num(last?.shares);   // (a year from Yahoo has no count)
   const now = { ...ratiosOf(last), ...multiplesAt(last, cap, fx), revg: cagr(company, "revenue", 1), revg5: cagr(company, "revenue", 5), nig5: cagr(company, "netinc", 5),
                 fcfg5: cagr(company, "fcf", 5), payout: over(last?.divpaid, last?.netinc), ndebitda: null, buyback: cagr(company, "shares", 5) };
-  if(last && fin(last.debt) && fin(last.opinc) && fin(last.da)) now.ndebitda = over(last.debt - (last.cash ?? 0) - (last.stinv ?? 0), last.opinc + last.da);
-  const past = annual.map((p, i) => {
+  if(owes(last) && fin(last.opinc) && fin(last.da)) now.ndebitda = over(last.debt - last.cash - (last.stinv ?? 0), last.opinc + last.da);
+  const past = annual.map((year, i) => {
+    const p = withDebt(company, year);
     const c = closeOn(bars, p.end), sh = shares == null ? null : shares * (fin(p.shares) && ref > 0 ? p.shares / ref : 1);
     return { end: p.end, ...ratiosOf(p), ...multiplesAt(p, c != null && sh != null ? c * sh : null, fx), revg: yoyOf(annual, i, "revenue") };
   }).slice(-10);
@@ -193,12 +210,12 @@ export function presentValue(c0, g, r, gt){
     no such figure (no free cash flow filed, a loss, no dividend). `a`: assumptions in percent and multiples. */
 export function fairValues(f, a){
   const p = f?.last, sh = f?.shares; if(!p || !(sh > 0) || !fin(f.fx)) return { dcf: null, multiples: null, dividend: null };
-  const per = v => v * f.fx / sh, net = (p.cash ?? 0) + (p.stinv ?? 0) - (p.debt ?? 0), pos = v => fin(v) && v > 0 ? v : null;
+  const per = v => v * f.fx / sh, net = owes(p) ? p.cash + (p.stinv ?? 0) - p.debt : null, pos = v => fin(v) && v > 0 ? v : null;
   const g = a.growth / 100, r = a.discount / 100, t = a.terminal / 100;
   const pv = p.fcf > 0 ? presentValue(p.fcf, g, r, t) : null;
   const parts = [fin(a.pe) && p.netinc > 0 ? per(p.netinc) * a.pe : null, fin(a.pfcf) && p.fcf > 0 ? per(p.fcf) * a.pfcf : null].filter(fin);
   const dv = p.divpaid > 0 ? presentValue(p.divpaid, a.divg / 100, r, t) : null;
-  return { dcf: pv == null ? null : pos(per(pv + net)), multiples: parts.length ? parts.reduce((s, v) => s + v, 0) / parts.length : null, dividend: dv == null ? null : pos(per(dv)) };
+  return { dcf: pv == null || net == null ? null : pos(per(pv + net)), multiples: parts.length ? parts.reduce((s, v) => s + v, 0) / parts.length : null, dividend: dv == null ? null : pos(per(dv)) };
 }
 export const METHODS = [
   { id: "dcf", label: "Discounted cash flow", tip: "What the company's future free cash flow is worth today, plus its cash and less its debt" },
@@ -328,12 +345,22 @@ export const SCREEN_FILTERS = [
 export const SCREEN_SECTORS = ["Basic Materials", "Communication Services", "Consumer Cyclical", "Consumer Defensive", "Energy", "Financial Services",
   "Healthcare", "Industrials", "Real Estate", "Technology", "Utilities"];
 export const SCREEN_PRESETS = [
-  { id: "value", label: "Value", filters: [["mcap", "gt", 2], ["pe", "gt", 0], ["pe", "lt", 15], ["pb", "lt", 2], ["de", "lt", 100], ["roe", "gt", 10]] },
+  { id: "value", label: "Value", filters: [["mcap", "gt", 2], ["pe", "gt", 0], ["pe", "lt", 15], ["pb", "gt", 0], ["pb", "lt", 2], ["de", "lt", 100], ["roe", "gt", 10]] },
   { id: "quality", label: "Quality", filters: [["mcap", "gt", 10], ["roic", "gt", 15], ["net", "gt", 15], ["de", "lt", 100], ["revg", "gt", 5]] },
   { id: "growth", label: "Growth", filters: [["mcap", "gt", 2], ["revg", "gt", 25], ["epsg", "gt", 25], ["gross", "gt", 40]] },
   { id: "dividend", label: "Dividend growers", filters: [["mcap", "gt", 5], ["yield", "gt", 2], ["divyears", "gt", 10], ["de", "lt", 200]] },
   { id: "small", label: "Profitable small caps", filters: [["mcap", "gt", 0.3], ["mcap", "lt", 2], ["net", "gt", 10], ["roe", "gt", 15], ["revg", "gt", 10]] },
 ];
+/** The rows as shown: {rows, left (how many of `raw` are left out)}. Yahoo picks and sorts by figures it does not send; the
+    ones it sends can say otherwise. So a row whose P/E breaks a filter is left out; a P/B that does is not shown (an ADR's is
+    a share's book value under the price of several); preferred shares are no companies; and the rows are in the order of the
+    figures on screen (`key`: the row's field, null: as the server sorts), those without one last. */
+export function screenRows(raw, filters, key, dir){
+  const breaks = (id, v) => fin(v) && filters.some(([f, op, x]) => f === id && !(op === "gt" ? v > x : v < x));
+  const rows = raw.filter(r => !/-P[A-Z]?$/.test(r.symbol) && !breaks("pe", r.trailingPE)).map(r => breaks("pb", r.priceToBook) ? { ...r, priceToBook: null } : r);
+  if(key){ const m = dir === "asc" ? 1 : -1; rows.sort((a, b) => fin(a[key]) && fin(b[key]) ? m * (a[key] - b[key]) : fin(b[key]) - fin(a[key])); }
+  return { rows, left: raw.length - rows.length };
+}
 /** Saved filters -> clean ones: known ids, a finite number, at most 16. */
 export const cleanFilters = list => (Array.isArray(list) ? list : []).filter(f => Array.isArray(f) && SCREEN_FILTERS.some(x => x.id === f[0]) && (f[1] === "gt" || f[1] === "lt")
   && fin(f[2]) && Math.abs(f[2]) < 1e6).slice(0, 16).map(f => [f[0], f[1], f[2]]);

@@ -33,7 +33,7 @@ import { setExtendedLine } from "./quote.js";
 import { registerSidebarTab, selectTab } from "./sidebar.js";
 import { setTip } from "./tooltip.js";
 import { loadPaneShown, loadPaneView } from "./load-ui.js";
-import { stripChips, detailsModel, extInfo, instrumentKind, summaryWanted, quoteDue, summaryDue, summaryEntry,
+import { stripChips, detailsModel, rateNeeded, extInfo, instrumentKind, summaryWanted, quoteDue, summaryDue, summaryEntry,
          SUMMARY_MODULES, SETTLE_MS, RETRY_MS } from "./keystats-model.js";
 import { storeQuotes, heldQuote, clearQuotes, quotePending, markPending, quoteCarried, noteQuoteError, quoteSpeaks } from "./quote-store.js";
 
@@ -100,8 +100,25 @@ function source(now = Date.now()){
   const kind = instrumentKind(meta, qe?.q, sym);
   const pane = !meta && loadPaneShown(), pv = pane ? loadPaneView() : null;
   const stuck = pane && (!pv || K(pv.symbol) === k);
-  return { sym, meta, quote: qe?.q || null, summary: se && se.ok ? se.data : null,
+  const src = { sym, meta, quote: qe?.q || null, summary: se && se.ok ? se.data : null };
+  return { ...src, fx: rateFor(src, now),
            quoteStatus: quoteStatus(k, now, stuck), summaryStatus: summaryStatus(k, kind, now, stuck), now, kind, stuck };
+}
+/* An ADR's accounts are in another currency than its price (keystats-model.js rateNeeded): that rate, asked once an hour. */
+const RATE_MAX_AGE = 3600 * 1000, rates = new Map();      // "TWDUSD=X" -> {rate, at, tried}
+function rateFor(src, now){
+  const pair = rateNeeded(src);
+  if(!pair) return null;
+  const e = rates.get(pair) || { rate: null, at: -Infinity, tried: -Infinity };
+  rates.set(pair, e);
+  if(now - e.at >= RATE_MAX_AGE && now - e.tried >= RETRY_MS && now >= crumblessUntil && !(typeof document !== "undefined" && document.hidden)){
+    e.tried = now;
+    fetchQuote([pair], { channel: "ks-rate" }).then(a => {
+      const r = a.data?.quoteResponse?.result?.[0]?.regularMarketPrice;
+      if(r > 0){ e.rate = r; e.at = Date.now(); renderKeyStats(); }
+    }, err => { if(isAbortError(err)) e.tried = -Infinity; });
+  }
+  return e.rate;
 }
 const crumbless = e => !!e && (e.status === 503 || e.status === 401);
 function askQuote(sym){

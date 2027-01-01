@@ -1,11 +1,11 @@
 @echo off
-rem Chartbook.bat - start Chartbook in a visible console window (plan item 11).
+rem Chartbook.bat - start ChartBook in a visible console window (plan item 11).
 rem For troubleshooting: the server's output shows in this window, and closing the window (or
 rem Ctrl+C) stops the server this window started. Chartbook.vbs does the same with no window.
 rem
 rem Optional arguments, passed on to launch.py (a double-click uses the defaults):
 rem   --port N          port (default 8086)
-rem   --userdata DIR    data folder (default: userdata\ in the Chartbook folder)
+rem   --userdata DIR    data folder (default: userdata\ in the ChartBook folder)
 rem   --dry-run         start the server if needed, then print what would be opened instead of
 rem                     opening it (alias --no-browser)
 rem   --server-only     start the server if needed and open nothing
@@ -21,7 +21,7 @@ rem   4. the Microsoft Store / Python install manager alias, only when a Python 
 rem      installed (without one the alias just opens the Store); steps 1 and 2 skip it for that reason
 rem Exit codes: 6 no Python found, otherwise launch.py's (see launch.py).
 setlocal EnableExtensions DisableDelayedExpansion
-title Chartbook
+title ChartBook
 set "CD_LAUNCH=%~dp0launch.py"
 set "CD_PY="
 set "CD_PYARG="
@@ -42,9 +42,9 @@ exit /b 0
 exit /b %ERRORLEVEL%
 
 :nopython
-echo Chartbook needs Python 3.9 or newer, and none was found on this computer.
+echo ChartBook needs Python 3.9 or newer, and none was found on this computer.
 echo Install it from https://www.python.org/downloads/ (tick "Add python.exe to PATH" in the
-echo installer), then start Chartbook again.
+echo installer), then start ChartBook again.
 pause
 exit /b 6
 

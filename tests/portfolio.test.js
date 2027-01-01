@@ -11,6 +11,7 @@ import { buildBook, portfolioView, dayChangeOf, txErrors, normTx, sortTxs, cashO
          guessMapping, headerSig, parseNumber, parseDateText, guessDateFormat, actionOf, mapRows, txKey, markDuplicates,
          rememberMapping, newId, isDay, convertTxs, ALLOC_VIEWS, TX_SYMBOL_RE, MAPPINGS_MAX, POSITION_COLUMNS, SORT_IDS,
          cleanAccountName, sameAccount, ACCOUNT_NAME_MAX } from "../js/portfolio-model.js";
+import * as PM from "../js/portfolio-model.js";
 import { KIND_ORDER, KIND_TEXT, markSide, markShape, markColorKey, groupMarks, placeOnBars, tipLines, thinned, TRADE_TIP_MAX } from "../js/events.js";
 import { createChartView, posLineOptions, createEquityChart, equitySeriesSpecs } from "../js/chart.js";
 import { syncHoldingsList, deleteList, duplicateList, renameList, needsSeed } from "../js/watchlists-model.js";
@@ -156,6 +157,27 @@ export default function(t){
     a.eq(missingSplits(txs, () => [{ day: "2026-01-08", ratio: 2 }]).length, 1, "10 held, not -10");
   });
 
+  t.test("2026-12-31: a purchase in another currency costs what it did that day: 50 SAP.DE at 170 EUR on 2024-04-02, the euro at 1.0769 then and 1.054 now", a => {
+    const txs = [T("d", "2024-01-02", "deposit", "", 0, 10000), T("b", "2024-04-02", "buy", "SAP.DE", 50, 170)];
+    // Yahoo's rows: the day's opening in both places, so a day ends at the next one's
+    const eur = [["2024-04-01", 1.0793], ["2024-04-02", 1.0737], ["2024-04-03", 1.076855182647705], ["2024-04-04", 1.09]].map(([time, v]) => ({ time, open: v, close: v })), now = 1.0539628;
+    a.eq(PM.rateOnDay(eur, "2024-04-02"), 1.076855182647705); a.eq(PM.rateOnDay(eur, "2024-04-07"), 1.09, "a Sunday after the last row: that row");
+    a.eq(PM.rateOnDay(eur, "2024-05-01"), null, "none within 10 days"); a.eq(PM.rateOnDay(eur, "2024-03-01"), null, "before the history"); a.eq(PM.rateOnDay(null, "2024-04-02"), null);
+    const rate = (s, day) => s === "SAP.DE" ? PM.rateOnDay(eur, day) ?? now : 1, book = buildBook(txs), dollars = buildBook(convertTxs(txs, rate));
+    a.near(dollars.cash, 846.73, 0.005, "10,000 less 8,500 EUR at 1.0769 (was 1,041.32, and moving with the euro)");
+    const v = portfolioView(book, () => ({ price: 195.5, currency: "EUR" }), { dollars, fxOf: () => now }), r = v.rows[0];
+    a.near(r.cost, 9153.27, 0.005, "the cost, in dollars"); a.near(r.value, 10302.49, 0.005); a.near(r.totalPL, 1149.22, 0.01); a.near(r.totalPct, 12.555, 0.001);
+    a.near(v.summary.cash, 846.73, 0.005); a.near(v.summary.value, 11149.22, 0.01); a.near(r.ownAvgCost, 170, 1e-9, "and a share's in euros");
+    const sold = [...txs, T("s", "2024-04-03", "sell", "SAP.DE", 50, 180)];
+    const g = portfolioView(buildBook(sold), () => ({ price: 195.5, currency: "EUR" }), { dollars: buildBook(convertTxs(sold, rate)), fxOf: () => now, year: "2024" });
+    a.near(g.summary.realizedYTD, 50 * 180 * 1.09 - 9153.269, 0.001, "a sale at its own day's rate");
+  });
+  t.test("2026-12-31: what is in euros is never written with a dollar sign: the legend's profit, a transaction's amount", a => {
+    const p = buildBook([T("b", "2024-04-02", "buy", "SAP.DE", 50, 170)]).positions[0];
+    a.eq(positionReadout(p, 195.5, { currency: "EUR" }).text, "Position 50 sh · avg 170.00 · P/L +1275 EUR (+15.0%)");
+    a.eq(positionReadout(p, 195.5, { currency: "USD" }).pl, "P/L +$1275.00 (+15.0%)");
+    a.eq(money(-8500, { sign: true, currency: "EUR" }), "-8500 EUR"); a.eq(money(-8500.5, { currency: "GBp" }), "-8500.50 GBp"); a.eq(money(5, { currency: null }), "$5.00");
+  });
   t.test("portfolio: a holding in another currency is converted, or left out of the totals, never added 1:1", a => {
     const txs = [T("b", "2026-01-05", "buy", "AAPL", 10, 100), T("j", "2026-01-05", "buy", "7203.T", 100, 2000), T("s", "2026-01-06", "sell", "7203.T", 50, 2400)];
     const figs = { AAPL: { price: 110, change: 1, currency: "USD" }, "7203.T": { price: 3000, change: 30, currency: "JPY" } }, book = buildBook(txs), of = s => figs[s];

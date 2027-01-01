@@ -25,7 +25,7 @@ import { loadFailKind, loadFailReason, failLabel, failToastText, failPane, rever
 import { loadIndicator, paintChartArea, showLoadPane, hideLoadPane, loadPaneView, setPaneStatus, checkedClock } from "./load-ui.js";
 import { renderIntervalButtons, renderRangeButtons, renderTypeBtn } from "./toolbar.js";
 import { compareFollow, compareTick } from "./compare.js";   // item 20
-import { parseCandles, liveRangeFor, mergeLive, sameLiveTick, liveMeta, liveTrade, fillBucket, fillFor, refill, uncarryDay, lackBucket } from "./candles.js";
+import { parseCandles, liveRangeFor, mergeLive, sameLiveTick, liveMeta, liveTrade, fillBucket, fillFor, refill, uncarryDay, lackBucket, daysLacking, wholeDay, withDays } from "./candles.js";
 import { splitAfterTail, DISK_WAIT_MS, isCollected, joinCollected, fromOther, otherOf } from "./bar-store-model.js";   // item 27: the tail after a disk paint
 import { loadSpan, spanWindow, rangeLogical, barMoments, keptLogical, zoomOf, zoomLogical, windowBack, keepShown, laterHeld, mergeEvents, prependBars, scaleDividends, addedEvents } from "./history-model.js";   // item 18
 import { historyShown } from "./history.js";   // item 18: the backfill follows the bars on screen
@@ -278,6 +278,7 @@ function keepFill(k, f){
 const sameData = (a, b) => !!a && !!b && a.symbol === b.symbol && a.interval === b.interval && !!a.prepost === !!b.prepost;
 /** `cs` with its last bar completed from the earlier days held for it (a new array), or `cs`. */
 function withFill(view, cs){
+  if(view?.interval === "1d") return cs && cs.length ? withDays(cs, daysLacking(cs, { instrumentType: coinLike(view.symbol) ? "CRYPTOCURRENCY" : "" }).map(d => fills.get(fillKey(view.symbol, "1d", d))?.bar)) : cs;
   const n = cs ? cs.length : 0, b = n ? cs[n - 1] : null;
   if(!b || !b.partial || !view) return cs;
   const base = fillFor(b, fills.get(fillKey(view.symbol, view.interval, b.time)));
@@ -320,6 +321,42 @@ function askLack(inst, view){
     if(whole) putLack(inst, view, whole);
   }).catch(() => { if(lackAsked === k) lackAsked = ""; });
 }
+/* Local: a day missing from a daily chart (a coin's, blank in Yahoo's answer: BTC-USD 2026-12-31), or sent with a close and
+   zeros (ES=F that evening), made from the symbol's 60m bars: one request (channel "fill"), held like the fills above, so
+   every later answer and poll gets it back with no request; a day without hours is asked again LACK_RETRY_MS later. */
+const coinLike = sym => /-USDT?$|-[A-Z]{3}$/.test(String(sym ?? "").toUpperCase());
+let daysAsked = "";
+function askDays(inst, view){
+  const mo = inst.model;
+  if(!view || view.interval !== "1d" || isFred(view.symbol) || isQuoteless(view.symbol)) return;
+  const want = daysLacking(mo.candles, mo.meta).filter(d => { const f = fills.get(fillKey(view.symbol, "1d", d)); return !f || f.retryAt <= Date.now(); });
+  const asked = view.symbol + "|" + want.join();
+  if(!want.length || daysAsked === asked) return;
+  daysAsked = asked;
+  fetchChart({ symbol: view.symbol, interval: "60m", range: "1mo" }, { channel: channelOf(inst, "fill") }).then(ans => {
+    if(daysAsked === asked) daysAsked = "";
+    const res = ans?.data?.chart?.result?.[0];
+    if(!res) return;
+    const hours = parseCandles(res, "60m");
+    for(const d of want){
+      const b = wholeDay(hours, d, res.meta || mo.meta);
+      keepFill(fillKey(view.symbol, "1d", d), { bucket: d, bar: b, ...(b?.made === "day" ? {} : { retryAt: Date.now() + LACK_RETRY_MS }) });
+    }
+    const L = my(inst);
+    if(!L.shownView || !sameData(view, L.shownView) || mo.loadedSeq !== mo.loadSeq || !inst.view.hasChart()) return;
+    const was = mo.candles, next = withFill(view, was);
+    if(next === was) return;
+    const r = inst.view.visibleLogicalRange(), last = next[next.length - 1];
+    mo.candles = next;
+    inst.view.setData({ prec: pricePrec(mo.meta.regularMarketPrice ?? last.close, mo.meta.priceHint), resetScale: false,
+                        range: carryLogicalRange(r, was.map(c => c.time), next.map(c => c.time)) });
+    renderLegend(inst, last);
+    if(isActive(inst)) renderKeyStats();
+    scaleTick(inst);
+    requestAnimationFrame(() => redrawDrawings(inst));
+    persistShown(inst);
+  }).catch(() => { if(daysAsked === asked) daysAsked = ""; });
+}
 /** The lacking bucket's bar `whole` put before the last bar on chart `inst`'s screen (still that view, still lacking it). */
 function putLack(inst, view, whole){
   const L = my(inst), mo = inst.model, n = mo.candles.length;
@@ -338,6 +375,7 @@ function putLack(inst, view, whole){
     (a tail update). Final audit A10 fix round 1: or with a bar naming a bucket they lack (askLack). */
 function askFill(inst, view){
   askLack(inst, view);
+  askDays(inst, view);
   const mo = inst.model, n = mo.candles.length, b = n ? mo.candles[n - 1] : null;
   if(!view || !b || !b.partial || (view.interval !== "1wk" && view.interval !== "1mo") || isFred(view.symbol)) return;
   const k = fillKey(view.symbol, view.interval, b.time), asked = k + "|" + b.partial;
@@ -846,7 +884,7 @@ function revalidate(inst, view, ans, r, cs0, opts = {}){
     if(reRange && m.candles.length > n0) inst.view.placeWindow(rangeLogical(rangeNow, m.candles, view.interval, rightOffsetNow()));
     noteSession(inst, view, fetchedAt, r);                 // before the header is rendered, as above
     if(how.kind === "tail") requestAnimationFrame(() => redrawDrawings(inst));
-    if(m.candles[m.candles.length - 1]?.partial || lackOf(m.candles)) askFill(inst, L.shownView);   // item 27: a W/M bar of one day (another day's)
+    if(m.candles[m.candles.length - 1]?.partial || lackOf(m.candles) || (view.interval === "1d" && daysLacking(m.candles, m.meta).length)) askFill(inst, L.shownView);   // item 27: a W/M bar of one day (another day's)
     renderLegend(inst, m.candles[m.candles.length-1]);
     if(active){
       renderQuote();
@@ -1500,7 +1538,7 @@ export async function refreshLive(inst = activeChart()){
     const over = held ? overlayBar(cs[cs.length - 1], held) : null;
     if(over) applied.push(...mergeLive(cs, [over]));
     inst.view.tickBars(applied);                              // update() on every series, indicator tails only
-    if(cs[cs.length - 1]?.partial || lackOf(cs)) askFill(inst, L.shownView);   // item 18: a new day of such a bar: its earlier days again
+    if(cs[cs.length - 1]?.partial || lackOf(cs) || (iv === "1d" && daysLacking(cs, m.meta).length)) askFill(inst, L.shownView);   // item 18: a new day of such a bar: its earlier days again
     askPeriods(inst);                                         // final audit A6: a new trade date: the day that ended, final now
     renderLegend(inst, cs[cs.length-1]);
     if(active){

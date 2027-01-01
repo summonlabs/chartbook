@@ -39,7 +39,7 @@
    only when it changed, and a chart's columns are rebuilt only when their count changes, so an
    unchanged tick writes nothing. */
 import { state } from "./state.js";
-import { fetchTimeseries, isAbortError } from "./api.js";
+import { fetchTimeseries, fetchCompany, isAbortError } from "./api.js";
 import { isFeedFailure } from "./staleness.js";
 import { registerSidebarTab } from "./sidebar.js";
 import { setPref } from "./toolbar.js";
@@ -51,7 +51,7 @@ import { loadPaneShown, loadPaneView } from "./load-ui.js";
 import { instrumentKind, keyFigures } from "./keystats-model.js";
 import { normPrefs } from "./prefs.js";
 import { FIN_TYPES, FIN_SERIES, FIN_PERIODS, REC_KEYS, UPGRADES_SHOWN, FIN_MAX_AGE, RETRY_MS, SETTLE_MS,
-         parseTimeseries, finModel, finTabApplies } from "./financials-model.js";
+         parseTimeseries, lacksCompany, withCompany, finModel, finTabApplies } from "./financials-model.js";
 
 const K = s => String(s ?? "").trim().toUpperCase();
 const pageHidden = () => typeof document !== "undefined" && !!document.hidden;
@@ -97,6 +97,7 @@ function ask(k, now){
     // statements held stay on screen: entryStatus), so the next try waits FIN_MAX_AGE from this
     // one; it was "ok" with the old `at`, and every paint after the answer asked again at once
     e.status = parsed.count ? "ok" : "nodata";
+    if(e.company) e.parsed = withCompany(e.parsed, e.company);
   }).catch(err => {
     if(isAbortError(err)){ e.tried = -Infinity; return; }        // superseded (another symbol): not a try
     // fix round 1: only a refusal is "no data" (404, another 4xx: not asked again this session);
@@ -107,6 +108,17 @@ function ask(k, now){
     e.inflight = false;
     scheduleRender();
   });
+}
+
+/** What Yahoo sends nothing for (2026-12-31: the earnings per share) from the company's SEC filings, asked once per symbol on a
+    channel of its own (the next symbol's request never aborts it); a failure again after RETRY_MS, no filings (404) not. */
+const companyDue = e => e?.parsed && !e.company && !e.companyBusy && e.companyLast !== "nodata" && lacksCompany(e.parsed) ? (e.companyTried ?? -Infinity) + RETRY_MS : Infinity;
+function ensureCompany(k, now = Date.now()){
+  const e = series.get(k);
+  if(!k || pageHidden() || now < companyDue(e)) return;
+  e.companyBusy = true; e.companyTried = now;
+  fetchCompany(k, { channel: "fin-company:" + k, timeout: 60000 }).then(a => { e.company = a?.data || null; e.companyLast = e.company ? "ok" : "failed"; e.parsed = withCompany(e.parsed, e.company); },
+    err => { e.companyLast = isAbortError(err) || isFeedFailure(err) ? "failed" : "nodata"; }).finally(() => { e.companyBusy = false; scheduleRender(); });
 }
 
 /* ---------------- which symbols have the tab ---------------- */
@@ -168,6 +180,7 @@ function ensure(){
   const kind = kindNow();
   if(kind == null || !finTabApplies(kind)) return;
   ensureSeries(sym);
+  ensureCompany(sym);
 }
 function scheduleRender(){
   if(!started || !shown || renderTimer) return;
@@ -178,7 +191,8 @@ function scheduleRender(){
 function clearRetry(){ if(retryTimer){ clearTimeout(retryTimer); retryTimer = null; } retryAt = Infinity; }
 function armRetry(now = Date.now()){
   const e = series.get(K(state.symbol));
-  const due = shown && !pageHidden() && e && !e.inflight && e.status === "failed" ? e.tried + RETRY_MS : Infinity;
+  const due = shown && !pageHidden() && e && !e.inflight && e.status === "failed" ? e.tried + RETRY_MS
+            : shown && !pageHidden() && e?.companyLast === "failed" ? companyDue(e) : Infinity;
   if(due === retryAt && retryTimer) return;
   clearRetry();
   if(!Number.isFinite(due)) return;
@@ -277,7 +291,7 @@ function mount(panel){
     const last = el("span", "fn-last"), lv = el("b", "num"), lg = el("span", "fn-g");
     last.append(lv, lg); g.head.append(last);
     const bars = el("div", "fn-bars"); bars.setAttribute("role", "img");
-    const empty = el("p", "fn-small", "No figures from Yahoo."); empty.hidden = true;
+    const empty = el("p", "fn-small", "No figures."); empty.hidden = true;
     g.sec.append(bars, empty);
     charts.set(s.id, { ...g, lv, lg, bars, empty });
   }

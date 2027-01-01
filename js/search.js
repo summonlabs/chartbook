@@ -15,9 +15,10 @@ import { mountEmptyState } from "./empty-state.js";
 import { modalOpened, modalClosed } from "./modal.js";
 import { announceSoon, cancelAnnounce } from "./announce.js";
 import { showChartView } from "./layout.js";
-import { parseRatio, ratioQuery, ratioResult, ratioResults } from "./compare-model.js";
+import { ratioQuery, ratioResult, ratioResults } from "./compare-model.js";
 import { parseFred } from "./userdata.js";              // item 25
 import { fredResults } from "./fred-model.js";
+import { nearNames } from "./fuzzy.js";
 import { displaySymbol, resolveFutureInput, searchFutures, offlineFutures, mergeFutureResults, futureSearchItem } from "./tv-symbols.js";
 
 /* Item 20: other modes the search opens in (js/compare.js: "compare"), each {title, pick(sym),
@@ -112,11 +113,16 @@ export function typedSymbol(q, ratio = false, fred = false){
   if(fred && parseFred(s)) return parseFred(s).symbol;      // item 25
   // item 20: "AAPL/SPY" (fix round 2: a ratio whatever it reads like; a typed ratio is always listed,
   // and a share class comes first only once Yahoo's search names it: startSearch)
-  if(ratio){ const r = parseRatio(s); if(r) return r.symbol; }
+  if(ratio){ const r = ratioQuery(s).ratio; if(r) return r.symbol; }
   const fut = resolveFutureInput(s);
   if(fut) return fut;
+  const rq = ratioQuery(s);
+  if(rq.pair) return rq.pair.symbol;                       // 2.3.3: "EUR/USD"
+  if(!rq.ratio && rq.cls) return rq.cls;                   // "BRK.B": Yahoo's BRK-B
   return SYMBOL_RE.test(s) ? s : null;
 }
+/** 2.3.3: the user's own symbols with the names on screen (the closest names to a misspelt one: fuzzy.js nearNames). */
+export const ownNames = () => state.watch.map(symbol => ({ symbol, name: wlData[symbol]?.name || "" }));
 /** Item 45: the list is empty: the shared empty state, with what Enter does now (open or add the
     typed text as a symbol anyway, when it can be one). `failed`: the search itself did not answer. */
 function showNoMatches(q, failed){
@@ -229,7 +235,13 @@ function startSearch(delay){
   // one asks Yahoo's search for the hyphenated spelling ("BRK-B") too, and Enter waits for the
   // answer (shownQuery stays unset): the class comes first only when Yahoo lists exactly it, else
   // the ratio stays alone (GM/F, AAPL/V). Fix round 1 offered a made-up "GM-F" first.
-  const rq = ratioOk() ? ratioQuery(q) : { ratio: null, cls: null }, { ratio, cls } = rq;
+  // 2.3.3: "eur/usd" is its currency pair at once, in every mode; "brk.b" asks for BRK-B
+  const rq = ratioQuery(q), ratio = ratioOk() ? rq.ratio : null, cls = ratio || !rq.ratio ? rq.cls : null;
+  if(rq.pair){
+    searchResults = [rq.pair]; searchSel = 0; shownQuery = q;
+    renderResults(); speakResults(false);
+    return;
+  }
   if(ratio){
     searchResults = [ratioResult(ratio)]; searchSel = 0; shownQuery = cls ? null : q;
     renderResults();
@@ -243,7 +255,14 @@ function startSearch(delay){
       searchResults = ratio ? ratioResults(rq, quotes) : mergeFutureResults(q, quotes);      // fix round 2: the share class first where Yahoo knows it
       if(own) searchResults = [own, ...searchResults];     // item 40 (the one selected since: the list grew under it)
       searchSel = 0; shownQuery = q;
+      const near = searchResults.length ? [] : nearNames(q, ownNames());
+      if(near.length){
+        // 2.3.3: nothing found: the closest names, none selected (Enter alone still opens the text as typed)
+        searchResults = near.map(r => ({ symbol: r.symbol, shortname: r.name, quoteType: "", exchDisp: "" })); searchSel = -1;
+        searchHint("Did you mean");
+      }
       renderResults();
+      if(near.length) showNoMatches(q, false);
       speakResults(false);
     },
     failed: () => {
@@ -260,7 +279,8 @@ function startSearch(delay){
       }
     },
     // fix round 1: an Enter pressed for this text before its answer came acts on it now
-    done: () => { if(enterFor === q){ enterFor = null; pickEnter(); } },
+    // (2.3.3: with the closest names on offer it stays: the next Enter is for what is on screen)
+    done: () => { if(enterFor === q){ enterFor = null; if(searchSel >= 0 || !searchResults.length) pickEnter(); } },
   });
 }
 function renderResults(){
@@ -275,6 +295,7 @@ function renderResults(){
     // every field is a search-response string: escaped (item 6)
     b.innerHTML = `<span class="rsym">${escapeHtml(r.display || displaySymbol(r.symbol))}</span><span class="rname">${escapeHtml(r.shortname||r.longname||"")}</span>
       <span class="rtype">${escapeHtml(TYPE_LABEL[r.quoteType]||r.typeDisp||r.quoteType||"")}</span><span class="rexch">${escapeHtml(r.exchDisp||r.exchange||"")}</span>`;
+    const type = b.querySelector(".rtype"); if(type && !type.textContent) type.remove();       // (no empty pill)
     b.addEventListener("click", ()=>pickResult(i));
     host.appendChild(b);
   });
@@ -285,7 +306,7 @@ function renderResults(){
 function speakResults(failed){
   const n = searchResults.length, box = $("#resEmpty");
   const first = searchResults[0];
-  const t = failed ? "Search isn't answering." : first?.quoteType === "INTERVAL" ? `${first.shortname}. Enter to switch${n > 1 ? `, or the arrow keys for ${n - 1} symbol${n === 2 ? "" : "s"}` : ""}.` : n ? `${n} result${n === 1 ? "" : "s"}. Arrow keys to choose, Enter to ${searchMode === "add" ? "add" : "open"}.`
+  const t = failed ? "Search isn't answering." : n && searchSel < 0 && shownQuery ? `No matches. Did you mean ${first.shortname || first.symbol}? The arrow keys choose.` : first?.quoteType === "INTERVAL" ? `${first.shortname}. Enter to switch${n > 1 ? `, or the arrow keys for ${n - 1} symbol${n === 2 ? "" : "s"}` : ""}.` : n ? `${n} result${n === 1 ? "" : "s"}. Arrow keys to choose, Enter to ${searchMode === "add" ? "add" : "open"}.`
           : (box?.querySelector(".es-title")?.textContent || "No matches") + ". " + (box?.querySelector(".es-text")?.textContent || "");
   announceSoon("search", t, 500);
 }

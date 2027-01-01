@@ -20,6 +20,7 @@ SEC_TIMEOUT = 30            # a large bank's facts are 8 MB
 TTL_CIK = 24 * 3600
 TTL_FACTS = 12 * 3600
 TTL_FILINGS = 15 * 60
+TTL_PARTIAL = 10 * 60      # figures Yahoo could not complete just now
 TTL_SCREEN = 300
 FILINGS_KEPT = 400
 MAX_CIKS = 3
@@ -44,9 +45,9 @@ LINES = {
     "cogs": ("flow", "CostOfRevenue CostOfGoodsAndServicesSold CostOfGoodsSold CostOfSales"),
     "gross": ("flow", "GrossProfit"),
     "rnd": ("flow", "ResearchAndDevelopmentExpense ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"),
-    "sga": ("flow", "SellingGeneralAndAdministrativeExpense GeneralAndAdministrativeExpense SellingGeneralAndAdministrativeExpenseIFRS"),
+    "sga": ("flow", "SellingGeneralAndAdministrativeExpense SellingGeneralAndAdministrativeExpenseIFRS"),
     "opinc": ("flow", "OperatingIncomeLoss ProfitLossFromOperatingActivities"),
-    "interest": ("flow", "InterestExpense InterestExpenseNonoperating InterestExpenseDebt FinanceCosts"),
+    "interest": ("flow", "InterestExpense"),
     "pretax": ("flow", "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest "
                        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments ProfitLossBeforeTax"),
     "tax": ("flow", "IncomeTaxExpenseBenefit IncomeTaxExpenseContinuingOperations"),
@@ -65,7 +66,7 @@ LINES = {
     "assets": ("at", "Assets"),
     "payables": ("at", "AccountsPayableCurrent AccountsPayableAndAccruedLiabilitiesCurrent TradeAndOtherCurrentPayables"),
     "curliab": ("at", "LiabilitiesCurrent CurrentLiabilities"),
-    "ltdebt": ("at", "LongTermDebtNoncurrent LongTermDebtAndCapitalLeaseObligations LongtermBorrowings NoncurrentPortionOfNoncurrentBondsIssued"),
+    "ltdebt": ("at", "LongTermDebtNoncurrent LongTermDebtAndCapitalLeaseObligations LongtermBorrowings"),
     "liabilities": ("at", "Liabilities"),
     "retained": ("at", "RetainedEarningsAccumulatedDeficit RetainedEarnings"),
     "equity": ("at", "StockholdersEquity EquityAttributableToOwnersOfParent StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest Equity"),
@@ -81,6 +82,13 @@ LINES = {
     "debtissued": ("flow", "ProceedsFromIssuanceOfLongTermDebt ProceedsFromIssuanceOfDebt ProceedsFromDebtNetOfIssuanceCosts"),
     "debtrepaid": ("flow", "RepaymentsOfLongTermDebt RepaymentsOfDebt"),
     "cff": ("flow", "NetCashProvidedByUsedInFinancingActivities CashFlowsFromUsedInFinancingActivities"),
+    # parts of a line some companies give instead of it, put together in _derive
+    "_ga": ("flow", "GeneralAndAdministrativeExpense AdministrativeExpense"),
+    "_selling": ("flow", "SellingAndMarketingExpense SalesAndMarketingExpense SellingExpense DistributionCosts"),
+    "_intop": ("flow", "InterestExpenseOperating"),
+    "_intnon": ("flow", "InterestExpenseNonoperating"),
+    "_intdebt": ("flow", "InterestExpenseDebt FinanceCosts"),
+    "_bonds": ("at", "NoncurrentPortionOfNoncurrentBondsIssued"),
     # parts of the total debt, folded into `debt` below
     "_debt": ("at", "LongTermDebt LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities NotesPayable DebtInstrumentCarryingAmount"),
     "_debtcur": ("at", "DebtCurrent"),
@@ -119,9 +127,8 @@ def split_factor(filed, splits):
     return f
 
 
-def tag_periods(rows, kind, splits, worked=None):
-    """One tag's facts -> ({end: value} for years, {end: value} for quarters). The fact filed last wins (a restatement).
-    `worked`: a set that takes the ends of the quarters worked out by subtraction."""
+def tag_facts(rows, kind, splits):
+    """One tag's facts -> {(start, end): (filed, value)}. The fact filed last wins (a restatement)."""
     latest = {}
     for r in rows:
         v, end = r.get("val"), r.get("end")
@@ -141,6 +148,13 @@ def tag_periods(rows, kind, splits, worked=None):
             latest[key] = (r.get("filed", ""), v)
     if kind in ("avg", "per") and splits:
         latest = {k: (f, v * split_factor(f, splits) if kind == "avg" else v / split_factor(f, splits)) for k, (f, v) in latest.items()}
+    return latest
+
+
+def tag_periods(rows, kind, splits, worked=None):
+    """One tag's facts -> ({end: value} for years, {end: value} for quarters).
+    `worked`: a dict that takes the quarters worked out by subtraction: {end: (the first day, the end before it)}."""
+    latest = tag_facts(rows, kind, splits)
     if kind == "at":
         at = {end: v for (_, end), (_, v) in latest.items()}
         return at, dict(at)
@@ -155,13 +169,13 @@ def tag_periods(rows, kind, splits, worked=None):
             by_start.setdefault(start, []).append((end, v))
     if kind != "avg":
         # year to date less the year to date a quarter earlier (a cash flow statement's only form; every fourth quarter)
-        for rows_ in by_start.values():
+        for start, rows_ in by_start.items():
             rows_.sort()
             for (e0, v0), (e1, v1) in zip(rows_, rows_[1:]):
                 if QUARTER_DAYS[0] <= _day(e1) - _day(e0) <= QUARTER_DAYS[1] and e1 not in quarters:
                     quarters[e1] = v1 - v0
                     if worked is not None:
-                        worked.add(e1)
+                        worked[e1] = (start, e0)
     return years, quarters
 
 
@@ -187,6 +201,18 @@ def merge_ends(src, ends):
                 lines.setdefault(line, v)
         out.append((end, lines))
     return out
+
+
+def quarter_eps(start, e0, e1, eps, shares):
+    """The earnings per share of the quarter between two year-to-date reports (`eps`, `shares`: {(start, end): value}), over
+    that quarter's own shares; None without them. The difference of the two alone is off as soon as the share count moves:
+    Figma's last quarter of 2025, after its IPO, was -0.03 that way and -0.44 in truth."""
+    a0, a1, s0, s1 = eps.get((start, e0)), eps.get((start, e1)), shares.get((start, e0)), shares.get((start, e1))
+    if a0 is None or a1 is None or not s0 or not s1 or not 0.2 < s0 / s1 < 5:
+        return None
+    d0, d1 = _day(e0) - _day(start) + 1, _day(e1) - _day(start) + 1
+    own = (s1 * d1 - s0 * d0) / (d1 - d0)
+    return (a1 * s1 - a0 * s0) / own if own > 0 else None
 
 
 def _share_power(p):
@@ -216,6 +242,15 @@ def fix_shares(periods):
 def _derive(p):
     """What a filer may leave out, from what it gives."""
     g = p.get
+    if g("sga") is None and (g("_ga") is not None or g("_selling") is not None):
+        p["sga"] = (g("_ga") or 0) + (g("_selling") or 0)
+    if g("interest") is None:       # a maker with a finance arm gives that one's interest and its own apart
+        parts = [v for v in (g("_intop"), g("_intnon")) if v is not None]
+        own = sum(parts) if parts else g("_intdebt")
+        if own is not None:
+            p["interest"] = own
+    if g("_bonds") is not None and g("_bonds") > (g("ltdebt") or 0):        # more than the borrowings: no part of them
+        p["ltdebt"] = (g("ltdebt") or 0) + p["_bonds"]
     if g("gross") is None and g("revenue") is not None and g("cogs") is not None:
         p["gross"] = p["revenue"] - p["cogs"]
     if g("liabilities") is None and g("assets") is not None and g("equity"):
@@ -251,7 +286,7 @@ def statements(doc, splits=()):
         raise ValueError("not a companyfacts answer")
     cur = main_currency(facts)
     years, quarters = {}, {}
-    ends_y, ends_q, eps_worked = set(), set(), set()
+    ends_y, ends_q, eps_worked, by_dates = set(), set(), {}, {"eps": {}, "shares": {}}
     for line, (kind, tags) in LINES.items():
         ys, qs = {}, {}
         for tag in tags.split():
@@ -259,10 +294,13 @@ def statements(doc, splits=()):
                 rows = (((facts.get(tax) or {}).get(tag) or {}).get("units") or {}).get(_unit(kind, cur))
                 if not rows:
                     continue
-                worked = set()
+                worked = {}
                 y, q = tag_periods(rows, kind, splits, worked)
+                if line in by_dates:
+                    for key, (_, v) in tag_facts(rows, kind, splits).items():
+                        by_dates[line].setdefault(key, v)
                 if line == "eps":
-                    eps_worked |= {end for end in worked if end not in qs}
+                    eps_worked.update({end: of for end, of in worked.items() if end not in qs})
                 for into, got in ((ys, y), (qs, q)):
                     for end, v in got.items():
                         into.setdefault(end, v)         # the first tag that has the period
@@ -273,8 +311,11 @@ def statements(doc, splits=()):
             years.setdefault(end, {})[line] = v
         for end, v in qs.items():
             quarters.setdefault(end, {})[line] = v
-    for end in eps_worked:
+    for end, (start, e0) in eps_worked.items():
         quarters[end]["_worked"] = True
+        own = quarter_eps(start, e0, end, by_dates["eps"], by_dates["shares"])
+        if own is not None:
+            quarters[end]["eps"] = own
 
     def table(src, ends, keep):
         periods = merge_ends(src, ends)[-keep:]
@@ -282,6 +323,75 @@ def statements(doc, splits=()):
         return [{"end": e, **_derive(p)} for e, p in periods]
     return {"name": doc.get("entityName") or "", "cik": int(doc.get("cik") or 0), "currency": cur,
             "annual": table(years, ends_y, MAX_ANNUAL), "quarterly": table(quarters, ends_q, MAX_QUARTERS)}
+
+
+# ---- what the SEC's figures lack, from Yahoo's statements: a report its figures never took in (Prologis's 10-Qs of June and
+#      September 2026, TSMC's 20-F of 2025), and the total debt of a last period that gives none (Caterpillar's 10-Qs)
+YAHOO_LINES = {
+    "revenue": "OperatingRevenue", "cogs": "CostOfRevenue", "gross": "GrossProfit", "rnd": "ResearchAndDevelopment",
+    "sga": "SellingGeneralAndAdministration", "opinc": "TotalOperatingIncomeAsReported", "interest": "InterestExpense",
+    "pretax": "PretaxIncome", "tax": "TaxProvision", "netinc": "NetIncome", "cash": "CashAndCashEquivalents",
+    "stinv": "OtherShortTermInvestments", "receivables": "AccountsReceivable", "inventory": "Inventory", "curassets": "CurrentAssets",
+    "ppe": "NetPPE", "goodwill": "Goodwill", "intangibles": "OtherIntangibleAssets", "assets": "TotalAssets", "payables": "AccountsPayable",
+    "curliab": "CurrentLiabilities", "stdebt": "CurrentDebt", "ltdebt": "LongTermDebt", "liabilities": "TotalLiabilitiesNetMinorityInterest",
+    "retained": "RetainedEarnings", "equity": "StockholdersEquity", "debt": "TotalDebt", "_leases": "CapitalLeaseObligations", "cfo": "OperatingCashFlow",
+    "da": "DepreciationAndAmortization", "sbc": "StockBasedCompensation", "capex": "CapitalExpenditure", "acquisitions": "PurchaseOfBusiness",
+    "cfi": "InvestingCashFlow", "divpaid": "CashDividendsPaid", "buybacks": "RepurchaseOfCapitalStock",
+    "debtissued": "LongTermDebtIssuance", "debtrepaid": "RepaymentOfDebt", "cff": "FinancingCashFlow",
+}
+PAID_OUT = ("capex", "acquisitions", "divpaid", "buybacks", "debtrepaid")      # Yahoo gives these below 0, the SEC above
+
+
+def yahoo_periods(doc, prefix, currency):
+    """Yahoo's fundamentals-timeseries answer -> {end: lines}, the ones in `currency`."""
+    out, names = {}, {prefix + t: line for line, t in YAHOO_LINES.items()}
+    for r in ((doc or {}).get("timeseries") or {}).get("result") or []:
+        t = ((r.get("meta") or {}).get("type") or [""])[0]
+        for x in (r.get(t) or []) if t in names else []:
+            v = ((x or {}).get("reportedValue") or {}).get("raw")
+            if isinstance(v, (int, float)) and x.get("currencyCode") == currency and x.get("asOfDate"):
+                out.setdefault(x["asOfDate"], {})[names[t]] = -v if names[t] in PAID_OUT else v
+    for p in out.values():
+        if "cfo" in p and "capex" in p:
+            p["fcf"] = p["cfo"] - p["capex"]
+        # the total holds the leases too, which the SEC's figures do not: its parts, or the total less them; a total with
+        # neither beside it may be rent alone
+        leases, total = p.pop("_leases", None), p.pop("debt", None)
+        if "ltdebt" in p and "stdebt" in p:
+            p["debt"] = p["ltdebt"] + p["stdebt"]
+        elif total is not None and (leases is not None or "ltdebt" in p or "stdebt" in p):
+            p["debt"] = max(0, total - (leases or 0))
+    return out
+
+
+def missing_from(out, reports):
+    """What to ask Yahoo for: the tables ("annual", "quarterly") whose last period is older than the newest report of its kind
+    in `reports` ([(form, period)]), or gives no total debt."""
+    want = []
+    for table, forms in (("annual", ANNUAL_FORMS), ("quarterly", ("10-Q", "10-K"))):
+        last = out[table][-1] if out[table] else None
+        if last and (last.get("debt") is None or any(f in forms and _day(p) > _day(last["end"]) + END_SLACK for f, p in reports)):
+            want.append(table)
+    return want
+
+
+def fill_from(out, table, periods, reports):
+    """Yahoo's `periods` into out[table]: the ones after its last up to the newest report, marked {"from": "yahoo"}, and the
+    last one's debt. Yahoo's revenue is the operating part alone, so it is taken only where it was the company's own in the
+    period before (Exxon's 2024: 339.2 of 349.6 billion)."""
+    rows, newest = out[table], max((_day(p) for f, p in reports if f in PERIODIC_FORMS), default=0)
+    both = [(r["revenue"], p["revenue"]) for r in rows for e, p in periods.items()
+            if r.get("revenue") and p.get("revenue") and abs(_day(e) - _day(r["end"])) <= END_SLACK]
+    same = not both or abs(both[-1][1] / both[-1][0] - 1) < 0.005
+    for end in sorted(periods):
+        p, day = periods[end], _day(end)
+        if not same:
+            p = {k: v for k, v in p.items() if k != "revenue"}
+        if day > _day(rows[-1]["end"]) + END_SLACK:
+            if day <= newest + END_SLACK and ("revenue" in p or "netinc" in p):
+                rows.append({"end": end, **p, "from": "yahoo"})
+        elif abs(day - _day(rows[-1]["end"])) <= END_SLACK and rows[-1].get("debt") is None and "debt" in p:
+            rows[-1]["debt"] = p["debt"]
 
 
 def filings(doc):
@@ -404,8 +514,36 @@ class Sec:
                 ids = list(dict.fromkeys(own or rest[:1]))[:MAX_CIKS]
                 if ids:
                     return 200, ",".join(ids).encode()
+            found = self.by_sister(sym)
+            if found:
+                return 200, found.encode()
             return 404, error_body("no_filings", f"{sym} files no reports with the SEC")
         return self.app.cache.fetch(("sec-cik", sym), TTL_CIK, load)
+
+    def by_sister(self, sym):
+        """The SEC number of a share class whose own links Yahoo lacks (GOOGL, FOXA, UAA, LEN-B), through the company's other
+        class, or None. The SEC's list of the company's tickers must name `sym`: a guess is never enough."""
+        row = (((self._inner("quote", symbols=sym) or {}).get("quoteResponse") or {}).get("result") or [{}])[0]
+        name = str(row.get("longName") or row.get("shortName") or "")
+        if row.get("quoteType") != "EQUITY" or not name:
+            return None
+        hits = (self._inner("search", q=name[:64], count=12) or {}).get("quotes") or []
+        same = [str(x.get("symbol")) for x in hits if isinstance(x, dict) and x.get("quoteType") == "EQUITY" and "." not in str(x.get("symbol"))
+                and str(x.get("longname") or x.get("shortname") or "").casefold() == name.casefold()]
+        stem = re.sub(r"(-[A-Z]|(?<=..)[A-Z])$", "", sym)
+        for s in list(dict.fromkeys(same + [stem, sym[:-1] + "A", sym[:-1] + "B"]))[:6]:
+            if s == sym:
+                continue
+            d = self._inner("summary", symbol=s, modules="secFilings")
+            rows = (((d or {}).get("modules") or {}).get("secFilings") or {}).get("filings") or []
+            for cik in dict.fromkeys(m[1] for x in rows if isinstance(x, dict) for m in [CIK_RE.search(str(x.get("edgarUrl") or ""))] if m):
+                try:
+                    listed = self._get("submissions/CIK%010d.json" % int(cik)).get("tickers") or []
+                except NotFiled:
+                    continue
+                if sym in [str(t).upper().replace(".", "-") for t in listed]:
+                    return cik
+        return None
 
     def splits(self, sym):
         d = self._inner("chart", symbol=sym, interval="3mo", range="max")
@@ -440,11 +578,25 @@ class Sec:
                 out = build(docs)
             except (ValueError, TypeError, AttributeError, KeyError):
                 raise UpstreamError("the SEC sent a body Chartbook cannot read") from None
-            return 200, json.dumps({"symbol": sym, **out}, separators=(",", ":")).encode("utf-8")
+            keep = [TTL_PARTIAL] if out.pop("partial", False) else []
+            return (200, json.dumps({"symbol": sym, **out}, separators=(",", ":")).encode("utf-8"), *keep)
         return self.app.cache.fetch((kind, sym), ttl, load)
 
     def company(self, sym):
-        return self._of(sym, "sec-company", TTL_FACTS, "api/xbrl/companyfacts/CIK%010d.json", lambda docs: statements(merge_facts(docs), self.splits(sym)))
+        return self._of(sym, "sec-company", TTL_FACTS, "api/xbrl/companyfacts/CIK%010d.json",
+                        lambda docs: self.completed(sym, statements(merge_facts(docs), self.splits(sym))))
+
+    def completed(self, sym, out):
+        """`out` (statements()) with what it lacks from Yahoo; as it is, and `partial`, when Yahoo or the list of filings fails."""
+        try:
+            f = self.filings(sym)
+            reports = [(x["form"].removesuffix("/A"), x["period"]) for x in json.loads(f.body)["filings"] if x["period"]] if f.status == 200 else []
+            for table in missing_from(out, reports):
+                d = self._inner("timeseries", symbol=sym, types=",".join(table + t for t in YAHOO_LINES.values()))
+                fill_from(out, table, yahoo_periods(d, table, out["currency"]), reports)
+        except (UpstreamError, ValueError, TypeError, AttributeError, KeyError, IndexError):
+            out["partial"] = True
+        return out
 
     def filings(self, sym):
         return self._of(sym, "sec-filings", TTL_FILINGS, "submissions/CIK%010d.json", merge_filings)

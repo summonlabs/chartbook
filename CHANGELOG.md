@@ -1,5 +1,51 @@
 # Chartbook changelog
 
+## 2.3.3 (Summon Labs' fork of ChartDesk 2.1.0)
+
+About 60 fixes from testing every part of the app.
+
+**Your data**
+
+- Saved data over 5 MB is saved and still there after a reload (the limit is 25 MB now, and the chart page says when it is reached).
+- A damaged data file is said, and a browser without its own copy offers the newest backup.
+- A data folder that cannot be written to is named once as what it is, and saving is tried again until it works.
+
+**Charts and prices**
+
+- Weekly bars are Monday to Friday weeks (coins: Monday to Sunday). Yahoo counts them from the weekday a range starts on, so most days they were shifted and today stood in a bar of its own.
+- Daily bars without a range (futures on a holiday evening) no longer fall to 0, a coin's missing day is made from its hours, and a currency's last bar ends at the price shown.
+- Futures: 1m, 1s and tick charts open when Yahoo has nothing for the last days; 2h, 4h and 12h bars start at 18:00 New York and never join two trading days. With extended hours on, today's after-hours trades stay out of the last regular bar.
+- Futures and currencies are closed on New Year's Day and Christmas.
+- One symbol without prices no longer empties every sparkline; lists over 90 symbols have them too.
+- Two quick clicks place both points of a drawing. Scrolled back, the price axis still names the last price. A range button is lit only while the chart shows that range.
+- Removing an indicator can be undone.
+
+**Options Lab**
+
+- A reopened trade is valued at today's volatility; its entry price stays what was paid. Expired legs are settled at that day's close, and shares called away stay so.
+- No card sells an option below its exercise value, and a Directional card wins both ways.
+- "Gamma flip" is the price where dealer gamma is zero. The Radar scans the whole list.
+- An unsaved trade waits for its symbol. Typed entry prices, commission, rate and dividend are kept and make no instant profit or loss. The strike ruler stays where it is. Market holidays are left out.
+
+**Research and portfolio**
+
+- Unknown debt is never counted as 0 in fair value and ratios. Periods are named, missing reports come from Yahoo, and a foreign company's ratios are in one currency.
+- Alphabet and other companies with several share classes have their statements; Revenue and EPS are back; the expenses of Meta and the interest of JPMorgan are whole; the fourth quarter after an IPO has its own EPS.
+- A purchase in another currency is counted at that day's rate, and amounts are shown in the currency they are in. The split notice stands above the figures.
+- The US screener's rows follow the figures shown. ETF pages list their holdings.
+
+**Looks**
+
+- A phone on its side has the phone's layout, and the Builder's table has room upright and on its side.
+- The saved theme is there from the first moment; menus and dialogs take the theme of their tab.
+- Coins under $0.00001 show their price, long symbols keep the day's change, and watchlist names have room after hours.
+
+**Search**
+
+- `brk.b`, `eur/usd` and metals open what they name, a perpetual comes after the usual market, and nothing is guessed when Yahoo does not answer. A misspelt name offers the closest ones.
+
+Removed: the "Candle borders" setting, which changed nothing.
+
 ## 2.3.2 (Summon Labs' fork of ChartDesk 2.1.0)
 
 - Search: `BTC`, `ETH`, `SOL` and `XRP` open the coin again (or the stock of that name), with its CME future right after it; `BTC1!` opens the future.

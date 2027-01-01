@@ -583,7 +583,7 @@ export function overnightChain(ch, spot, at){
     if(!c) return null;
     const g = bsGreeks(spot, c.strike, T, r, ch.divYield, c.curveIv, c.kind), px = price.get(c);
     const iv = Math.abs(px - g.price) < 1e-9 ? c.curveIv : impliedVol(px, spot, c.strike, T, r, ch.divYield, c.kind) ?? c.curveIv;
-    return { ...c, bid: null, ask: null, mid: null, src: "est", was: c.price, price: +px.toFixed(tick), iv,
+    return { ...c, bid: null, ask: null, mid: null, src: "est", was: c.price, price: Math.max(+px.toFixed(tick), intrinsicValue(spot, c.strike, c.kind)), iv,
              delta: g.delta, gamma: g.gamma, theta: g.theta, vega: g.vega, rho: g.rho };
   };
   return { ...ch, spot, spotAt: at, refTs: at, overnight: true, quoted: false, close: { spot: ch.spot, refTs: ch.refTs }, atmIv: mid,
@@ -607,14 +607,16 @@ export function strikeStepFor(spot){
   return 500;
 }
 
-/** Next N upcoming Friday expiration dates (midnight UTC, seconds). */
+/** Day number `d`, or the day before it while that is a market holiday. */
+const tradingDay = d => { while(isUsMarketHoliday(d * DAY)) d--; return d; };
+/** Next N upcoming Friday expiration dates (midnight UTC, seconds); a market holiday's options expire the day before. */
 export function upcomingFridays(nowMs = Date.now(), count = 8, off = -5 * 3600){
   const d0 = dayNo(nowMs / 1000, off);
   const out = [];
   for(let d = d0; out.length < count && d < d0 + 400; d++){
     const dow = (d + 4) % 7; // 1970-01-01 was Thursday (4); Friday is 5
     if(dow === 5){
-      const e = d * DAY;
+      const e = tradingDay(d) * DAY;
       if(!expired(e, off, nowMs)) out.push(e);
     }
   }
@@ -623,7 +625,7 @@ export function upcomingFridays(nowMs = Date.now(), count = 8, off = -5 * 3600){
   for(const target of [60, 90, 120]){
     let d = d0 + target;
     while((d + 4) % 7 !== 5) d++;
-    const e = d * DAY;
+    const e = tradingDay(d) * DAY;
     if(!out.includes(e) && !extras.includes(e)) extras.push(e);
   }
   return [...out.slice(0, Math.min(count, 6)), ...extras].slice(0, count).sort((a, b) => a - b);
@@ -852,11 +854,39 @@ export function contractAt(chain, strike, kind){
 }
 
 /* ---------------- Multi-leg valuation, risk, POP, EV ---------------- */
-/** Earliest expiry among enabled option legs (or null if stock-only). */
+/* A leg that has expired carries `settled`: the stock's close on its last day. It is worth what exercising it paid then,
+   whatever the stock does later. */
+const isSettled = l => fin(l.settled);
+/** `legs` (enabled ones) after their expirations: shares that an expired option in the money took away or closed (a covered
+    call or put assigned, a protective put exercised) are settled at that day's close too, as legs of their own; with the
+    option's exercise value that comes to its strike. The other shares go on with the stock. */
+export function afterExpiry(legs){
+  if(!legs.some(isSettled) || !legs.some(l => l.kind === "stock")) return legs;
+  const moved = new Map();                                  // expiration -> shares its options brought (+) or took (-)
+  for(const l of legs) if(l.kind !== "stock" && isSettled(l) && intrinsicValue(l.settled, l.strike, l.kind) > 0){
+    const m = moved.get(l.expiry) || { at: l.settled, n: 0 };
+    m.n += (l.kind === "call" ? 1 : -1) * (l.side < 0 ? -1 : 1) * l.qty * 100;
+    moved.set(l.expiry, m);
+  }
+  let out = legs;
+  for(const [, { at, n }] of [...moved].sort((a, b) => a[0] - b[0])){
+    let left = Math.abs(n);
+    out = out.flatMap(l => {
+      if(l.kind !== "stock" || isSettled(l) || !(left > 0) || (l.side < 0) !== (n > 0)) return [l];
+      const gone = Math.min(left, l.qty);
+      left -= gone;
+      return [{ ...l, qty: gone, settled: at }, ...(l.qty > gone ? [{ ...l, qty: l.qty - gone }] : [])];
+    });
+  }
+  return out;
+}
+/** Shares of the trade that are still held or short. */
+export const sharesOpen = legs => afterExpiry((legs || []).filter(l => l.enabled !== false)).some(l => l.kind === "stock" && !isSettled(l));
+/** Earliest expiry among enabled option legs that are still alive (or null without one). */
 export function horizonOf(legs){
   let min = null;
   for(const l of legs || []){
-    if(l.enabled === false || l.kind === "stock" || !pos(l.expiry)) continue;
+    if(l.enabled === false || l.kind === "stock" || isSettled(l) || !pos(l.expiry)) continue;
     if(min == null || l.expiry < min) min = l.expiry;
   }
   return min;
@@ -869,9 +899,9 @@ export function evalLeg(leg, S, evalTs, { r = DEFAULT_RATE, q = 0, ivShift = 0, 
   const entry = fin(leg?.price) ? leg.price : 0;
   if(leg.kind === "stock"){
     const mult = side * qty;
-    const value = mult * S;
+    const value = mult * (isSettled(leg) ? leg.settled : S);
     const cost = mult * entry;
-    return { value, cost, pnl: value - cost, delta: priceOnly ? 0 : mult, gamma: 0, theta: 0, vega: 0, rho: 0 };
+    return { value, cost, pnl: value - cost, delta: priceOnly || isSettled(leg) ? 0 : mult, gamma: 0, theta: 0, vega: 0, rho: 0 };
   }
   const mult = side * qty * 100;
   const comm = (fin(commission) ? Math.max(0, commission) : 0) * qty;
@@ -879,6 +909,10 @@ export function evalLeg(leg, S, evalTs, { r = DEFAULT_RATE, q = 0, ivShift = 0, 
   const baseIv = pos(leg.iv) ?? DEFAULT_IV;
   const sigma = clamp(baseIv * (1 + ivShift) + (fin(leg.ivOffset) ? leg.ivOffset : 0), IV_LO, IV_HI);
   const cost = mult * entry;
+  if(isSettled(leg)){
+    const value = mult * intrinsicValue(leg.settled, leg.strike, leg.kind);
+    return { value, cost, pnl: value - cost - comm, delta: 0, gamma: 0, theta: 0, vega: 0, rho: 0 };
+  }
   if(priceOnly){
     const value = mult * bsPrice(S, leg.strike, T, r, q, sigma, leg.kind);
     return { value, cost, pnl: value - cost - comm, delta: 0, gamma: 0, theta: 0, vega: 0, rho: 0 };
@@ -906,8 +940,7 @@ export function evalStrategy(strategy, S, evalTs, opts = {}){
   const ivShift = opts.ivShift ?? 0;
   const off = opts.off ?? -5 * 3600;
   const priceOnly = !!opts.priceOnly;
-  for(const l of strategy?.legs || []){
-    if(l.enabled === false) continue;
+  for(const l of afterExpiry((strategy?.legs || []).filter(x => x.enabled !== false))){
     const e = evalLeg(l, S, evalTs, { r, q, ivShift, commission: comm, off, priceOnly });
     out.value += e.value;
     out.cost += e.cost;
@@ -960,7 +993,7 @@ export function regTMargin(legs, spot){
 /** Estimate capital/collateral required: a defined risk is |maxLoss|, an undefined one the Reg-T margin (regTMargin),
     and so is a strategy held on margin (`strategy.margin`: a short put that is not cash-secured). */
 export function estimateCollateral(strategy, spot, maxLoss, netCost = 0){
-  const legs = (strategy?.legs || []).filter(l => l.enabled !== false);
+  const legs = afterExpiry((strategy?.legs || []).filter(l => l.enabled !== false)).filter(l => !isSettled(l));
   const hasStock = legs.some(l => l.kind === "stock");
   const unit = moneyUnit(spot);
   if(fin(maxLoss) && maxLoss < 0 && strategy?.margin !== true){
@@ -998,7 +1031,7 @@ export function logNormalPdf(x, S0, T, r, q, sigma){
     may end; without it (no chain) the legs' average stands in. */
 export function strategySummary(strategy, { spot, chanceIv = null, evalTs = null, nowTs = null, ivShift = 0, r = null, q = null, off = -5 * 3600 } = {}){
   const S = pos(spot) ?? 100;
-  const legs = (strategy?.legs || []).filter(l => l.enabled !== false);
+  const legs = afterExpiry((strategy?.legs || []).filter(l => l.enabled !== false));
   const rate = r ?? strategy?.rate ?? DEFAULT_RATE;
   const div = q ?? strategy?.divYield ?? 0;
   const comm = strategy?.commission ?? 0;
@@ -1006,7 +1039,7 @@ export function strategySummary(strategy, { spot, chanceIv = null, evalTs = null
   const evTs = evalTs ?? refNow;
 
   let netCost = 0, commissions = 0;
-  const optLegs = legs.filter(l => l.kind !== "stock");
+  const optLegs = legs.filter(l => l.kind !== "stock" && !isSettled(l));
   for(const l of legs){
     const mult = (l.side < 0 ? -1 : 1) * l.qty * (l.kind === "stock" ? 1 : 100);
     netCost += mult * (fin(l.price) ? l.price : 0);
@@ -1051,7 +1084,7 @@ export function strategySummary(strategy, { spot, chanceIv = null, evalTs = null
   }
 
   // Asymptotic slope as S -> infinity (stock + calls dominate)
-  const slopeInf = legs.reduce((s, l) => s + (l.kind === "stock" ? l.side * l.qty : l.kind === "call" ? l.side * l.qty * 100 : 0), 0);
+  const slopeInf = legs.reduce((s, l) => s + (isSettled(l) ? 0 : l.kind === "stock" ? l.side * l.qty : l.kind === "call" ? l.side * l.qty * 100 : 0), 0);
   if(slopeInf > 1e-9) maxProfit = Infinity;
   if(slopeInf < -1e-9) maxLoss = -Infinity;
 
@@ -1169,7 +1202,7 @@ export function autoRangePct(strategy, spot, summary = null){
   const movePct = summary?.impliedMove ? (summary.impliedMove / S) * 2.2 : 0.14;
   let maxStrikeDist = 0;
   for(const l of strategy?.legs || []){
-    if(l.enabled === false || l.kind === "stock" || !pos(l.strike)) continue;
+    if(l.enabled === false || l.kind === "stock" || isSettled(l) || !pos(l.strike)) continue;
     maxStrikeDist = Math.max(maxStrikeDist, Math.abs(l.strike - S) / S + 0.08);
   }
   return clamp(Math.max(0.12, movePct, maxStrikeDist), 0.06, 0.60);
@@ -1225,10 +1258,10 @@ export function groupExpiriesByMonth(expiries, off = -5 * 3600, nowMs = Date.now
   return groups;
 }
 
-/** Date columns from nowTs up to horizonExpiry close (col 0 = Now, last = Exp, always two columns: on a weekend
+/** Date columns from nowTs up to horizonExpiry close (col 0 = Now, or `nowLabel` when that instant is another; last = Exp, always two columns: on a weekend
     before a Monday expiry there is nothing between them).
-    Skips weekends (Sat/Sun) to produce crisp trading-day columns with month grouping & short day labels. */
-export function buildDateAxis(nowTs, horizonExpiry, off = -5 * 3600, maxCols = 18){
+    Skips weekends and market holidays to produce crisp trading-day columns with month grouping & short day labels. */
+export function buildDateAxis(nowTs, horizonExpiry, off = -5 * 3600, maxCols = 18, nowLabel = "Now"){
   const endTs = horizonExpiry != null ? expiryClose(horizonExpiry, off) : nowTs + 30 * DAY;
   const left = Math.max(0, endTs - nowTs);
   const startDay = dayNo(nowTs, off), endDay = dayNo(endTs, off);
@@ -1249,7 +1282,7 @@ export function buildDateAxis(nowTs, horizonExpiry, off = -5 * 3600, maxCols = 1
     const m0 = mkMeta(nowTs, false);
     const m1 = mkMeta(endTs, true);
     return [
-      { ts: nowTs, label: "Now", sub: "0h", isExp: false, monthKey: m0.monthKey, monthLabel: m0.monthLabel, dayLabel: m0.dayLabel },
+      { ts: nowTs, label: nowLabel, sub: "0h", isExp: false, monthKey: m0.monthKey, monthLabel: m0.monthLabel, dayLabel: m0.dayLabel },
       { ts: endTs, label: "Exp", sub: "Exp", isExp: true, monthKey: m1.monthKey, monthLabel: m1.monthLabel, dayLabel: m1.dayLabel },
     ];
   }
@@ -1265,12 +1298,12 @@ export function buildDateAxis(nowTs, horizonExpiry, off = -5 * 3600, maxCols = 1
       const hrs = Math.max(0, (endTs - ts) / 3600);
       cols.push({
         ts,
-        label: i === 0 ? "Now" : isExp ? "Exp" : `${Math.round(hrs)}h`,
+        label: i === 0 ? nowLabel : isExp ? "Exp" : `${Math.round(hrs)}h`,
         sub: isExp ? "Close" : `${hrs.toFixed(hrs < 1 ? 1 : 0)}h`,
         isExp,
         monthKey: mBase.monthKey,
         monthLabel: mBase.monthLabel,
-        dayLabel: i === 0 ? "Now" : isExp ? "Exp" : `${Math.round(hrs)}h`,
+        dayLabel: i === 0 ? nowLabel : isExp ? "Exp" : `${Math.round(hrs)}h`,
       });
     }
     return cols;
@@ -1279,7 +1312,7 @@ export function buildDateAxis(nowTs, horizonExpiry, off = -5 * 3600, maxCols = 1
   const between = [];
   for(let d = startDay + 1; d < endDay; d++){
     const dow = (d + 4) % 7; // 1970-01-01 was Thu (4); Mon=1..Fri=5
-    if(dow >= 1 && dow <= 5) between.push(d);
+    if(dow >= 1 && dow <= 5 && !isUsMarketHoliday(d * DAY)) between.push(d);
   }
   const room = Math.max(3, maxCols) - 2;
   const mids = between.length <= room ? between
@@ -1293,7 +1326,7 @@ export function buildDateAxis(nowTs, horizonExpiry, off = -5 * 3600, maxCols = 1
     const meta = mkMeta(ts, isExp);
     return {
       ts,
-      label: isNow ? "Now" : fmtDay(ts),
+      label: isNow ? nowLabel : fmtDay(ts),
       sub: meta.sub,
       isExp,
       monthKey: meta.monthKey,
@@ -1304,12 +1337,12 @@ export function buildDateAxis(nowTs, horizonExpiry, off = -5 * 3600, maxCols = 1
 }
 
 /** Build the heatmap matrix of (prices x dates) with values and normalized color intensities [-1, 1]. */
-export function buildMatrix(strategy, { spot, nowTs = Math.floor(Date.now() / 1000), rangePct = null, rowCount = 25, colCount = 18, ivShift = 0, r = null, q = null, off = -5 * 3600, mode = "pnl", summary = null } = {}){
+export function buildMatrix(strategy, { spot, nowTs = Math.floor(Date.now() / 1000), rangePct = null, rowCount = 25, colCount = 18, ivShift = 0, r = null, q = null, off = -5 * 3600, mode = "pnl", summary = null, nowLabel = "Now" } = {}){
   const S = pos(spot) ?? 100;
   const sum = summary || strategySummary(strategy, { spot: S, nowTs, ivShift, r, q, off });
   const rPct = rangePct != null ? rangePct : autoRangePct(strategy, S, sum);
   const prices = buildPriceAxis(S, rPct, rowCount);
-  const dates = buildDateAxis(nowTs, sum.horizonExpiry, off, colCount);
+  const dates = buildDateAxis(nowTs, sum.horizonExpiry, off, colCount, nowLabel);
   const rate = r ?? strategy?.rate ?? DEFAULT_RATE;
   const div = q ?? strategy?.divYield ?? 0;
   const comm = strategy?.commission ?? 0;
@@ -1401,11 +1434,11 @@ export function strategyChartLevels(strategy, summary){
     if(!pos(be)) continue;
     out.push({ key: `optlab-be-${i}`, price: be, title: `BE ${fmtPrice(be, 2)}`, group: "optlab", fit: true });
   }
-  const byStrike = new Map();
-  for(const l of strategy.legs){
-    if(l.enabled === false || l.kind === "stock" || !pos(l.strike)) continue;
+  const byStrike = new Map(), live = strategy.legs.filter(l => l.enabled !== false && l.kind !== "stock" && !isSettled(l) && pos(l.strike));
+  const dated = new Set(live.map(l => l.expiry)).size > 1;   // (a calendar: the same strike twice, told apart by its date)
+  for(const l of live){
     const arr = byStrike.get(l.strike) || [];
-    arr.push(`${l.side > 0 ? "+" : "−"}${l.qty} ${l.strike}${l.kind === "call" ? "C" : "P"}`);
+    arr.push(`${l.side > 0 ? "+" : "−"}${l.qty} ${l.strike}${l.kind === "call" ? "C" : "P"}${dated ? ` ${fmtDay(l.expiry)}` : ""}`);
     byStrike.set(l.strike, arr);
   }
   for(const [k, labels] of byStrike){

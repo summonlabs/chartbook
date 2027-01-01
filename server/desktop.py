@@ -1,15 +1,15 @@
 # Item 53: "Get the desktop app" -> Create desktop shortcut.
 #
 #   GET    /api/desktop-shortcut   where the shortcuts would go, whether a file is there and whether
-#                                  Chartbook made it ({path, exists, ours} for each place)
+#                                  ChartBook made it ({path, exists, ours} for each place)
 #   POST   /api/desktop-shortcut   body {"startMenu": bool}: create (or refresh) the shortcut on the
 #                                  Desktop, and in the Start menu (Windows) / applications menu
 #                                  (Linux) when asked; answers what was created, read back from disk.
-#                                  A file of the same name that Chartbook did not make is never
+#                                  A file of the same name that ChartBook did not make is never
 #                                  replaced: on the Desktop that is a 409 (nothing written); in the
 #                                  optional menu spot it is left alone and listed under `skipped`,
 #                                  and the Desktop shortcut is still created
-#   DELETE /api/desktop-shortcut   remove the Chartbook shortcuts (only ones Chartbook made)
+#   DELETE /api/desktop-shortcut   remove the ChartBook shortcuts (only ones ChartBook made)
 # On macOS (final audit, part MAC) the places are `applications` (Chartbook.app, the one that must
 # be made: a foreign app there is the 409) and `desktop` (the link to it: a foreign file there is
 # skipped); GET adds `legacy` (an earlier version's Chartbook.command on the Desktop, or null), POST
@@ -51,8 +51,8 @@
 #            is removed when it carries MARK. The app is built beside the old one and swapped in.
 #   Linux    Chartbook.desktop on the Desktop (XDG desktop folder) and, when asked,
 #            ~/.local/share/applications/chartbook.desktop (the applications menu).
-# Only files that carry Chartbook's mark are replaced or removed (see is_ours / is_our_app / MARK):
-# an app, a link or a file of the same name that Chartbook did not make is never touched.
+# Only files that carry ChartBook's mark are replaced or removed (see is_ours / is_our_app / MARK):
+# an app, a link or a file of the same name that ChartBook did not make is never touched.
 import base64
 import json
 import ntpath
@@ -182,7 +182,7 @@ def app_info_plist(root, version=VERSION):
         "LSMinimumSystemVersion": APP_MIN_MACOS,
         "NSHighResolutionCapable": True,
         APP_MARK_KEY: MARK,
-        "ChartbookFolder": root,                # which Chartbook folder this app starts
+        "ChartbookFolder": root,                # which ChartBook folder this app starts
     }, fmt=plistlib.FMT_XML, sort_keys=True)
 
 
@@ -190,14 +190,14 @@ def app_script_text(python, root, opts, port=DEFAULT_PORT):
     """macOS Chartbook.app's Contents/MacOS/Chartbook: a /bin/sh script (POSIX paths) that runs
     launch/launch.py --gui with `python` and the server's options, its output appended to
     ~/Library/Logs/Chartbook/launch.log (kept under about 1 MB: the previous one is launch.log.1),
-    so no Terminal window opens. A moved Chartbook folder or a removed Python is said in a dialog
+    so no Terminal window opens. A moved ChartBook folder or a removed Python is said in a dialog
     (osascript, the text passed as an argument, never pasted into the AppleScript)."""
     q = shlex.quote
     url = app_url(port)
     args = " ".join(q(a) for a in ["--gui", *opts])
     return f"""#!/bin/sh
-# {NAME}.app, made by Chartbook's "Get the desktop app" ({MARK}).
-# Starts the Chartbook server when it is not running, then opens the app in its own window
+# {NAME}.app, made by ChartBook's "Get the desktop app" ({MARK}).
+# Starts the ChartBook server when it is not running, then opens the app in its own window
 # (launch/launch.py). Output: {APP_LOG} (no Terminal window).
 ROOT={q(root)}
 PYTHON={q(python)}
@@ -208,12 +208,12 @@ if [ -f "$LOG" ] && [ "$(( $(wc -c < "$LOG") ))" -gt 1000000 ]; then mv -f "$LOG
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') $0" >> "$LOG" 2>/dev/null
 fail() {{
   echo "$1" >> "$LOG" 2>/dev/null
-  /usr/bin/osascript -e 'on run argv' -e 'display alert "Chartbook" message (item 1 of argv) as critical' -e 'end run' "$1" >/dev/null 2>&1
+  /usr/bin/osascript -e 'on run argv' -e 'display alert "ChartBook" message (item 1 of argv) as critical' -e 'end run' "$1" >/dev/null 2>&1
   exit 1
 }}
-[ -f "$ROOT/launch/launch.py" ] || fail "The Chartbook folder is no longer at $ROOT. Start Chartbook from its folder (python3 start-server.py in Terminal), open {url} and press Get the desktop app again."
-[ -x "$PYTHON" ] || fail "The Python that Chartbook was set up with is gone ($PYTHON). Install Python 3 from python.org, start Chartbook with it (python3 start-server.py in Terminal), open {url} and press Get the desktop app again."
-cd "$ROOT" || fail "Chartbook cannot open its folder $ROOT."
+[ -f "$ROOT/launch/launch.py" ] || fail "The ChartBook folder is no longer at $ROOT. Start ChartBook from its folder (python3 start-server.py in Terminal), open {url} and press Get the desktop app again."
+[ -x "$PYTHON" ] || fail "The Python that ChartBook was set up with is gone ($PYTHON). Install Python 3 from python.org, start ChartBook with it (python3 start-server.py in Terminal), open {url} and press Get the desktop app again."
+cd "$ROOT" || fail "ChartBook cannot open its folder $ROOT."
 exec "$PYTHON" "$ROOT/launch/launch.py" {args} >> "$LOG" 2>&1
 """
 
@@ -269,7 +269,7 @@ def desktop_entry_text(python, root, opts):
             "Type=Application\n"
             "Version=1.5\n"
             f"Name={NAME}\n"
-            "Comment=Stock and crypto charts in their own window; starts the local Chartbook server when needed\n"
+            "Comment=Stock and crypto charts in their own window; starts the local ChartBook server when needed\n"
             f"Exec={desktop_string(exec_line)}\n"
             f"Path={desktop_string(root)}\n"
             f"Icon={desktop_string(icon)}\n"
@@ -292,8 +292,8 @@ def xdg_desktop_dir(home, user_dirs_text=None):
 
 
 def is_ours(kind, info):
-    """A shortcut Chartbook may replace or remove: a .lnk whose description or command names
-    Chartbook's launcher (any Chartbook folder: an older copy's shortcut is replaced too), or a
+    """A shortcut ChartBook may replace or remove: a .lnk whose description or command names
+    ChartBook's launcher (any ChartBook folder: an older copy's shortcut is replaced too), or a
     .command / .desktop file that carries MARK."""
     if not info or not info.get("exists"):
         return False
@@ -305,17 +305,17 @@ def is_ours(kind, info):
 
 
 def foreign_detail(path):
-    """The 409 sentence for a file of the shortcut's name on the Desktop that Chartbook did not make
-    (it may be another program's shortcut, e.g. one a browser made when it installed Chartbook as
-    an app). Chartbook never replaces or removes it; renaming it keeps it working."""
-    return (f"{path} already exists and was not made by Chartbook (it may be another program's "
-            "shortcut), so Chartbook leaves it alone. To add Chartbook's own shortcut there, rename "
+    """The 409 sentence for a file of the shortcut's name on the Desktop that ChartBook did not make
+    (it may be another program's shortcut, e.g. one a browser made when it installed ChartBook as
+    an app). ChartBook never replaces or removes it; renaming it keeps it working."""
+    return (f"{path} already exists and was not made by ChartBook (it may be another program's "
+            "shortcut), so ChartBook leaves it alone. To add ChartBook's own shortcut there, rename "
             "that file, then try again.")
 
 
 def foreign_reason(path):
     """Why the optional menu shortcut was skipped (POST `skipped[].reason`)."""
-    return f"a {os.path.basename(path)} that Chartbook did not make is already there, and Chartbook leaves it alone"
+    return f"a {os.path.basename(path)} that ChartBook did not make is already there, and ChartBook leaves it alone"
 
 
 # ---- macOS: the app bundle and its Desktop entry (final audit, part MAC) ---------------------------
@@ -342,7 +342,7 @@ def read_app(path):
 
 
 def is_our_app(info):
-    """A Chartbook.app that Chartbook made: a real folder (never a link) whose Info.plist carries
+    """A Chartbook.app that ChartBook made: a real folder (never a link) whose Info.plist carries
     APP_MARK_KEY = MARK, or whose launcher script carries MARK (a damaged plist of our own app)."""
     if not info or not info.get("exists") or info.get("isLink"):
         return False
@@ -351,10 +351,10 @@ def is_our_app(info):
 
 
 def app_foreign_detail(path):
-    """The 409 sentence for a Chartbook.app in Applications that Chartbook did not make."""
-    return (f"{path} is already there and was not made by Chartbook (it may be a web app that Safari "
-            "or another browser added, or another program), so Chartbook leaves it alone. To add "
-            "Chartbook's own app, rename or move that one, then try again.")
+    """The 409 sentence for a Chartbook.app in Applications that ChartBook did not make."""
+    return (f"{path} is already there and was not made by ChartBook (it may be a web app that Safari "
+            "or another browser added, or another program), so ChartBook leaves it alone. To add "
+            "ChartBook's own app, rename or move that one, then try again.")
 
 
 def mac_paths(folders):
@@ -384,7 +384,7 @@ class Links:
 
     @staticmethod
     def make(target, path):
-        """Point `path` at `target` (a new link, swapped in over Chartbook's old one)."""
+        """Point `path` at `target` (a new link, swapped in over ChartBook's old one)."""
         tmp = os.path.join(os.path.dirname(path), f".chartdesk-{os.getpid()}-{threading.get_ident()}.link")
         if os.path.lexists(tmp):
             os.remove(tmp)
@@ -402,7 +402,7 @@ class Links:
 
 def write_app_bundle(dest, python, root, opts, port, icns_path, chmod=os.chmod):
     """Build Chartbook.app in a new folder beside `dest`, then swap it in (the old one, which the
-    caller checked is Chartbook's, is deleted after). Returns the script's path."""
+    caller checked is ChartBook's, is deleted after). Returns the script's path."""
     parent = os.path.dirname(dest)
     tmp = tempfile.mkdtemp(prefix=".chartdesk-", dir=parent)
     try:
@@ -524,7 +524,7 @@ def shortcut_paths(kind, folders):
 # The .lnk is written and read through IShellLinkW + IPersistFile (the Unicode interfaces behind
 # WScript.Shell's CreateShortcut), declared with Add-Type. WScript.Shell itself converts every
 # string to the ANSI code page: on a Western code page a Greek or CJK letter in the user's Desktop
-# path, the Chartbook folder or the data folder became "?" in the shortcut, or the shortcut could
+# path, the ChartBook folder or the data folder became "?" in the shortcut, or the shortcut could
 # not be saved at all (checked on this machine, code page 1252).
 PS_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
@@ -742,7 +742,7 @@ class Shortcuts:
 
     def _need_supported(self):
         if self.kind not in FILE_NAMES:
-            raise ShortcutError(501, "unsupported", f"Chartbook cannot make shortcuts on this system "
+            raise ShortcutError(501, "unsupported", f"ChartBook cannot make shortcuts on this system "
                                                     f"({sys.platform}); use Install from the browser")
 
     def _read(self, paths):
@@ -766,7 +766,7 @@ class Shortcuts:
     def status(self, port, target_dir=None):
         """Each place: {path, exists, ours}. `ours` is decided exactly as create() and remove() decide
         it (is_ours on the file read back), so the dialog offers Remove / "Create it again" only for
-        Chartbook's own shortcut and can explain a foreign file of the same name up front. Reading
+        ChartBook's own shortcut and can explain a foreign file of the same name up front. Reading
         costs a PowerShell run on Windows, but only when a file is there. `python`: the Python
         that runs this server (python_info), for the page's macOS prerequisite line."""
         if self.kind == "macos":
@@ -801,7 +801,7 @@ class Shortcuts:
             if opts["startMenu"] and paths["startMenu"]:
                 wanted.append(("startMenu", paths["startMenu"]))
             if not paths["desktop"]:
-                raise ShortcutError(500, "shortcut_failed", "Chartbook could not find your Desktop folder")
+                raise ShortcutError(500, "shortcut_failed", "ChartBook could not find your Desktop folder")
             for _, p in wanted:
                 folder = os.path.dirname(p)
                 if target_dir and not os.path.isdir(folder):
@@ -867,8 +867,8 @@ class Shortcuts:
         return mac_paths(self.folders(target_dir))
 
     def _desk_link_ours(self, desk, app):
-        """The Desktop entry is Chartbook's: a symbolic link to the app's path, or to another
-        Chartbook.app that Chartbook made. A real file or folder of that name never is."""
+        """The Desktop entry is ChartBook's: a symbolic link to the app's path, or to another
+        Chartbook.app that ChartBook made. A real file or folder of that name never is."""
         target = self.links.read(desk)
         return bool(target) and (target == app or is_our_app(read_app(target)))
 
@@ -899,7 +899,7 @@ class Shortcuts:
         p = self._mac_places(target_dir)
         app_path, desk = p["applications"], p["desktop"]
         if not app_path:
-            raise ShortcutError(500, "shortcut_failed", "Chartbook could not find your Applications folder")
+            raise ShortcutError(500, "shortcut_failed", "ChartBook could not find your Applications folder")
         cur = read_app(app_path)
         if cur.get("exists") and not is_our_app(cur):
             # the app this button is for cannot be made: say so, write nothing
@@ -918,7 +918,7 @@ class Shortcuts:
                     "replaced": bool(cur.get("exists"))}]
         skipped, retired = [], []
         if not desk or not os.path.isdir(os.path.dirname(desk)):
-            skipped.append({"where": "desktop", "reason": "Chartbook could not find your Desktop folder"})
+            skipped.append({"where": "desktop", "reason": "ChartBook could not find your Desktop folder"})
         elif self.links.exists(desk) and not self._desk_link_ours(desk, app_path):
             skipped.append({"where": "desktop", "path": desk, "reason": foreign_reason(desk)})
         else:
@@ -950,7 +950,7 @@ class Shortcuts:
                     raise ShortcutError(500, "shortcut_failed", f"{desk} could not be removed ({e})") from None
                 removed.append({"where": "desktop", "path": desk})
             else:
-                kept.append({"where": "desktop", "path": desk, "reason": "not made by Chartbook"})
+                kept.append({"where": "desktop", "path": desk, "reason": "not made by ChartBook"})
         cur = read_app(app_path) if app_path else {"exists": False}
         if cur.get("exists"):
             if is_our_app(cur):
@@ -960,7 +960,7 @@ class Shortcuts:
                     raise ShortcutError(500, "shortcut_failed", f"{app_path} could not be removed ({e})") from None
                 removed.append({"where": "applications", "path": app_path})
             else:
-                kept.append({"where": "applications", "path": app_path, "reason": "not made by Chartbook"})
+                kept.append({"where": "applications", "path": app_path, "reason": "not made by ChartBook"})
         if self._legacy_ours(p["legacy"]):
             try:
                 os.remove(p["legacy"])
@@ -984,7 +984,7 @@ class Shortcuts:
                 if not cur:
                     continue
                 if not is_ours(self.kind, cur):
-                    kept.append({"where": where, "path": p, "reason": "not made by Chartbook"})
+                    kept.append({"where": where, "path": p, "reason": "not made by ChartBook"})
                     continue
                 try:
                     os.remove(p)

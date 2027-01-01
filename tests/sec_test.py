@@ -71,6 +71,7 @@ class Fake:
     def __init__(self):
         self.calls, self.posts, self.sec_down = [], [], False
         self.ciks = {"AAPL": "320193", "BRK-A": "1067983"}
+        self.quotes, self.searches, self.series, self.docs = {}, {}, {}, {}      # by symbol, name, symbol and SEC path
 
     def get(self, url, accept="application/json", timeout=None, ua=None):
         self.calls.append(url)
@@ -79,6 +80,8 @@ class Fake:
             assert ua == sec.SEC_UA, ua
             if self.sec_down:
                 return resp(500, {})
+            if u.path in self.docs:
+                return resp(200, self.docs[u.path])
             if u.path == "/api/xbrl/companyfacts/CIK0000320193.json":
                 return resp(200, FACTS)
             if u.path == "/submissions/CIK0000320193.json":
@@ -91,6 +94,15 @@ class Fake:
             cik = self.ciks.get(sym)
             rows = [{"type": "10-K", "edgarUrl": f"https://finance.yahoo.com/sec-filing/{sym}/0000000000-25-000001_{cik}"}] if cik else []
             return resp(200, {"quoteSummary": {"result": [{"secFilings": {"filings": rows}}], "error": None}})
+        ask = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+        if u.path == "/v7/finance/quote" and ask["symbols"] in self.quotes:
+            return resp(200, {"quoteResponse": {"result": [{"symbol": ask["symbols"], **self.quotes[ask["symbols"]]}], "error": None}})
+        if u.path == "/v1/finance/search" and ask["q"] in self.searches:
+            return resp(200, {"quotes": self.searches[ask["q"]]})
+        if "/fundamentals-timeseries/" in u.path and ask["symbol"] in self.series:
+            return resp(200, {"timeseries": {"error": None, "result": [
+                {"meta": {"symbol": [ask["symbol"]], "type": [t]}, t: [{"asOfDate": e, "currencyCode": "USD", "reportedValue": {"raw": v}} for e, v in rows.items()]}
+                for t, rows in self.series[ask["symbol"]].items() if t in ask["type"].split(",")]}})
         if u.path.startswith("/v8/finance/chart/"):
             sym = urllib.parse.unquote(u.path.rsplit("/", 1)[1])
             ev = {"splits": {str(SPLIT_TS): {"date": SPLIT_TS, "numerator": 4.0, "denominator": 1.0}}} if sym == "AAPL" else {}
@@ -221,7 +233,93 @@ class Statements(unittest.TestCase):
             self.assertEqual("annual" in d, status == 404, "no figures without the splits")
 
 
+    def test_selling_costs_interest_and_bonds_given_apart(self):
+        """Meta gives general costs and selling apart, JPMorgan interest as an operating cost, TSMC its bonds beside its loans."""
+        y = lambda v: [fact("2025-01-01", "2025-12-31", v, "2026-02-01")]
+        at = lambda v: [fact(None, "2025-12-31", v, "2026-02-01")]
+        d = sec.statements(self.doc(NetIncomeLoss=y(60458), GeneralAndAdministrativeExpense=y(12152), SellingAndMarketingExpense=y(11991),
+                                    InterestExpenseOperating=y(26020), LongtermBorrowings=at(31824), NoncurrentPortionOfNoncurrentBondsIssued=at(926605)))["annual"][0]
+        self.assertEqual(d["sga"], 24143, "was the general costs alone, 12,152")
+        self.assertEqual(d["interest"], 26020)
+        self.assertEqual(d["debt"], 958429, "the loans and the bonds (Yahoo: 958,429)")
+        self.assertEqual([k for k in d if k.startswith("_")], [])
+        d = sec.statements(self.doc(NetIncomeLoss=y(1), GeneralAndAdministrativeExpense=y(5), SellingGeneralAndAdministrativeExpense=y(9), InterestExpense=y(7),
+                                    InterestExpenseOperating=y(3), LongtermBorrowings=at(50), NoncurrentPortionOfNoncurrentBondsIssued=at(20)))["annual"][0]
+        self.assertEqual((d["sga"], d["interest"], d["debt"]), (9, 7, 50), "the whole line wins; bonds below the borrowings are part of them")
+
+    def test_last_quarter_s_eps_over_its_own_shares(self):
+        """Figma: -3.71 for 2025 on 337.1m shares, -3.68 for nine months on 278.0m: the last quarter is not -0.03."""
+        facts = lambda end, v: fact("2025-01-01", end, v, "2026-02-18" if end == "2025-12-31" else "2025-11-04", "10-K" if end == "2025-12-31" else "10-Q")
+        d = sec.statements(self.doc(NetIncomeLoss=[facts("2025-09-30", -1023.9e6), facts("2025-12-31", -1250.5e6)],
+                                    EarningsPerShareDiluted=[facts("2025-09-30", -3.68), facts("2025-12-31", -3.71)],
+                                    WeightedAverageNumberOfDilutedSharesOutstanding=[facts("2025-09-30", 278e6), facts("2025-12-31", 337.1e6)]))
+        q = {p["end"]: p for p in d["quarterly"]}["2025-12-31"]
+        self.assertAlmostEqual(q["netinc"], -226.6e6, delta=1)
+        # own shares: (337.1 x 365 - 278.0 x 273) / 92 = 512.5m; (-3.71 x 337.1 + 3.68 x 278.0) / 512.5
+        self.assertAlmostEqual(q["eps"], -0.444, places=3)
+
+    def test_a_report_the_figures_lack_and_a_missing_debt_from_yahoo(self):
+        app, f = make()
+        facts = {"cik": 320193, "entityName": "X", "facts": {"us-gaap": {
+            "Revenues": usd(fact("2026-01-01", "2026-03-31", 2297, "2026-04-30", "10-Q"), fact("2025-01-01", "2025-12-31", 8800, "2026-02-13")),
+            "LongTermDebt": usd(fact(None, "2025-12-31", 35037, "2026-02-13"))}}}
+        f.docs["/api/xbrl/companyfacts/CIK0000320193.json"] = facts
+        f.docs["/submissions/CIK0000320193.json"] = {"cik": 320193, "name": "X", "filings": {"recent": {
+            "accessionNumber": ["0000320193-26-000003", "0000320193-26-000002"], "form": ["10-Q", "10-Q"], "filingDate": ["2026-07-29", "2026-04-30"],
+            "reportDate": ["2026-06-30", "2026-03-31"]}}}
+        f.series["AAPL"] = {"quarterlyOperatingRevenue": {"2026-03-31": 2297, "2026-06-30": 2425, "2026-09-30": 9},
+                            "quarterlyTotalDebt": {"2026-03-31": 34669, "2026-06-30": 36442}, "quarterlyLongTermDebt": {"2026-03-31": 34669, "2026-06-30": 35928}, "quarterlyCapitalExpenditure": {"2026-06-30": -100},
+                            "quarterlyOperatingCashFlow": {"2026-06-30": 1346}}
+        st, d = call(app, "company", "symbol=AAPL")
+        self.assertEqual(st, 200, d)
+        self.assertEqual([(p["end"], p["revenue"], p.get("debt"), p.get("from")) for p in d["quarterly"]],
+                         [("2026-03-31", 2297, 34669, None), ("2026-06-30", 2425, 36442, "yahoo")], "up to the newest report, no further; the debt the last one lacked")
+        self.assertEqual((d["quarterly"][1]["capex"], d["quarterly"][1]["fcf"]), (100, 1246), "spending above 0, as the SEC gives it")
+        self.assertEqual(d["annual"][-1]["debt"], 35037)
+        app, f = make()
+        f.docs["/api/xbrl/companyfacts/CIK0000320193.json"] = facts
+        st, d = call(app, "company", "symbol=AAPL")                  # Yahoo does not know it: what the SEC has, and no debt of 0
+        self.assertEqual((st, len(d["quarterly"]), "debt" in d["quarterly"][0], "partial" in d), (200, 1, False, False))
+
+
+    def test_yahoo_s_total_debt_without_the_leases(self):
+        """Lululemon owes nothing but rent: its total debt at Yahoo, 1,798, is its leases."""
+        day = "2026-01-31"
+        def of(**lines):
+            rows = [{"meta": {"type": ["annual" + t]}, "annual" + t: [{"asOfDate": day, "currencyCode": "USD", "reportedValue": {"raw": v}}]} for t, v in lines.items()]
+            return sec.yahoo_periods({"timeseries": {"result": rows}}, "annual", "USD").get(day, {})
+        self.assertEqual(of(TotalDebt=1798, CapitalLeaseObligations=1798).get("debt"), 0)
+        self.assertEqual(of(TotalDebt=45201, CurrentDebt=13035, LongTermDebt=32166, CapitalLeaseObligations=-103).get("debt"), 45201, "Caterpillar: the two parts")
+        self.assertEqual(of(TotalDebt=5882, LongTermDebt=5882).get("debt"), 5882, "Lennar: one part, no leases given")
+        self.assertNotIn("debt", of(TotalDebt=1798), "no part and no leases: it may be either")
+        self.assertEqual([k for k in of(TotalDebt=9, CapitalLeaseObligations=4) if k.startswith("_")], [])
+
+    def test_yahoo_s_operating_revenue_only_where_it_is_the_company_s_revenue(self):
+        """Exxon's revenue of 2024 is 349,585, Yahoo's OperatingRevenue 339,247: a year filled in from Yahoo takes none."""
+        for own, want in ((349585, None), (339247, 323905)):
+            out = {"annual": [{"end": "2024-12-31", "revenue": own, "debt": 1}], "quarterly": []}
+            sec.fill_from(out, "annual", {"2024-12-31": {"revenue": 339247}, "2025-12-31": {"revenue": 323905, "netinc": 28844}}, [("10-K", "2025-12-31")])
+            self.assertEqual((out["annual"][1].get("revenue"), out["annual"][1]["netinc"]), (want, 28844))
+
+
 class Filings(unittest.TestCase):
+    def test_a_share_class_without_links_of_its_own(self):
+        """GOOGL: Yahoo lists its filings under GOOG alone. The SEC's own ticker list of that number must name it."""
+        app, f = make()
+        f.ciks["GOOG"] = "320193"
+        f.quotes["GOOGL"] = {"quoteType": "EQUITY", "longName": "Alphabet Inc."}
+        f.searches["Alphabet Inc."] = [{"symbol": s, "quoteType": "EQUITY", "longname": "Alphabet Inc."} for s in ("GOOGL", "GOOG", "GOOG.TO")]
+        f.docs["/submissions/CIK0000320193.json"] = {**SUBS, "tickers": ["GOOGL", "GOOG"]}
+        for route in ("company", "filings"):
+            self.assertEqual(call(app, route, "symbol=GOOGL")[0], 200, route)
+        app, f = make()
+        f.ciks["LEN"] = "320193"
+        f.quotes["LEN-B"] = {"quoteType": "EQUITY", "longName": "Lennar Corporation"}
+        f.docs["/submissions/CIK0000320193.json"] = {**SUBS, "tickers": ["LEN", "LEN.B"]}
+        self.assertEqual(call(app, "filings", "symbol=LEN-B")[0], 200, "no name match: the other class by its letters")
+        f.ciks["LENX"], f.quotes["LENB"] = "320193", {"quoteType": "EQUITY", "longName": "Another"}
+        self.assertEqual(call(app, "filings", "symbol=LENB")[0], 404, "the SEC's list does not name it")
+
     def test_list_with_links(self):
         app, _ = make()
         st, d = call(app, "filings", "symbol=AAPL")

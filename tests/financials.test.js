@@ -7,6 +7,7 @@
    the Sep 2026 quarter's revenue 114,477 / 102,466 = +11.72%, the Mar 2026 quarter's 111,184 /
    95,359 = +16.60%, FY2024 net income 93,736 / 96,995 = -3.36%, the Jun 2026 quarter's EPS
    2.02 / 1.57 = +28.66%. */
+import * as FM from "../js/financials-model.js";
 import { FIN_TYPES, FIN_SERIES, FIN_PERIODS, FIN_PERIOD_IDS, PE_TYPE, PE_QUARTER_TYPE, YOY_SLACK_DAYS, UPGRADES_SHOWN, REC_KEYS,
          parseTimeseries, seriesPoints, yoyGrowth, fiscalYearEndMonth, fiscalQuarterOf, periodLabel, barGeometry,
          chartModel, median, peModel, earningsRecord, nextReport, calendarUpcoming, calendarAhead, EST_SAME, recTrend, targetModel, recWord, upgradesList,
@@ -119,8 +120,23 @@ const EARN = { ts: 1801170000, end: null, est: true, days: 68 };
 const FIG = { price: 342.56, prec: 2, zone: "America/New_York", earn: EARN, rating: { word: "Buy", score: 2.2, n: 39 }, name: "Apple Inc.", kind: "equity" };
 
 export default function(t){
+  t.test("2026-12-31: Yahoo's answer without TotalRevenue and DilutedEPS: the revenue under its other name, the earnings per share from the SEC's statements", a => {
+    const res = AAPL_TS.timeseries.result.filter(x => !/TotalRevenue|DilutedEPS/.test(x.meta.type[0]));
+    const p = parseTimeseries({ timeseries: { result: [...res, { meta: { type: ["quarterlyTotalRevenue"] } }, row("quarterlyOperatingRevenue", zip(Q_END, [1, 2, 3, 4, 114477e6]))] } });
+    a.eq(chartModel(p, "quarterly", "revenue").latest.valueText, "114.5B", "was no bar at all");
+    a.eq(chartModel(p, "quarterly", "eps").bars.length, 0);
+    const c = { currency: "USD", annual: [{ end: "2025-09-27", eps: 7.46 }, { end: "2026-09-26", eps: 8.98, revenue: 478834e6 }], quarterly: [{ end: "2025-09-27", eps: 1.85 }, { end: "2026-06-27" }, { end: "2026-09-26", eps: 2.1 }] };
+    const w = FM.withCompany(p, c), m = chartModel(w, "quarterly", "eps");
+    a.eq(m.bars.map(b => b.valueText).join(), "1.85,2.10"); a.eq(m.latest.growthText, "+13.5%", "2.10 / 1.85"); a.eq(chartModel(w, "annual", "eps").latest.valueText, "8.98");
+    a.eq(chartModel(w, "annual", "revenue").latest.valueText, "478.8B", "the yearly revenue too, when Yahoo has neither name");
+    a.eq(chartModel(w, "quarterly", "revenue").latest.valueText, "114.5B", "Yahoo's own stays"); a.eq(FM.lacksCompany(p), true); a.eq(FM.lacksCompany(parseTimeseries(AAPL_TS)), false);
+    a.ok(FM.withCompany(p, null) === p);
+    // Exxon: Yahoo's OperatingRevenue leaves part of the revenue out
+    const x = parseTimeseries({ timeseries: { result: [row("annualOperatingRevenue", [["2024-12-31", 339247e6]])] } }), sec = { currency: "USD", annual: [{ end: "2024-12-31", revenue: 349585e6, eps: 7.84 }], quarterly: [] };
+    a.eq(chartModel(x, "annual", "revenue").latest.valueText, "339.2B", "until the filings are in"); a.eq(chartModel(FM.withCompany(x, sec), "annual", "revenue").latest.valueText, "349.6B", "the company's own");
+  });
   t.test("item 15: one timeseries request carries every type; the summary carries the analyst modules; the period pref", a => {
-    a.eq(FIN_TYPES.length, 10, "4 series x quarterly / annual + trailing P/E + quarter-end P/E (final audit DOCS fix round 1)");
+    a.eq(FIN_TYPES.length, 12, "4 series x quarterly / annual + the revenue's second name for each + trailing P/E + quarter-end P/E (final audit DOCS fix round 1)");
     for(const p of ["quarterly", "annual"]) for(const s of ["TotalRevenue", "NetIncome", "DilutedEPS", "FreeCashFlow"]) a.ok(FIN_TYPES.includes(p + s), p + s);
     a.ok(FIN_TYPES.includes("trailingPeRatio")); a.ok(FIN_TYPES.includes("quarterlyPeRatio"));
     a.ok(FIN_TYPES.every(x => /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(x)) && FIN_TYPES.length <= 40, "the server's type rule and limit");

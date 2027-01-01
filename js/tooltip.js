@@ -13,10 +13,11 @@
    grace on leaving the control), Escape hides it without moving focus or the pointer (the key
    still does what it does there), and it goes on a press, a scroll, a wheel, a resize, focus leaving, or the
    control leaving the page. A finger never shows one (a tap is a press). It opens below its control;
-   inside an element with data-tip-beside (a list whose rows are the click targets), left of that
+   inside a menu or an element with data-tip-beside (a list whose rows are the click targets), left of that
    element where there is room, so it never covers the next row. */
 import { $ } from "./dom.js";
 import { tipPlacement } from "./a11y-model.js";
+import { scopeOf, wearTheme } from "./theme-scope.js";
 
 const SHOW_MS = 450, FOCUS_MS = 250, WARM_MS = 400, GRACE_MS = 140;
 let tipEl = null, anchor = null, via = null, shownAt = 0, lastHideAt = -1e9;
@@ -65,6 +66,7 @@ function render(){
   const text = tipOf(anchor);
   if(!text || !anchor.isConnected){ hideTip(); return; }
   if(tipEl.textContent !== text) tipEl.textContent = text;
+  wearTheme(tipEl, scopeOf(anchor));                    // over a view with a theme of its own
   tipEl.hidden = false;
   const a = anchor.getBoundingClientRect();
   if(!a.width && !a.height){ hideTip(); return; }       // not laid out (display: none)
@@ -73,7 +75,7 @@ function render(){
   // narrow, was placed for that width and then grew over the control it belongs to
   tipEl.style.left = tipEl.style.top = "0px";
   const t = tipEl.getBoundingClientRect();
-  const beside = anchor.closest("[data-tip-beside]")?.getBoundingClientRect() || null;      // item 33 fix round 1: a list of rows
+  const beside = anchor.closest("[data-tip-beside], .menu")?.getBoundingClientRect() || null;      // item 33 fix round 1: a list of rows
   const p = tipPlacement(a, { width: t.width, height: t.height }, { width: innerWidth, height: innerHeight }, { beside });
   tipEl.style.left = p.left + "px"; tipEl.style.top = p.top + "px";
   tipEl.dataset.side = p.side;

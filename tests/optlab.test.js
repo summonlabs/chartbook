@@ -546,6 +546,43 @@ export default t => {
     a.eq(M.groupExpiriesByMonth([MON, MON + 86400], off, eve)[0].days.map(d => d.dte).join(), "0,1");
   });
 
+  t.test("optlab dates: no market holiday is a column of the table or an expiration of a simulated chain", a => {
+    const off = -5 * 3600, day = (y, m, d) => Date.UTC(y, m - 1, d) / 1000, iso = e => new Date(e * 1000).toISOString().slice(0, 10), at = day(2026, 12, 31) + 21 * 3600;
+    const cols = M.buildDateAxis(at, day(2027, 1, 29), off, 30).map(c => iso(c.ts + off));
+    a.ok(!cols.includes("2027-01-01") && !cols.includes("2027-01-18") && cols.includes("2027-01-19"), cols.join());
+    const exps = M.upcomingFridays((day(2026, 12, 30) + 18 * 3600) * 1000, 8, off).map(iso);
+    a.ok(!exps.includes("2027-01-01") && exps.includes("2026-12-31"), "the day before New Year's: " + exps.join());
+    const spring = M.upcomingFridays((day(2027, 3, 15) + 18 * 3600) * 1000, 8, off).map(iso);
+    a.ok(!spring.includes("2027-03-26") && spring.includes("2027-03-25"), "Good Friday's are the Thursday's: " + spring.join());
+  });
+
+  t.test("optlab expired legs: one is counted at its exercise value of its own day, whatever the stock does later; the trade's horizon is the next live expiration", a => {
+    const now = NOW_S, near = Math.floor(now / 86400) * 86400 - 8 * 86400, far = near + 43 * 86400, leg = (side, expiry, price, o = {}) => ({ id: "l" + expiry, kind: "call", side, qty: 1, strike: 85, expiry, price, iv: 0.9, ivOffset: 0, enabled: true, ...o });
+    const st = { symbol: "SNDK", legs: [leg(-1, near, 3, { settled: 88.2 }), leg(1, far, 8)], rate: 0, divYield: 0, commission: 0, showOnChart: true };
+    const s = M.strategySummary(st, { spot: 84, chanceIv: 0.9, nowTs: now });
+    a.eq(s.horizonExpiry, far); a.near(s.maxLoss, -820, 1, "paid 8 - 3 = $500, and 88.20 - 85 = $320 on the short one"); a.eq(s.breakevens.length, 1); a.near(s.breakevens[0], 93.2, 0.01);
+    const T = (M.expiryClose(far, -18000) - now) / (365 * 86400), sd = 0.9 * Math.sqrt(T), z = (Math.log(93.2 / 84) + sd * sd / 2) / sd;
+    a.near(s.pop, 1 - M.ncdf(z), 1e-3, "the chance of that (was: 100%)");
+    a.ok(!M.strategyChartLevels(st, s).some(l => /−1/.test(l.title)), "the expired one draws no line");
+  });
+
+  t.test("optlab expired legs: shares called away, sold or bought back at a strike stay at that day's price; the others go on with the stock", a => {
+    const day = Math.floor(NOW_S / 86400) * 86400 - 8 * 86400, sh = (qty, side = 1) => ({ kind: "stock", side, qty, strike: null, expiry: null, price: 100 });
+    const op = (kind, side, strike, price, settled, qty = 1, expiry = day) => ({ kind, side, qty, strike, expiry, price, settled, iv: 0.3, ivOffset: 0 });
+    const sum = legs => M.strategySummary({ symbol: "X", legs, rate: 0, divYield: 0, commission: 0 }, { spot: 150, nowTs: NOW_S }), at = (legs, S = 150) => M.evalStrategy({ legs, rate: 0, divYield: 0 }, S, NOW_S).pnl;
+    const cc = [sh(100), op("call", -1, 100, 5, 120)];
+    for(const S of [60, 150]) a.near(at(cc, S), 500, 1e-6, `covered call called away at 100, the stock now ${S} (was: +3,500 at 150)`);
+    a.near(sum(cc).maxProfit, 500, 1e-6); a.near(sum(cc).maxLoss, 500, 1e-6); a.eq(sum(cc).now.delta, 0);
+    a.near(at([sh(200), op("call", -1, 100, 5, 120)]), 5500, 1e-6, "one call takes 100 of 200 shares"); a.eq(sum([sh(200), op("call", -1, 100, 5, 120)]).now.delta, 100);
+    a.near(at([sh(100), op("call", -1, 100, 5, 95)]), 5500, 1e-6, "one that ended worthless takes none");
+    a.near(at([sh(100, -1), op("put", -1, 100, 5, 80)]), 500, 1e-6, "covered put: the short is closed at 100");
+    a.near(at([sh(100), op("put", 1, 95, 2, 80)]), -700, 1e-6, "protective put: sold at 95");
+    a.near(at([sh(100, -1), op("call", 1, 105, 2, 120)]), -700, 1e-6, "a short closed by its call at 105");
+    a.near(at([op("put", -1, 100, 5, 80)]), -1500, 1e-6, "cash-secured put: 20 under the strike, 5 received");
+    a.near(at([sh(100), op("call", -1, 100, 5, 120), op("call", 1, 110, 2, 120)]), 4300, 1e-6, "the long call brings the shares the short one takes");
+    a.near(at([sh(100), op("call", -1, 100, 5, 120), op("call", -1, 130, 1, 140, 1, day + 7 * 86400)]), 500 + 100 - 1000, 1e-6, "gone with the first call: the second has none to take");
+  });
+
   t.test("optlab breakevens: a stretch at zero P&L gives its edges, no active legs give none", a => {
     const expiry = M.upcomingFridays(NOW_MS, 3)[2];
     const leg = (kind, side, strike, price, o = {}) => ({ id: kind + strike, kind, side, qty: 1, strike, expiry, price, iv: 0.3, ivOffset: 0, enabled: true, ...o });

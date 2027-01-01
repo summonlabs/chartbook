@@ -142,4 +142,51 @@ export default t => {
       a.eq(under.length, 0, "none the Optimizer may use is under what exercising pays now");
     }
   });
+
+  /** The live answer with every option in the money bid a little under what exercising it pays, as at a close (SPY 761P: bid 37.02, worth 37.59). */
+  const lowBids = () => { const raw = F.liveAnswer(), o = raw.optionChain.result[0].options[0];
+    for(const [side, up] of [["calls", -1], ["puts", 1]]) for(const c of o[side]){ const own = up * (c.strike - F.LIVE_SPOT); if(own > 1) Object.assign(c, { bid: +(own - 0.3).toFixed(2), ask: +(own + Math.max(0.9, (c.ask - c.bid))).toFixed(2) }); }
+    return raw; };
+  t.test("optlab accuracy: no card buys or sells an option under what exercising it pays, at the price the card uses", a => {
+    const wrong = []; let n = 0;
+    for(const raw of [lowBids(), F.liveAnswer()]){
+      const ch = M.parseLabChain(raw, { r: 0.0433, nowMs: F.LIVE_AT * 1000 });
+      for(const s of O.SENTIMENTS) for(const balance of [0, 0.5, 1]) for(const c of cardsOf(ch, { sentiment: s.id, balance })) for(const l of c.strategy.legs) if(l.strike){
+        const own = Math.max(0, l.kind === "call" ? F.LIVE_SPOT - l.strike : l.strike - F.LIVE_SPOT); n++;
+        if(l.price < own - 1e-9) wrong.push(`${s.id} ${balance} ${c.strategy.name}: ${l.strike}${l.kind} at ${l.price}, worth ${own.toFixed(2)}`);
+      }
+    }
+    a.ok(n > 60, "fixture"); a.eq(wrong.slice(0, 4).join(" | "), "");
+  });
+
+  t.test("optlab accuracy: a Directional card wins at both targets, and its return is the smaller one's", a => {
+    const wrong = []; let n = 0;
+    for(const ch of [M.parseLabChain(F.liveAnswer(), { r: 0.0433, nowMs: F.LIVE_AT * 1000 }), chainOf()]) for(const move of [6, 12, 20]) for(const balance of [0, 0.5, 1]){
+      for(const c of cardsOf(ch, { sentiment: "directional", balance, expectedMove: move })){
+        const ends = [ch.spot - move, ch.spot + move].map(S => payoff(c.strategy.legs, S)), at = `±${move} ${balance} ${c.strategy.name} ${c.strategy.legs.map(l => l.side * l.qty + "x" + l.strike).join(" ")}`; n++;
+        if(!(Math.min(...ends) > 0)) wrong.push(`${at}: ${ends.map(x => x.toFixed(0)).join(" down, ")} up`);
+        if(Math.abs(c.pnlAtTarget - Math.min(...ends)) > 1) wrong.push(`${at}: shows ${c.pnlAtTarget.toFixed(0)}, makes ${Math.min(...ends).toFixed(0)} at worst`);
+      }
+    }
+    a.ok(n >= 12, "fixture: " + n); a.eq(wrong.slice(0, 4).join(" | "), "");
+  });
+
+  t.test("optlab accuracy: an expected move under 1 % is the one worked with", a => {
+    const spot = 720, at = Date.UTC(2027, 1, 1, 16) / 1000, ch = M.syntheticChain("SPY", spot, { nowMs: at * 1000, iv: 0.02 });
+    for(const move of [3, 5]) for(const c of O.recommendStrategies(new Map([[ch.expiry, ch]]), { primaryExpiry: ch.expiry, nowTs: at, sentiment: "directional", expectedMove: move, balance: 0.5, liquidOnly: false }))
+      a.near(c.pnlAtTarget, Math.min(payoff(c.strategy.legs, spot - move), payoff(c.strategy.legs, spot + move)), 0.6, `±${move} ${c.strategy.name}`);
+    const at7 = O.recommendStrategies(new Map([[ch.expiry, ch]]), { primaryExpiry: ch.expiry, nowTs: at, sentiment: "directional", expectedMove: 0.5, balance: 0.5, liquidOnly: false });
+    a.eq(at7.length, 0, "nothing wins on half a dollar (was: the cards of a 1 % move)");
+  });
+
+  t.test("optlab accuracy: a card's chart is as wide as its trade and target need, not half the stock's price each way", a => {
+    const ch = chainOf(); let n = 0;
+    for(const s of O.SENTIMENTS) for(const c of cardsOf(ch, { sentiment: s.id })){
+      const d = O.defaultSentimentTarget(s.id, ch.spot, ch, { expiry: ch.expiry, nowTs: ch.refTs }), tg = s.id === "directional" ? [ch.spot - d.expectedMove, ch.spot + d.expectedMove] : [d.targetPrice];
+      const need = [ch.spot, ...tg, ...c.strategy.legs.filter(l => l.strike).map(l => l.strike), ...c.summary.breakevens], lo = Math.min(...need), hi = Math.max(...need), x = c.curve.map(p => p.price); n++;
+      a.ok(x[0] < lo && x.at(-1) > hi, `${s.id} ${c.strategy.name}: all of it is in`);
+      a.ok(x.at(-1) - x[0] <= 2.2 * Math.max(hi - lo, ch.spot * 0.05), `${s.id} ${c.strategy.name}: ${x[0].toFixed(0)}-${x.at(-1).toFixed(0)} for ${lo.toFixed(0)}-${hi.toFixed(0)}`);
+    }
+    a.ok(n > 20);
+  });
 };

@@ -119,6 +119,17 @@ export function putInOrder(list, kind, S){
   });
 }
 
+/** The stock's close on the exchange day of `exp` (midnight UTC of it), from a daily Yahoo chart answer, as it was that day:
+    Yahoo divides old closes by every later split, a strike of that day is not divided. Null when the day has no bar. */
+export function closeOfDay(raw, exp){
+  const r = raw?.chart?.result?.[0], ts = r?.timestamp, cl = r?.indicators?.quote?.[0]?.close, off = r?.meta?.gmtoffset ?? -18000;
+  if(!Array.isArray(ts) || !Array.isArray(cl)) return null;
+  const i = ts.findIndex(t => Math.floor((t + off) / 86400) === Math.floor(exp / 86400));
+  if(i < 0 || !fin(cl[i]) || !(cl[i] > 0)) return null;
+  const later = Object.values(r.events?.splits || {}).filter(s => s.date > ts[i] && s.numerator > 0 && s.denominator > 0);
+  return +later.reduce((p, s) => p * s.numerator / s.denominator, cl[i]).toFixed(6);
+}
+
 /** The stock's price at a moment, from its own bars (a Yahoo chart answer): (ts) -> price, or null outside the sessions
     the bars cover. Null for an answer without bars. */
 export function priceHistory(raw){

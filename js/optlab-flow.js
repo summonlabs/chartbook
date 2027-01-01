@@ -6,6 +6,7 @@
    GEX is dollars per 1% move, with dealers taken as long the calls and short the puts. */
 import { isQuoteless } from "./userdata.js";
 import { baseEquitySymbol } from "./optlab-model.js";
+import { expiryClose } from "./options-model.js";
 
 const DAY = 86400;
 const EDGE = 0.15;                      // the part of the spread that counts as "at the bid" / "at the ask"
@@ -45,17 +46,32 @@ function tagsOf(r){
   return t;
 }
 
-/** The value where a piecewise-linear [{x, y}] crosses zero, nearest to `near`; null without a crossing. */
-function zeroNear(pts, near){
-  let best = null;
-  const take = x => { if(best == null || Math.abs(x - near) < Math.abs(best - near)) best = x; };
-  let prev = null;                      // the last point that is not zero
-  for(const p of pts){
-    if(p.y === 0) continue;
-    if(prev && prev.y * p.y < 0) take(prev.x + (p.x - prev.x) * (-prev.y / (p.y - prev.y)));
-    prev = p;
+const FLIP_STEP = 0.0025, FLIP_REACH = 0.5;     // the prices tried, in parts of the stock's own: how far apart, and how far out
+/** The price nearest `S0` where the gamma of every contract held, worked out again at that price (calls for, puts against),
+    comes to nothing; null when there is none within half the stock's price. */
+export function gammaFlipOf(chains, S0){
+  const held = [];                      // [ln strike, volatility * sqrt(years), weight]
+  for(const ch of chains){
+    const years = (expiryClose(ch.expiry, ch.off ?? -5 * 3600) - ch.refTs) / (365 * DAY);
+    if(!(years > 0)) continue;
+    for(const row of ch.rows) for(const [c, sign] of [[row.call, 1], [row.put, -1]])
+      if(pos(c?.oi) && pos(c.iv)) held.push([Math.log(row.strike), c.iv * Math.sqrt(years), sign * c.oi]);
   }
-  return best;
+  if(!held.length || !pos(S0)) return null;
+  // gamma * S^2 of a contract is S * n(d1) / sd, whatever the constants: only the sum's sign matters
+  const total = S => held.reduce((sum, [k, sd, w]) => { const d = (Math.log(S) - k) / sd + sd / 2; return sum + w * Math.exp(-d * d / 2) / sd; }, 0);
+  const at = total(S0), last = { 1: [S0, at], [-1]: [S0, at] };
+  if(at === 0) return null;
+  for(let n = 1; n * FLIP_STEP <= FLIP_REACH; n++) for(const dir of [1, -1]){
+    const S = S0 * (1 + dir * n * FLIP_STEP), y = total(S);
+    if(y * at < 0){
+      let [a] = last[dir], b = S;
+      for(let i = 0; i < 30; i++){ const m = (a + b) / 2; if(total(m) * at > 0) a = m; else b = m; }
+      return (a + b) / 2;
+    }
+    last[dir] = [S, y];
+  }
+  return null;
 }
 
 /** The listed strike where all contracts of the chain pay the least at expiration; null without open interest. */
@@ -134,17 +150,14 @@ export function analyzeChainFlow(chainsByExpiry, { spot = null, nowTs = Math.flo
 
   const gexByStrike = [...byStrike.values()].sort((a, b) => a.strike - b.strike);
   let netGexTotal = 0, callWall = null, putWall = null, topCall = 0, topPut = 0;
-  const cum = [];
   for(const g of gexByStrike){
     g.netGex = g.callGex + g.putGex;
     netGexTotal += g.netGex;
-    cum.push({ x: g.strike, y: netGexTotal });
     if(g.callGex > topCall){ topCall = g.callGex; callWall = g.strike; }
     if(g.putGex < topPut){ topPut = g.putGex; putWall = g.strike; }
   }
   const S0 = pos(spot) || pos(chains[0]?.spot);
-  // The running total over the strikes; where it never changes sign, the strikes' own net does
-  const gammaFlip = zeroNear(cum, S0) ?? zeroNear(gexByStrike.map(g => ({ x: g.strike, y: g.netGex })), S0);
+  const gammaFlip = single ? gammaFlipOf(chains, S0) : null;
   let pain = null, maxPainExpiry = null;
   if(single) for(const ch of chains){
     pain = maxPainOf(ch, S0);
@@ -172,14 +185,13 @@ export function filterFlowRows(rows, { minPremium = 0, minVolOi = 0, kind = "all
 
 /** The symbols a watchlist scan asks: stock perps as their stock, each once; no FRED series or ratios, and no
     currencies, futures or coins (Yahoo lists no options for them). */
-export function radarSymbols(list, max = 8){
+export function radarSymbols(list){
   const out = [];
   for(const s of list || []){
     const k = String(s || "").trim().toUpperCase();
     if(!k || isQuoteless(k) || /=[XF]$|-USD$/.test(k)) continue;
     const sym = baseEquitySymbol(k) || k;
     if(!out.includes(sym)) out.push(sym);
-    if(out.length >= max) break;
   }
   return out;
 }

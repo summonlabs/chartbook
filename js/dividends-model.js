@@ -33,8 +33,8 @@
      a transaction dated that dividend's own pay date when Yahoo gives it and it has passed
      (payPair's exact pair), else its ex-date (an estimated pay date is never written).
    Amounts a share, yields and past ex-dates (what a transaction records) are in the instrument's own
-   currency; income, the months, the totals and what is received are converted at today's rate
-   (`rateOf`), and a symbol without a rate is left out of them (`unconverted`). */
+   currency; income, the months and the totals are converted at today's rate (`rateOf`), what was
+   paid and received at its own day's (`dollars`), and a symbol without a rate is left out of them (`unconverted`). */
 import { dayNum, dayStr, addMonths } from "./metrics.js";
 import { payFrequency, SPECIAL_DIV } from "./events.js";
 import { createLedger, sortTxs, tradedFactor, isDay } from "./portfolio-model.js";
@@ -461,7 +461,8 @@ export function dividendTx(c){
     filter; accountIds: the account ids of the filter; infoOf(sym) -> {divs ([{day, amount}] or
     null while the history is not in), splits, quote, summary} | null; priceOf(sym) -> number | null;
     today "YYYY-MM-DD"; year "2026"; rateOf(sym) -> what one unit of its currency is worth in the
-    totals' one (null: no rate: the symbol is in no total), currencyOf(sym) -> its currency | null.
+    totals' one (null: no rate: the symbol is in no total), currencyOf(sym) -> its currency | null;
+    dollars: `book` in the totals' currency at each transaction's own rate (none: today's for all).
     Returns {rows (payers by income, largest first: {sym, shares, rate, source, freq, perPayment,
     income, price, yield, yoc, avgCost, lag (Yahoo's pay date's), lags ({slot: days}: each slot's
     own, fix round 1), lagsKnown (every slot has one), exact (payPair's), next: {ex, est, pay,
@@ -476,7 +477,8 @@ export function dividendTx(c){
     doubles (fix round 2: doublesOf's entries, newest ex-date first)}. Rows also carry baseLag (the
     lag of a slot without its own: Yahoo's, else the median of the slots'). */
 export function dividendModel({ book, txs = [], accountIds = [], infoOf = () => null, priceOf = () => null, today, year = null,
-                                rateOf = () => 1, currencyOf = () => null }){
+                                rateOf = () => 1, currencyOf = () => null, dollars = null }){
+  const paidOf = new Map((dollars?.positions || []).map(p => [p.sym, p]));
   const positions = book?.positions || [];
   const rates = new Map(), unconverted = [];
   const fxOf = s => {
@@ -504,7 +506,8 @@ export function dividendModel({ book, txs = [], accountIds = [], infoOf = () => 
   };
   for(const p of positions){
     const fx = fxOf(p.sym);
-    if(fx != null) cost += p.cost * fx;
+    const paid = paidOf.get(p.sym);
+    if(fx != null) cost += paid ? paid.cost : p.cost * fx;
     const info = infoOf(p.sym) || {};
     const price = priceOf(p.sym);
     if(fin(price) && fx != null) value += p.shares * price * fx;
@@ -567,7 +570,7 @@ export function dividendModel({ book, txs = [], accountIds = [], infoOf = () => 
     rows.push({ sym: p.sym, shares: p.shares, rate: r.rate, source: r.source, freq, perPayment, income: inc, price: fin(price) ? price : null,
                 yield: fin(price) && price > 0 ? r.rate / price : null, yoc: p.avgCost > 0 ? r.rate / p.avgCost : null, avgCost: p.avgCost,
                 lag, lags, baseLag: base, lagsKnown: slots.length > 0 && slots.every(s => lagOf(s) != null), exact, next,
-                received: fx == null ? null : (p.dividends || 0) * fx, currency: currencyOf(p.sym) || null, unconverted: fx == null });
+                received: fx == null ? null : paid ? paid.dividends : (p.dividends || 0) * fx, currency: currencyOf(p.sym) || null, unconverted: fx == null });
   }
   rows.sort((a, b) => a.unconverted - b.unconverted || b.income - a.income || (a.sym < b.sym ? -1 : 1));
   for(const m of months) m.items.sort((a, b) => a.pay < b.pay ? -1 : a.pay > b.pay ? 1 : a.sym < b.sym ? -1 : 1);
@@ -598,8 +601,9 @@ export function dividendModel({ book, txs = [], accountIds = [], infoOf = () => 
   unrecorded.sort((a, b) => a.ex > b.ex ? -1 : a.ex < b.ex ? 1 : a.sym < b.sym ? -1 : a.sym > b.sym ? 1 : a.account < b.account ? -1 : 1);
   doubles.sort((a, b) => a.ex > b.ex ? -1 : a.ex < b.ex ? 1 : a.sym < b.sym ? -1 : a.sym > b.sym ? 1 : a.tx.date < b.tx.date ? -1 : 1);
   let ytd = 0, all = 0;
-  for(const d of book?.dividends || []){
-    const fx = fxOf(d.sym);
+  for(const d of book?.dividends || []) fxOf(d.sym);            // one without a rate is named, whichever book is added up
+  for(const d of (dollars || book)?.dividends || []){
+    const fx = dollars ? 1 : fxOf(d.sym);
     if(fx == null) continue;
     all += d.amount * fx; if(year && d.date.slice(0, 4) === String(year)) ytd += d.amount * fx;
   }

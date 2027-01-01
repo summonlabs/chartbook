@@ -37,6 +37,7 @@ import { toggleSidebar, isSidebarOpenNow, sidebarMode, sidebarReturn, selectTab,
 import { openMore, showChartView } from "./layout.js";
 import { setTool, undoDrawing, redoDrawing, clearDrawings, selectedDrawing, armedTool, deleteSelected, duplicateSelected, copySelected, pasteCopied,
          hasCopied, nudgeSelected, drawingsHidden, setDrawingsHidden } from "./drawings.js";
+import { undoIndicatorRemoval } from "./legend.js";
 import { chooseTool, allTools } from "./draw-rail.js";   // item 37 part 2
 import { openAlertDialog } from "./alerts.js";
 import { openNoteDialog } from "./notes.js";
@@ -255,7 +256,7 @@ function registerKeys(){
      Item 37 part 2: the magnet and stay-in-tool switches in the palette; Shift+drag (the measure) and Ctrl (the magnet the
      other way) as gestures. */
   const sel = () => selectedDrawing();
-  C({ id: "draw.undo", label: "Undo the last drawing change", group: "Drawings", keys: ["Ctrl+Z"], keywords: "undo drawing back", run: () => { onActive(undoDrawing); } });
+  C({ id: "draw.undo", label: "Undo the last drawing change", group: "Drawings", keys: ["Ctrl+Z"], keywords: "undo drawing back", run: () => { onActive(c => undoIndicatorRemoval(c) || undoDrawing(c)); } });
   C({ id: "draw.redo", label: "Redo the drawing change undone", group: "Drawings", keys: ["Ctrl+Y", "Ctrl+Shift+Z"], keywords: "redo drawing", run: () => { onActive(redoDrawing); } });
   C({ id: "draw.delete", label: "Delete the selected drawing", group: "Drawings", keys: ["Delete", "Backspace"], palette: false, when: () => !!sel(),
       run: () => { deleteSelected(); } });

@@ -2,10 +2,13 @@
 #
 # Bars are counted from the start of their trading period (the answer's own tradingPeriods), as TradingView counts them:
 # a US stock's 4h bars open at 09:30 and 13:30, its 2h bars at 09:30, 11:30, 13:30 and 15:30; with extended hours each
-# part of the day (pre-market, regular, after hours) starts its own count; a coin's bars count from 00:00 UTC.
+# part of the day (pre-market, regular, after hours) starts its own count; a coin's bars count from 00:00 UTC; those of
+# the American exchanges' futures from 18:00 New York, where their day starts (no bar spans the break at 17:00).
 # Yahoo's live row (the last trade, stamped with its second) joins the bar it falls in.
 import bisect
+import calendar
 import json
+import time
 
 from .cache import Served
 
@@ -13,9 +16,16 @@ DERIVED = {"3m": ("1m", 180), "2h": ("60m", 7200), "4h": ("60m", 14400), "12h": 
 
 
 def _periods(meta):
-    """[(start, end), ...] ascending, of every trading period the answer names."""
+    """[(start, end), ...] ascending, of every trading period the answer names, the current day's own included (Yahoo's
+    list lacked the after hours of the day going on: 2026-12-31). A future of the American exchanges: its sessions from
+    18:00 New York, where Yahoo names calendar days."""
+    if meta.get("instrumentType") == "FUTURE" and str(meta.get("exchangeTimezoneName") or "").startswith("America/"):
+        return None
     tp = meta.get("tradingPeriods")
     groups = list(tp.values()) if isinstance(tp, dict) else [tp]
+    cur = meta.get("currentTradingPeriod")
+    if isinstance(tp, dict) and isinstance(cur, dict):
+        groups.append([p for p in cur.values() if isinstance(p, dict)])
     out = set()
     for g in groups:
         for day in g or []:
@@ -25,8 +35,31 @@ def _periods(meta):
     return sorted(out)
 
 
+FUTURES_OPEN = 18 * 3600                    # New York (js/time.js FUTURES_OPEN_NY)
+
+
+def _new_york(t):
+    """New York's UTC offset at `t` (the rule since 2007; Python on Windows has no time zone data of its own)."""
+    y = time.gmtime(t).tm_year
+    sunday = lambda month, n: calendar.timegm((y, month, 1 + (6 - calendar.weekday(y, month, 1)) % 7 + 7 * (n - 1), 0, 0, 0))    # noqa: E731
+    return -14400 if sunday(3, 2) + 7 * 3600 <= t < sunday(11, 1) + 6 * 3600 else -18000
+
+
+def _futures_slots(ts, step):
+    """Counted from each session's start at 18:00 New York."""
+    out = []
+    for t in ts:
+        loc = t + _new_york(t)
+        start = (loc - FUTURES_OPEN) // 86400 * 86400 + FUTURES_OPEN
+        at = start + (loc - start) // step * step
+        out.append(at - _new_york(at + 18000))
+    return out
+
+
 def slots(ts, step, periods):
     """The start of the `step`-second bar each row time falls in."""
+    if periods is None:
+        return _futures_slots(ts, step)
     starts = [p[0] for p in periods]
     out, anchor, prev = [], None, None
     for t in ts:

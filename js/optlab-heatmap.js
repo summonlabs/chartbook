@@ -52,23 +52,23 @@ export function renderHeatmap(host, matrix, { spot, summary, strategy = null, mo
   corner.rowSpan = 2;
   mrow.append(corner);
 
-  // Build month groups for top header row (col 0 "Now" spans both rows if followed by dated cols)
+  // Build month groups for top header row (col 0, Now or the Overnight preview's open, spans both rows)
   const colHeads = [];
   const hasDayLabels = matrix.dates.some(d => d.dayLabel && d.dayLabel !== d.label);
   if(hasDayLabels){
     let i = 0;
     while(i < matrix.dates.length){
       const d = matrix.dates[i];
-      if(i === 0 && d.label === "Now"){
+      if(i === 0 && !d.isExp){
         const th = el("th", "olab-hm-col olab-hm-now");
         th.scope = "col";
         th.rowSpan = 2;
         if(selectedCol === 0) th.classList.add("sel");
         const btn = el("button", "olab-hm-colbtn");
         btn.type = "button";
-        btn.append(el("span", null, "Now"), el("small", null, d.sub));
+        btn.append(el("span", null, d.label), el("small", null, d.sub));
         btn.setAttribute("aria-pressed", String(selectedCol === 0));
-        btn.title = `Select Now (${d.sub})`;
+        btn.title = `Select ${d.label} (${d.sub})`;
         btn.addEventListener("click", () => onSelectCol?.(0, d));
         th.append(btn);
         mrow.append(th);

@@ -51,9 +51,6 @@ export async function editionInfo(){
   welcomeStats.edition = info ? info.edition || null : null;
   return info;
 }
-/** Is this the guest edition (as far as the server said)? */
-export const guestEdition = () => isGuest(info || serverInfo());
-
 /** Before the app reads the document (main.js boot): a start with no saved data marks the welcome
     pending, and a guest's default list becomes the generic seed list. */
 export async function prepareWelcome(doc){
@@ -155,7 +152,6 @@ function show(i){
   const kids = s.lines.map(t => el("p", {}, t));
   if(s.id === "about"){
     kids.splice(1,0,quickStart());
-    if(guestEdition()) kids.push(el("p", {class:"wel-edition"}, "Guest edition"));
   }
   let extra = null;
   if(s.id === "keys") extra = el("div", { id: "welKeys", class: "wel-keys" });

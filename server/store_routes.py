@@ -57,6 +57,8 @@ class StoreRoutes:
             return self._route(method, path, query, headers, body)
         except StoreError as e:
             return e.status, e.body(), dict(JSON_HEADERS)
+        except OSError as e:            # a folder or disk that takes no file: not "the server does not answer"
+            return 507, _json({"error": "not_writable", "detail": f"the data folder can't be written to ({e.strerror or type(e).__name__})"}), dict(JSON_HEADERS)
         except BadRequest as e:
             return 400, _json({"error": "bad_request", "detail": str(e)}), dict(JSON_HEADERS)
 
@@ -91,6 +93,14 @@ class StoreRoutes:
             if method != "GET":
                 return self._allow("GET")
             return self._export(Query(query, {"keys"}).flag("keys"))
+        if path == "/api/userdata/newest-backup":            # after a damaged file (js/sync.js offers it)
+            if method != "GET":
+                return self._allow("GET")
+            Query(query, set())
+            got = self.userdata.newest_backup()
+            if got is None:
+                raise StoreError(404, "no_backup", "there is no backup that can be read")
+            return 200, got[1], {**JSON_HEADERS, "X-CD-Backup-Name": got[0]}
         if path == "/api/userdata/backup":
             if method != "POST":
                 return self._allow("POST")

@@ -11,6 +11,8 @@ import { $ } from "./dom.js";
 import { paletteItems } from "./shortcuts.js";
 import { paletteRows, choices, selectionAfter, waitsForSearch, runsAfterSearch } from "./palette-model.js";
 import { comboParts, CAP_WORDS } from "./shortcuts-model.js";
+import { nearNames } from "./fuzzy.js";
+import { ownNames } from "./search.js";
 import { createSymbolSearch, SEARCH_DEBOUNCE_MS, TYPE_LABEL } from "./symbol-search.js";
 import { ratioQuery, ratioResult, ratioResults } from "./compare-model.js";
 import { fredResults } from "./fred-model.js";          // item 25
@@ -24,7 +26,7 @@ import { displaySymbol, resolveFutureInput, searchFutures, offlineFutures, merge
 
 let wrap = null, input = null, list = null, note = null, opener = null;
 let items = [], rows = [], sel = -1, selId = null, moved = false;
-let symbols = null, searching = false, enterFor = null;
+let symbols = null, near = [], searching = false, enterFor = null;
 let askNow = null;               // the search's pause is running: ask at once (an Enter that waits for the answer)
 let held = "";                   // what the note says where that Enter found no symbol of that name and did not run the command by itself
 const search = createSymbolSearch("palette");
@@ -100,7 +102,7 @@ export function closePalette(){
 function changed(){
   const q = input.value.trim();
   search.cancel();
-  symbols = null; searching = false; enterFor = askNow = null; held = ""; moved = false; selId = null;
+  symbols = null; near = []; searching = false; enterFor = askNow = null; held = ""; moved = false; selId = null;
   const fred = fredResults(q);
   if(fred){ symbols = fred.map(symbolOf); render(); return; }       // item 25: no request
   if(q && !/[,;\s]/.test(q)){
@@ -112,6 +114,7 @@ function changed(){
     }
   }
   const rq = ratioQuery(q);
+  if(rq.pair){ symbols = [symbolOf(rq.pair)]; render(); return; }
   if(rq.ratio) symbols = [symbolOf(ratioResult(rq.ratio))];         // at once; one that may be a share class ("BRK/B") is asked for too
   if(q && (!rq.ratio || rq.cls)) ask(q, rq, SEARCH_DEBOUNCE_MS);
   render();
@@ -124,6 +127,7 @@ function ask(q, rq, delay){
     searching = false; askNow = null;
     const merged = rq.ratio ? ratioResults(rq, quotes) : failed ? offlineFutures(q) : mergeFutureResults(q, quotes);
     symbols = merged.map(symbolOf);
+    near = failed || merged.length ? [] : nearNames(q, ownNames());
     const waited = enterFor === q;
     enterFor = null;
     render();
@@ -157,7 +161,7 @@ function optionRow(r, i){
 }
 function render(){
   const q = input.value.trim();
-  rows = paletteRows({ query: q, items, symbols, typed: q ? typedSymbol(q) : null });
+  rows = paletteRows({ query: q, items, symbols, typed: q ? typedSymbol(q) : null, near });
   const all = choices(rows);
   list.textContent = "";
   let group = list, n = 0, heads = 0;
