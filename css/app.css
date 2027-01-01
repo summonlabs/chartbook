@@ -2625,6 +2625,7 @@ html[data-more] #tbChart, html[data-more] #tbTools, html[data-more] #tbApp{displ
 .dw-pins-h[hidden]{display:none}
 @media (pointer: coarse){
   .tool-fly{width:18px; height:18px}
+  #tools .tool{-webkit-touch-callout:none; -webkit-user-select:none; user-select:none}        /* (held: its fly-out, js/draw-rail.js) */
   #moreSheet .tool-fly{min-height:40px; min-width:40px}
 }
 

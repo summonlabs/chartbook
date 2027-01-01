@@ -1,5 +1,9 @@
 # Chartbook changelog
 
+## 2.3.4 (Summon Labs' fork of ChartDesk 2.1.0)
+
+- On a tablet, holding a drawing tool's button opens the other tools of its group. It waited for a right click that an iPad never sends, so only the small arrow in the corner opened them.
+
 ## 2.3.3 (Summon Labs' fork of ChartDesk 2.1.0)
 
 About 60 fixes from testing every part of the app.

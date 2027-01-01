@@ -131,6 +131,26 @@ export function drawPrefsChanged(keys){
   if(started && keys && (keys.includes("drawMagnet") || keys.includes("drawStay"))) paintSwitches();
 }
 
+/** A finger held on button `b` (in its group's box) runs `open` after HOLD_MS. Ours, not the browser's: an iPad sends no right
+    click for a long press. The click that follows is not the tool's; a finger that moves on scrolls the rail. -> held(): has
+    this touch opened it (a browser that sends a right click too would close it again)? */
+export const HOLD_MS = 450;
+const HOLD_SLOP = 10;
+function holdOpens(box, b, open){
+  let timer = null, from = null, held = false;
+  const stop = () => { clearTimeout(timer); timer = null; };
+  b.addEventListener("pointerdown", e => {
+    stop(); held = false;
+    if(e.pointerType !== "touch" && e.pointerType !== "pen") return;
+    from = { x: e.clientX, y: e.clientY };
+    timer = setTimeout(() => { timer = null; held = true; open(); }, HOLD_MS);
+  });
+  b.addEventListener("pointermove", e => { if(timer != null && Math.hypot(e.clientX - from.x, e.clientY - from.y) > HOLD_SLOP) stop(); });
+  for(const k of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(k, stop);
+  box.addEventListener("click", e => { if(held && b.contains(e.target)){ held = false; e.preventDefault(); e.stopPropagation(); } }, true);
+  return () => held;
+}
+
 let started = false;
 /** Wire the rail (main.js boot, after the tools' own listeners: a group's button arms its tool by main.js's; here its
     fly-out, its right click and keys, anchored VWAP, the switches). */
@@ -144,7 +164,8 @@ export function initDrawRail(){
     const b = box.querySelector(".tool[data-tool]"), fly = box.querySelector(".tool-fly");
     // (anchored VWAP is armed by its own module: main.js's listener has armed the bare click tool, this one anchors)
     b?.addEventListener("click", () => { if(b.dataset.tool === "avwap") chooseTool("avwap"); });
-    b?.addEventListener("contextmenu", e => { e.preventDefault(); openFly(g, fly || b); });
+    const held = b ? holdOpens(box, b, () => openFly(g, fly || b)) : () => false;
+    b?.addEventListener("contextmenu", e => { e.preventDefault(); if(!held()) openFly(g, fly || b); });
     b?.addEventListener("keydown", e => { if(e.key === "ArrowRight" || e.key === "ArrowDown"){ e.preventDefault(); openFly(g, fly || b); } });
     if(fly){
       fly.addEventListener("click", () => openFly(g, fly));

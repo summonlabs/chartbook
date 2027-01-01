@@ -14894,6 +14894,32 @@ function item37b(t){
     });
   });
 
+  t.test("2.3.4: holding a group's whole button with a finger opens its fly-out (no browser has to send a right click for it); a tap still arms the tool, a scroll or a mouse does neither", async a => {
+    await riskPage({ prefs: ACC }, async ({ D, env }) => {
+      const R = await import("../js/draw-rail.js"), TB = await import("../js/toolbar.js"), doc = env.dom.doc;
+      const tools = doc.createElement("div"); tools.id = "tools"; doc.body.append(tools);
+      const g = doc.createElement("div"); g.className = "tool-group"; g.dataset.group = "lines"; const b = doc.createElement("button"); b.className = "tool"; b.dataset.tool = "trend";
+      const fly = doc.createElement("button"); fly.className = "tool-fly"; g.append(b, fly); tools.append(g);
+      const menu = doc.createElement("div"); menu.id = "chartMenu"; menu.className = "menu"; menu.setAttribute("role", "menu"); doc.body.append(menu);
+      const size = ["innerWidth", "innerHeight"].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]); for(const [k] of size) Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: k === "innerWidth" ? 768 : 1024 });
+      try{
+        R.resetDrawRailForTests(); R.initDrawRail();
+        const send = (el, type, o) => { for(const f of [...(el.listeners[type] || [])]) f({ type, target: el, currentTarget: el, preventDefault(){}, stopPropagation(){}, ...o }); };      // (`fire` passes no details on)
+        // a click as a browser runs it: through the group first, then the button, unless it was stopped
+        const press = () => { let go = true; send(g, "click", { target: b, stopPropagation(){ go = false; } }); if(go) click(b); };
+        let armed = 0; b.addEventListener("click", () => armed++);
+        const open = () => TB.isMenuOpen(), at = { clientX: 20, clientY: 190, pointerId: 1, pointerType: "touch" }, wait = () => env.timers.runDelay(R.HOLD_MS);
+        send(b, "pointerdown", at); wait(); a.ok(open(), "held: the group's list (was: nothing)");
+        send(b, "contextmenu", {}); a.ok(open(), "a browser that sends its right click as well does not close it again");
+        send(b, "pointerup", at); press(); a.ok(open(), "letting go keeps it open"); a.eq(armed, 0, "and arms nothing"); TB.closeMenus();
+        send(b, "pointerdown", at); send(b, "pointerup", at); wait(); press(); a.ok(!open()); a.eq(armed, 1, "a tap is a tap");
+        send(b, "pointerdown", at); send(b, "pointermove", { ...at, clientY: 215 }); wait(); a.ok(!open(), "the finger went on: the rail is scrolled");
+        send(b, "pointerdown", at); send(b, "pointercancel", at); wait(); a.ok(!open());
+        send(b, "pointerdown", { ...at, pointerType: "mouse" }); wait(); a.ok(!open(), "a mouse has its right click");
+      }finally{ for(const [k, d] of size) if(d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; TB.closeMenus(); R.resetDrawRailForTests(); D.setTool("cross"); tools.remove(); }
+    });
+  });
+
   t.test("final audit A5b: a group's button says how its fly-out opens from the button itself (the larger target beside the 13 px corner): its tooltip ends \"Right-click for more line tools\", whichever tool it holds, after the tool's key (fix round 1: was before it, the key read as the fly-out's)", async a => {
     await riskPage({ prefs: ACC }, async ({ D, env }) => {
       const R = await import("../js/draw-rail.js"), SH = await import("../js/shortcuts.js"), TT = await import("../js/tooltip.js"), doc = env.dom.doc;
